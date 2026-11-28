@@ -8294,7 +8294,7 @@
               renderGenProgress();
             }
           }, 1400);
-          setGenProgress(1, '17~27학년도 기출 기반 45문항 출제 시작...', 12);
+          setGenProgress(1, '17~27학년도 기출 기반 45문항 출제 시작...', 22);
           try {
             const uidStr = typeof currentUserId !== 'undefined' ? currentUserId : '';
             const runSinglePartWithRetry = async (partKey, label) => {
@@ -8317,7 +8317,7 @@
                   while (true) {
                     await new Promise(r => setTimeout(r, 1000));
                     if (mySeq !== window._korMockSessionSeq) throw new Error('CANCELLED');
-                    if (Date.now() - partStartedAt > 75000) {
+                    if (Date.now() - partStartedAt > 95000) {
                       if (attempt < 3) break;
                       throw new Error(`${label} 응답 시간 초과`);
                     }
@@ -8374,7 +8374,7 @@
               ['p3b', `${elective} 40~45번`]
             ];
             const totalParts = partQueue.length;
-            setGenProgress(1, `고속 4슬롯 병렬 출제 시작 (총 ${totalParts}파트)...`, 12);
+            setGenProgress(1, `고속 4슬롯 병렬 출제 시작 (총 ${totalParts}파트)...`, 24);
             let qIdx = 0;
             const runWorker = async (workerDelayMs) => {
               if (workerDelayMs) await new Promise(r => setTimeout(r, workerDelayMs));
@@ -8389,7 +8389,7 @@
                 setGenProgress(floorPct, `${lbl} 완료 (${donePartCount}/${totalParts} 파트)`, nextCeiling);
               }
             };
-            await Promise.all([runWorker(0), runWorker(250), runWorker(500), runWorker(750)]);
+            await Promise.all([runWorker(0), runWorker(600), runWorker(1200), runWorker(1800)]);
 
             setGenProgress(Math.max(curDispPct, 93), '3단계: 최종 45문항 조판 및 표지 검증 중...', 99);
             const allRaw = [

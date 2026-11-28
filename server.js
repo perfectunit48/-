@@ -1728,27 +1728,28 @@ ${userPrompt || '2027학년도 수능 국어와 동등한 최고 난이도·완�
   };
 
   const partErrors = [];
-  const callGeminiJson = async (promptText, thinkBudget = 256, useFastModel = fastFallback) => {
+  const callGeminiJson = async (promptText, thinkBudget = 256, useFastModel = fastFallback, isHeavyPart = false) => {
     const cgjStartedAt = Date.now();
     const configs = [
       { temperature: 0.75, maxOutputTokens: 10240, responseMimeType: 'application/json' },
       { temperature: 0.68, maxOutputTokens: 8192 }
     ];
     for (const genCfg of configs) {
-      if (Date.now() - cgjStartedAt > 62000) break;
+      if (Date.now() - cgjStartedAt > 68000) break;
       const r = await callGeminiWithFallback(
         apiKey,
-        { _fastThinking: true, _skipDiscover: true, _preferFast: Boolean(useFastModel), _thinkBudget: thinkBudget, contents: [{ parts: [{ text: promptText }] }], generationConfig: genCfg },
+        { _fastThinking: true, _skipDiscover: true, _preferFast: Boolean(useFastModel), _reqTimeoutMs: isHeavyPart ? 52000 : 44000, _thinkBudget: thinkBudget, contents: [{ parts: [{ text: promptText }] }], generationConfig: genCfg },
         'chat'
       );
       if (r && r.text) {
         const list = safeParsePassages(r.text);
         if (list.length > 0) return list;
         partErrors.push('JSON 파싱 실패');
-      } else if (r && r.error) {
-        partErrors.push(r.error);
+      } else {
+        if (r && r.error) partErrors.push(r.error);
+        break; // Avoid burning another 45s on config #2 when API itself timed out or 429'd
       }
-      await new Promise(res => setTimeout(res, 1200));
+      await new Promise(res => setTimeout(res, 600));
     }
     return [];
   };
@@ -1756,7 +1757,7 @@ ${userPrompt || '2027학년도 수능 국어와 동등한 최고 난이도·완�
   // Pass 1: Draft + Pass 2: KICE Review Committee Refinement (self-critique, expand short texts, fix dual-answers, verify visuals & modern formatting)
   const draftAndRefinePart = async (partName, partDesc, expectedRange, customBudget = 384) => {
     const draftPrompt = `${commonPolicy}\n\n[이번에 출제할 파트: ${partName}]\n${partDesc}\n\n[최종 자가 점검 필수] 지문 분량(특히 독서·수필), 5지선다 정답 1개·매력적 오답 4개, ㉠~㉤/ⓐ~ⓔ 지문 내 실제 표기, <보기> 개수, visual/visuals 배열 분리를 처음부터 완벽히 맞춰 1회 출력으로 완성하세요.`;
-    const draft = await callGeminiJson(draftPrompt, customBudget);
+    const draft = await callGeminiJson(draftPrompt, customBudget, fastFallback, /4~9|22~26|35~39|40~45/.test(String(expectedRange || '')));
     return Array.isArray(draft) ? draft : [];
   };
 
@@ -2512,10 +2513,12 @@ async function callGeminiWithFallback(apiKey, bodyObj, mode = 'vision') {
   delete cleanBaseBody._fastThinking;
   delete cleanBaseBody._skipDiscover;
   delete cleanBaseBody._preferFast;
+  const customReqTimeout = Number(bodyObj && bodyObj._reqTimeoutMs || 0);
+  delete cleanBaseBody._reqTimeoutMs;
 
   const tryModel = async (model) => {
     const controller = new AbortController();
-    const reqTimeout = fastThink ? (preferFast ? 28000 : 38000) : ((cleanBaseBody.generationConfig && cleanBaseBody.generationConfig.maxOutputTokens >= 8192) ? 65000 : 45000);
+    const reqTimeout = customReqTimeout > 0 ? (preferFast ? 28000 : customReqTimeout) : (fastThink ? (preferFast ? 28000 : 44000) : ((cleanBaseBody.generationConfig && cleanBaseBody.generationConfig.maxOutputTokens >= 8192) ? 65000 : 45000));
     const timer = setTimeout(() => controller.abort(), reqTimeout);
     const reqBody = JSON.parse(JSON.stringify(cleanBaseBody));
     const customTb = cleanBaseBody._thinkBudget;
