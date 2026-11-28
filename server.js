@@ -1735,7 +1735,7 @@ ${userPrompt || '2027학년도 수능 국어와 동등한 최고 난이도·완�
       { temperature: 0.68, maxOutputTokens: 8192 }
     ];
     for (const genCfg of configs) {
-      if (Date.now() - cgjStartedAt > 68000) break;
+      if (Date.now() - cgjStartedAt > 95000) break;
       const r = await callGeminiWithFallback(
         apiKey,
         {
@@ -1745,9 +1745,10 @@ ${userPrompt || '2027학년도 수능 국어와 동등한 최고 난이도·완�
           _reqTimeoutMs: isHeavyPart ? 65000 : 55000,
           _thinkBudget: thinkBudget,
           _onStreamProgress: (charLen) => {
-            const p = Math.min(85, 25 + Math.round((charLen / 5500) * 60));
-            if (job && p > Number(job.pct || 0) && job.status === 'running') {
-              job.pct = p;
+            const p = Math.min(85, 25 + Math.round((charLen / 5000) * 60));
+            if (job && job.status === 'running') {
+              if (p > Number(job.pct || 0)) job.pct = p;
+              if (charLen > 0) job.msg = `지문·문항 생성 중 (${charLen.toLocaleString()}자 수신)...`;
               job.updatedAt = Date.now();
             }
           },
@@ -2517,6 +2518,38 @@ async function discoverAvailableGeminiModels(apiKey) {
 
 const CACHED_MODELS = { vision: '', chat: '' };
 
+// Node.js 전역 Gemini 호출 큐: 동시 호출을 2개로 제한하고 1초 시차를 두어 429 폭주를 원천 차단
+const GEMINI_QUEUE = [];
+let GEMINI_ACTIVE = 0;
+let GEMINI_LAST_START = 0;
+function enqueueGeminiTask(fn) {
+  return new Promise((resolve, reject) => {
+    GEMINI_QUEUE.push({ fn, resolve, reject });
+    drainGeminiQueue();
+  });
+}
+function drainGeminiQueue() {
+  while (GEMINI_ACTIVE < 2 && GEMINI_QUEUE.length > 0) {
+    const now = Date.now();
+    const waitMs = Math.max(0, 1000 - (now - GEMINI_LAST_START));
+    if (waitMs > 0) {
+      setTimeout(drainGeminiQueue, waitMs);
+      return;
+    }
+    const item = GEMINI_QUEUE.shift();
+    if (!item) return;
+    GEMINI_ACTIVE++;
+    GEMINI_LAST_START = Date.now();
+    Promise.resolve()
+      .then(() => item.fn())
+      .then(item.resolve, item.reject)
+      .finally(() => {
+        GEMINI_ACTIVE--;
+        setTimeout(drainGeminiQueue, 200);
+      });
+  }
+}
+
 async function callGeminiWithFallback(apiKey, bodyObj, mode = 'vision') {
   const preferFast = Boolean(bodyObj && bodyObj._preferFast);
   const preferred = preferFast
@@ -2540,11 +2573,12 @@ async function callGeminiWithFallback(apiKey, bodyObj, mode = 'vision') {
   const onStreamProgress = typeof (bodyObj && bodyObj._onStreamProgress) === 'function' ? bodyObj._onStreamProgress : null;
   delete cleanBaseBody._onStreamProgress;
 
-  const tryModel = async (model) => {
+  const tryModel = (model) => (onStreamProgress ? enqueueGeminiTask(() => _tryModelExec(model)) : _tryModelExec(model));
+  const _tryModelExec = async (model) => {
     const controller = new AbortController();
     const reqTimeout = customReqTimeout > 0 ? (preferFast ? 35000 : customReqTimeout) : (fastThink ? (preferFast ? 35000 : 50000) : ((cleanBaseBody.generationConfig && cleanBaseBody.generationConfig.maxOutputTokens >= 8192) ? 65000 : 45000));
-    let timer = setTimeout(() => controller.abort(), onStreamProgress ? 26000 : reqTimeout);
-    const maxCapTimer = onStreamProgress ? setTimeout(() => controller.abort(), Math.max(reqTimeout, 75000)) : null;
+    let timer = setTimeout(() => controller.abort(), onStreamProgress ? 55000 : reqTimeout);
+    const maxCapTimer = onStreamProgress ? setTimeout(() => controller.abort(), Math.max(reqTimeout, 90000)) : null;
     const resetIdleTimer = () => {
       if (!onStreamProgress) return;
       clearTimeout(timer);
