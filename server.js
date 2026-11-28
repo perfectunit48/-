@@ -1707,6 +1707,8 @@ ${userPrompt || '2027학년도 수능 국어와 동등한 최고 난이도·완�
       if (Array.isArray(parsed)) return parsed;
       if (parsed && Array.isArray(parsed.passages)) return parsed.passages;
       if (parsed && Array.isArray(parsed.data)) return parsed.data;
+      if (parsed && parsed.passage && typeof parsed.passage === 'object') return [parsed.passage];
+      if (parsed && Array.isArray(parsed.questions)) return [parsed];
       return [];
     };
     const m = cleaned.match(/\{[\s\S]*\}/) || cleaned.match(/\[[\s\S]*\]/);
@@ -1770,7 +1772,16 @@ ${userPrompt || '2027학년도 수능 국어와 동등한 최고 난이도·완�
         partErrors.push('JSON 파싱 실패');
       } else {
         if (r && r.error) partErrors.push(r.error);
-        break; // Avoid burning another 45s on config #2 when API itself timed out or 429'd
+        const rFallback = await callGeminiWithFallback(
+          apiKey,
+          { _fastThinking: true, _skipDiscover: true, _forceNonSse: true, _preferFast: true, _reqTimeoutMs: 42000, _thinkBudget: 0, contents: [{ parts: [{ text: promptText }] }], generationConfig: { temperature: 0.7, maxOutputTokens: 8192, responseMimeType: 'application/json' } },
+          'chat'
+        );
+        if (rFallback && rFallback.text) {
+          const list2 = safeParsePassages(rFallback.text);
+          if (list2.length > 0) return list2;
+        }
+        break;
       }
       await new Promise(res => setTimeout(res, 600));
     }
@@ -1813,7 +1824,7 @@ ${userPrompt || '2027학년도 수능 국어와 동등한 최고 난이도·완�
       await new Promise(r => setTimeout(r, 900));
       if (list.length === 0) {
         const retryPrompt = `${commonPolicy}\n\n[필수 출제 파트: ${partName}]\n${partDesc}\n반드시 ${startNo}번부터 ${endNo}번까지 총 ${endNo - startNo + 1}문항을 1문항도 빠짐없이 출제하세요.`;
-        const retried = await callGeminiJson(retryPrompt);
+        const retried = await callGeminiJson(retryPrompt, 0, true, false);
         if (retried.length > 0) list = retried;
         continue;
       }
@@ -1889,7 +1900,7 @@ ${existingSummary}
 
     if (partKey && PART_DEFS[partKey]) {
       const [pName, pDesc, pRange, sNo, eNo] = PART_DEFS[partKey];
-      const PART_BUDGETS = { p1a1: 0, p1a2: 128, p1b1: 128, p1b2: 128, p2a1: 0, p2a2: 128, p2b1: 0, p2b2: 0, p3a: 128, p3b: 128, p3: 128 };
+      const PART_BUDGETS = { p1a1: 128, p1a2: 128, p1b1: 128, p1b2: 128, p2a1: 0, p2a2: 128, p2b1: 0, p2b2: 0, p3a: 128, p3b: 128, p3: 128 };
       const partBudget = PART_BUDGETS[partKey] || 384;
       updateJob(25, `${pName} 출제 중...`);
       let pRes = await draftAndRefinePart(pName, pDesc, pRange, partBudget);
@@ -2213,7 +2224,7 @@ app.post('/api/korean-mock-generate/start', (req, res) => {
     id: jobId,
     status: 'running',
     pct: 3,
-    msg: 'v133 정상 복구 출제 엔진 시작...',
+    msg: 'v134 안정화 출제 엔진 시작...',
     createdAt: Date.now(),
     updatedAt: Date.now(),
     result: null,
@@ -2556,6 +2567,7 @@ async function callGeminiWithFallback(apiKey, bodyObj, mode = 'vision') {
   delete cleanBaseBody._onStreamProgress;
   const onModelStatus = typeof (bodyObj && bodyObj._onModelStatus) === 'function' ? bodyObj._onModelStatus : null;
   delete cleanBaseBody._onModelStatus;
+  delete cleanBaseBody._forceNonSse;
 
   const tryModel = (model) => (onStreamProgress ? enqueueGeminiTask(() => _tryModelExec(model)) : _tryModelExec(model));
   const _tryModelExec = async (model) => {
@@ -2575,7 +2587,8 @@ async function callGeminiWithFallback(apiKey, bodyObj, mode = 'vision') {
       reqBody.generationConfig = { ...(reqBody.generationConfig || {}), thinkingConfig: { thinkingBudget: typeof customTb === 'number' ? Math.min(384, customTb) : 256 } };
     }
     try {
-      const endpoint = onStreamProgress ? 'streamGenerateContent?alt=sse&' : 'generateContent?';
+      const useSseNow = Boolean(onStreamProgress && !cleanBaseBody._forceNonSse);
+      const endpoint = useSseNow ? 'streamGenerateContent?alt=sse&' : 'generateContent?';
       const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:${endpoint}key=${encodeURIComponent(apiKey)}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -2584,7 +2597,7 @@ async function callGeminiWithFallback(apiKey, bodyObj, mode = 'vision') {
       });
       if (r.ok) {
         let text = '';
-        if (onStreamProgress && r.body && typeof r.body.getReader === 'function') {
+        if (useSseNow && r.body && typeof r.body.getReader === 'function') {
           const reader = r.body.getReader();
           const decoder = new TextDecoder('utf-8');
           let sseBuf = '';

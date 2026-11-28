@@ -8289,7 +8289,7 @@
           try {
             const uidStr = typeof currentUserId !== 'undefined' ? currentUserId : '';
             const runSinglePartWithRetry = async (partKey, label) => {
-              for (let attempt = 1; attempt <= 3; attempt++) {
+              for (let attempt = 1; attempt <= 4; attempt++) {
                 if (mySeq !== window._korMockSessionSeq) throw new Error('CANCELLED');
                 try {
                   const sRes = await fetch('/api/korean-mock-generate/start', {
@@ -8299,7 +8299,7 @@
                   });
                   const sData = await sRes.json().catch(() => ({}));
                   if (!sRes.ok || !sData.ok || !sData.jobId) {
-                    if (attempt < 3) { await new Promise(r => setTimeout(r, 1000)); continue; }
+                    if (attempt < 4) { await new Promise(r => setTimeout(r, 1000)); continue; }
                     throw new Error(sData.error || `${label} 시작 실패`);
                   }
                   const jId = sData.jobId;
@@ -8309,7 +8309,7 @@
                     await new Promise(r => setTimeout(r, 1000));
                     if (mySeq !== window._korMockSessionSeq) throw new Error('CANCELLED');
                     if (Date.now() - partStartedAt > 130000) {
-                      if (attempt < 3) break;
+                      if (attempt < 4) break;
                       throw new Error(`${label} 응답 시간 초과`);
                     }
                     let pRes = null, pData = {};
@@ -8325,7 +8325,7 @@
                       return pData.data.passages;
                     }
                     if (pData.status === 'error') {
-                      if (attempt < 3) { await new Promise(r => setTimeout(r, 3000)); break; }
+                      if (attempt < 4) { await new Promise(r => setTimeout(r, 3000)); break; }
                       throw new Error(pData.error || `${label} 생성 오류`);
                     }
                     if (!pRes.ok) {
@@ -8345,7 +8345,7 @@
                   }
                 } catch (err) {
                   if (err && err.message === 'CANCELLED') throw err;
-                  if (attempt >= 3) throw err;
+                  if (attempt >= 4) throw err;
                   await new Promise(r => setTimeout(r, 1800));
                 }
               }
