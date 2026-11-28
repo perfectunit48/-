@@ -1642,6 +1642,10 @@ async function runHighQualityKoreanMockJob(jobId, { title, elective, userPrompt,
   1) "ㄱ과 ㄴ의 문맥적 의미와 기능에 대한 추론으로 옳은 것은?" 같은 어색한 추론 발문 금지.
   2) "찬바람과 문맥상 의미가 가장 유사한 정서나 분위기를 형성하는 시어나 구절을 위글에서 찾아 밑줄 친 부분으로 적절하지 않은 것은?"처럼 지문에서 특정 정서와 유사한 시어를 찾아 밑줄을 묻는 자의적 신유형 금지.
   3) "위 글을 바탕으로 할 때, 중앙은행의 통화 정책 작동 원리로 가장 적절한 것은?"처럼 대상 범위 없이 포괄적으로 원리를 묻는 비기출 발문 금지.
+  4) **문학([18~34])에서 "밑줄 친 부분의 문맥적 의미와 기능에 대한 설명으로 가장 적절하지 않은 것은? ① (가)의 발치: ... ② (가)의 골짜기: ..."처럼 시어나 단어의 문맥적 의미를 묻는 문제는 절대 출제하지 마세요.** (어휘/문맥적 의미 문항은 오직 독서 [4~9]와 [10~13] 마지막 문항에만 출제하세요.)
+  5) **문학 비교 발문 대칭성 필수**: "(가)의 '그러나'와 (나)의 시상 전개 방식을 비교하여..."처럼 특정 접속사·시어와 시상 전개 방식을 비대칭으로 엮는 어색한 발문 금지. 반드시 "(가)와 (나)의 시상 전개 방식을 비교하여 감상한 것으로 적절한 것은?", "(가)와 (나)의 공통점으로 가장 적절한 것은?", "(가)와 (나)의 표현상 특징으로 가장 적절한 것은?" 등 평가원 정통 대칭 발문만 쓰세요.
+  6) **선지 인용 시 슬래시(/) 금지**: 시 구절을 선지에 인용할 때 '지평선 너머에서 / 새벽을 틔우는'처럼 / 기호를 넣지 말고 자연스러운 구절이나 한 행만 작은따옴표로 인용하세요.
+  7) **소설·수필 밑줄 문장 기호 통일**: 지문 속 1~3문장에 밑줄을 쳐서 묻는 문항은 반드시 `[A]`가 아닌 **원문자 ㉠, ㉡**(㉠ <u>문장</u>)을 사용하세요. ([A]는 여러 줄 문단 전체를 왼쪽 대괄호로 묶는 구간 표지에만 사용하세요.)
   독서는 반드시 실제 평가원 기출 발문("윗글의 내용과 일치하지 않는 것은?", "윗글에서 알 수 있는 내용으로 가장 적절한 것은?", "윗글을 읽고 추론한 내용으로 적절하지 않은 것은?", "㉠~㉢에 대한 이해로 가장 적절한 것은?", "<보기>를 바탕으로 윗글을 이해한 내용으로 적절하지 않은 것은?")만 사용하세요.
 - [비기출 참신 문학 작품 선정 원칙] 문학([18~34])은 유형만 평가원 기출을 따르고, 작품 소재는 수능·평가원 기출에 이미 출제된 대표작(채만식 「레디메이드 인생」, 김승옥 「무진기행」, 윤흥길 「장마」, 이효석 「메밀꽃 필 무렵」, 김유정 「봄봄」·「동백꽃」, 황순원 「소나기」, 현진건 「운수 좋은 날」, 이상 「날개」, 최인훈 「광장」, 조세희 「난장이가 쏘아올린 작은 공」, 윤동주 「서시」·「별 헤는 밤」, 김소월 「진달래꽃」, 정철 「사미인곡」·「속미인곡」·「관동별곡」, 「춘향전」·「심청전」·「흥부전」·「홍길동전」·「구운몽」·「유충렬전」 등)을 피하고, 한국 문학사의 가치 있는 비기출 작품으로 매번 새롭게 출제하세요.
 - **밑줄 표시 필수 원칙**: 어떤 문항이든 발문에서 "밑줄 친 ..." 또는 "㉠~㉤"을 물으면, 반드시 해당 지문(passage.body) 속 그 어휘·구절에 <u>...</u> 밑줄을 실제로 쳐서 출제하세요.
@@ -1893,15 +1897,59 @@ ${existingSummary}
       rawBody = rawBody
         .replace(/\(([a-z][a-z\s,\-\/]{2,40})\)/g, '')
         .replace(/(\(나\)\s*)(?:그러나|하지만|반면|한편|그런데)[,\s]+/g, '$1');
-      // Auto-underline words referenced in "밑줄 친 '...'" stems if missing <u> in rawBody
       const qsAll = Array.isArray(p.questions) ? p.questions : [];
-      qsAll.forEach(qq => {
-        const st = String(qq && qq.stem || '');
-        if (/밑줄\s*친/.test(st)) {
-          for (const m of st.matchAll(/['‘]([^'’]{1,20})['’]/g)) {
-            const w = m[1].trim();
-            if (w && rawBody.includes(w) && !new RegExp(`<u>[^<]*${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[^<]*</u>`).test(rawBody)) {
-              rawBody = rawBody.replace(w, `<u>${w}</u>`);
+      const firstQNum = Number((qsAll[0] && qsAll[0].no) || (String(p.range || '').match(/(\d+)/) || [])[1] || 0);
+      const isLitPassage = firstQNum >= 18 && firstQNum <= 34;
+
+      // Convert inline [A] <u>...</u> to ㉠ <u>...</u> in literature/reading prose
+      if (/\[[A-D]\]\s*<u>/i.test(rawBody)) {
+        const inlineMap = { '[A]': '㉠', '[B]': '㉡', '[C]': '㉢', '[D]': '㉣' };
+        rawBody = rawBody.replace(/(\[[A-D]\])\s*(<u>)/gi, (_, tag, uTag) => `${inlineMap[tag.toUpperCase()] || '㉠'} ${uTag}`);
+      }
+
+      // In literature passages, strip stray <u>...</u> not preceded by ㉠~㉤/ⓐ~ⓔ (keep bold <b> instead)
+      if (isLitPassage) {
+        rawBody = rawBody.replace(/(?<![㉠-㉤ⓐ-ⓔ]\s*)<u>([^<]{1,25})<\/u>/gi, '<b>$1</b>');
+      }
+
+      // Auto-underline words referenced in "밑줄 친 '...'" stems ONLY for non-literature passages
+      if (!isLitPassage) {
+        qsAll.forEach(qq => {
+          const st = String(qq && qq.stem || '');
+          if (/밑줄\s*친/.test(st)) {
+            for (const m of st.matchAll(/['‘]([^'’]{1,20})['’]/g)) {
+              const w = m[1].trim();
+              if (w && rawBody.includes(w) && !new RegExp(`<u>[^<]*${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[^<]*<\/u>`).test(rawBody)) {
+                rawBody = rawBody.replace(w, `<u>${w}</u>`);
+              }
+            }
+          }
+        });
+      }
+
+      // Guarantee every ㉠~㉤ marker referenced in stem/box exists in rawBody (or q.box)
+      const circMarkers = ['㉠', '㉡', '㉢', '㉣', '㉤'];
+      circMarkers.forEach(mk => {
+        const refQ = qsAll.find(qq => new RegExp(mk).test(String(qq && qq.stem || '')));
+        if (!refQ) return;
+        const inBox = new RegExp(mk).test(String(refQ.box || ''));
+        if (!rawBody.includes(mk) && !inBox) {
+          const expStr = String(refQ.explain || '') + ' ' + (Array.isArray(refQ.choices) ? refQ.choices.join(' ') : '');
+          const kwM = expStr.match(/['‘]([가-힣A-Za-z0-9\s]{2,18})['’]/);
+          if (kwM && rawBody.includes(kwM[1].trim())) {
+            const kw = kwM[1].trim();
+            rawBody = rawBody.replace(kw, `${mk} <u>${kw}</u>`);
+          } else {
+            // Fallback: attach marker to the most relevant noun/phrase in the 2nd paragraph
+            const parasTmp = rawBody.split(/\n+/);
+            const targetIdx = parasTmp.length > 1 ? 1 : 0;
+            const sentM = parasTmp[targetIdx] && parasTmp[targetIdx].match(/^([^.!?]{8,40})/);
+            if (sentM) {
+              const phrase = sentM[1].trim().split(/\s+/).slice(-2).join(' ');
+              if (phrase && parasTmp[targetIdx].includes(phrase)) {
+                parasTmp[targetIdx] = parasTmp[targetIdx].replace(phrase, `${mk} <u>${phrase}</u>`);
+                rawBody = parasTmp.join('\n\n');
+              }
             }
           }
         }
@@ -1948,7 +1996,8 @@ ${existingSummary}
           .replace(/\n{3,}/g, '\n\n')
           .trim();
         let choices = Array.isArray(q.choices) ? q.choices.map(c => String(c || '')) : [];
-        if (/문맥상\s*[ⓐ-ⓔ]|문맥적\s*의미/.test(stem)) {
+        choices = choices.map(c => String(c || '').replace(/'([^'\n]+?)\s*\/\s*([^'\n]+?)'/g, "'$1 $2'"));
+        if ((no <= 17 || /문맥상\s*[ⓐ-ⓔ]/.test(stem)) && /문맥상\s*[ⓐ-ⓔ]|문맥적\s*의미/.test(stem)) {
           stem = stem
             .replace(/^(\d+\.\s*)다음은\s*위\s*글을\s*읽은\s*학생이\s*어휘\s*학습을\s*위해\s*정리한\s*내용이다\.\s*/i, '$1')
             .replace(/([ⓐ-ⓔ])\s*['"‘’“”][가-힣]+['"‘’“”]/g, '$1');

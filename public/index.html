@@ -2594,6 +2594,11 @@
           sessionStorage.setItem('tutor_chrome_redirect_tried', '1');
           location.href = `intent://${location.host}${location.pathname}${location.search}#Intent;scheme=https;package=com.android.chrome;end`;
         }
+        const isIOS = /iPhone|iPad|iPod/i.test(ua);
+        if (isIOS && /KAKAOTALK/i.test(ua) && !sessionStorage.getItem('tutor_safari_redirect_tried')) {
+          sessionStorage.setItem('tutor_safari_redirect_tried', '1');
+          location.href = 'kakaotalk://web/openExternal?url=' + encodeURIComponent(location.href);
+        }
       } catch (e) {}
     })();
 
@@ -7592,7 +7597,7 @@
 
         const fmtBody = (raw) => String(raw || '')
           .split(/\n+/)
-          .map(fmtParagraph)
+          .map(pr => fmtParagraph(pr, false))
           .filter(Boolean)
           .join('');
 
@@ -7789,7 +7794,7 @@
               .replace(/\s*\*\s*다음\s*단어의\s*의미를[\s\S]*$/i, '')
               .trim();
           }
-          const isVocabNear = (/문맥상\s*[ⓐ-ⓔ]/.test(stemTxt) || /문맥적\s*의미/.test(stemTxt)) && !/바꿔\s*쓰기/.test(stemTxt);
+          const isVocabNear = (no <= 17 || /문맥상\s*[ⓐ-ⓔ]/.test(stemTxt)) && (/문맥상\s*[ⓐ-ⓔ]/.test(stemTxt) || /문맥적\s*의미/.test(stemTxt)) && !/바꿔\s*쓰기/.test(stemTxt);
           if (isVocabNear) {
             stemTxt = stemTxt
               .replace(/^(\d+\.\s*)다음은\s*위\s*글을\s*읽은\s*학생이\s*어휘\s*학습을\s*위해\s*정리한\s*내용이다\.\s*/i, '$1')
@@ -7824,7 +7829,7 @@
           const innerVisInBox = boxVisList.map(renderKiceVisual).join('');
           const standaloneVisHtml = standaloneList.map(renderKiceVisual).join('');
           const boxHtml = (cleanBox || innerVisInBox)
-            ? `<div style="position:relative;border:1px solid #111;padding:10px 10px 7px 10px;margin:7px 0 5px 0;font-family:${serifFont};font-size:11.3px;line-height:1.54;background:#fff;text-align:left;word-break:normal;overflow-wrap:break-word;">
+            ? `<div style="position:relative;border:1px solid #111;padding:8px 9px 5px 9px;margin:6px 0 4px 0;font-family:${serifFont};font-size:11.2px;line-height:1.48;background:#fff;text-align:left;word-break:normal;overflow-wrap:break-word;">
                  <div style="position:absolute;top:-8px;left:50%;transform:translateX(-50%);background:#fff;padding:0 9px;font-family:${serifFont};font-weight:700;font-size:11px;letter-spacing:0.28em;white-space:nowrap;">&lt;보 기&gt;</div>
                  ${cleanBox ? `<div>${fmtBody(cleanBox).replace(/([㉠-㉤ⓐ-ⓔ])(\s*(?:<\/p>|$))/g, '<span style="display:inline-block;min-width:155px;border-bottom:1px solid #111;text-align:center;padding:0 6px;margin:0 2px;">$1</span>$2')}</div>` : ''}
                  ${innerVisInBox}
@@ -7833,7 +7838,7 @@
 
           const cNums = ['①', '②', '③', '④', '⑤'];
           const choicesArr = (Array.isArray(q.choices) ? q.choices : []).map((c, ci) => {
-            let cs = String(c || '');
+            let cs = String(c || '').replace(/'([^'\n]+?)\s*\/\s*([^'\n]+?)'/g, "'$1 $2'");
             if (/바꿔\s*쓰기/.test(stemTxt)) {
               const symList = ['ⓐ', 'ⓑ', 'ⓒ', 'ⓓ', 'ⓔ'];
               const arrM = cs.match(/^\s*([①②③④⑤])\s*([ⓐ-ⓔ])\s*[:：]?[\s\S]*?(?:->|→)\s*(.+)$/);
@@ -7881,7 +7886,7 @@
             }).join('') + `</div>`;
           }
 
-          return `<div style="margin-top:20px;break-inside:avoid;">
+          return `<div style="margin-top:16px;break-inside:avoid;">
             <div style="font-family:${serifFont};font-weight:500;font-size:11.4px;line-height:1.52;text-align:justify;word-break:normal;overflow-wrap:break-word;">${fmtInline(stemTxt)}${pts}</div>
             ${standaloneVisHtml}
             ${boxHtml}
@@ -7909,6 +7914,13 @@
           bodyStr = bodyStr
             .replace(/(^|\n|\s+)(\([가나다라]\))\s+/g, '$1$2\n')
             .replace(/\s+([―—-]\s*[^\n,]{1,20},\s*「[^」]+」(?:\s*-)?)/g, '\n$1\n');
+          if (/\[[A-D]\]\s*<u>/i.test(bodyStr)) {
+            const inlineMap = { '[A]': '㉠', '[B]': '㉡', '[C]': '㉢', '[D]': '㉣' };
+            bodyStr = bodyStr.replace(/(\[[A-D]\])\s*(<u>)/gi, (_, tag, uTag) => `${inlineMap[tag.toUpperCase()] || '㉠'} ${uTag}`);
+          }
+          if (firstQ >= 18 && firstQ <= 34) {
+            bodyStr = bodyStr.replace(/(?<![㉠-㉤ⓐ-ⓔ]\s*)<u>([^<]{1,25})<\/u>/gi, '<b>$1</b>');
+          }
           // Auto-bold key quoted phrases from <보기> appreciation choices in literary passages (18~34)
           if (firstQ >= 18 && firstQ <= 34 && !/<b>|\*\*/i.test(bodyStr)) {
             const stopKw = new Set(['화자','시인','서술자','주인공','작가','독자','인물','대상','현실','세계','자연','인간','사회','이것','그것','저것','자신']);
@@ -8016,7 +8028,8 @@
           }
           const qs = Array.isArray(p.questions) ? p.questions : [];
           qs.forEach((q, qIdx) => {
-            units.push({ isElective: Number(q.no || firstQ) >= 35, isGapTarget: true, html: renderQuestionHtml(q) });
+            const qFullHtml = renderQuestionHtml(q);
+            units.push({ isElective: Number(q.no || firstQ) >= 35, isGapTarget: true, qObj: q, html: qFullHtml });
             const isLastCommon = Number(q.no) === 34;
             const isLastOverall = (pIdx === totalPassages - 1) && (qIdx === qs.length - 1);
             if (isLastCommon) {
@@ -8044,14 +8057,31 @@
         const measurer = document.createElement('div');
         measurer.style.cssText = 'position:fixed;left:-99999px;top:0;width:89.5mm;visibility:hidden;pointer-events:none;box-sizing:border-box;';
         document.body.appendChild(measurer);
+        const expandedUnits = [];
         units.forEach(u => {
           const d = document.createElement('div');
           d.style.display = 'flow-root';
           d.innerHTML = u.html;
           measurer.appendChild(d);
           u.h = Math.max(16, d.getBoundingClientRect().height);
-          u.topTrim = u.isGapTarget ? 26 : (u.isPassageStart ? 22 : 0);
+          u.topTrim = u.isGapTarget ? 18 : (u.isPassageStart ? 22 : 0);
+          // If a single question is very tall (> 430px), split into [stem+box] and [choices] so columns never leave huge blank gaps
+          if (u.isGapTarget && u.qObj && u.h > 430) {
+            const qNoC = Object.assign({}, u.qObj, { choices: [] });
+            const topPart = renderQuestionHtml(qNoC);
+            const chOnlyM = u.html.match(/(<div style="margin-top:(?:3|4)px;">[\s\S]*<\/div>)\s*<\/div>\s*$/);
+            if (chOnlyM) {
+              const dTop = document.createElement('div'); dTop.style.display = 'flow-root'; dTop.innerHTML = topPart; measurer.appendChild(dTop);
+              const dBot = document.createElement('div'); dBot.style.display = 'flow-root'; dBot.innerHTML = chOnlyM[1]; measurer.appendChild(dBot);
+              expandedUnits.push({ isElective: u.isElective, isGapTarget: true, h: Math.max(16, dTop.getBoundingClientRect().height), topTrim: 18, html: topPart });
+              expandedUnits.push({ isElective: u.isElective, isGapTarget: false, h: Math.max(16, dBot.getBoundingClientRect().height), topTrim: 0, html: chOnlyM[1] });
+              return;
+            }
+          }
+          expandedUnits.push(u);
         });
+        units.length = 0;
+        expandedUnits.forEach(eu => units.push(eu));
         document.body.removeChild(measurer);
 
         // Simulate exact 2-column A4 page filling (1mm ≈ 3.7795px -> 297mm ≈ 1122px; minus padding/header/footer)
