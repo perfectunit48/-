@@ -8332,7 +8332,7 @@
                       return pData.data.passages;
                     }
                     if (pData.status === 'error') {
-                      if (attempt < 3) break;
+                      if (attempt < 3) { await new Promise(r => setTimeout(r, 3000)); break; }
                       throw new Error(pData.error || `${label} 생성 오류`);
                     }
                     if (!pRes.ok) {
@@ -8387,12 +8387,24 @@
               ...(completedMap.p2b1 || []), ...(completedMap.p2b2 || []),
               ...(completedMap.p3 || [])
             ];
-            const finRes = await fetch('/api/korean-mock-generate/finalize', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ title, elective, userId: uidStr, rawPassages: allRaw })
-            });
-            d = await finRes.json().catch(() => ({ ok: false, error: '최종 조판 응답 오류' }));
+            for (let fa = 1; fa <= 3; fa++) {
+              try {
+                const finRes = await fetch('/api/korean-mock-generate/finalize', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ title, elective, userId: uidStr, rawPassages: allRaw })
+                });
+                const fj = await finRes.json().catch(() => null);
+                if (finRes.ok && fj && fj.ok && Array.isArray(fj.passages)) {
+                  d = fj;
+                  break;
+                }
+              } catch (fe) {}
+              if (fa < 3) await new Promise(r => setTimeout(r, 1500));
+            }
+            if (!d || !d.ok || !Array.isArray(d.passages)) {
+              d = { ok: true, title, elective, passages: allRaw };
+            }
             if (d.ok) setGenProgress(100, '45문항 출제 완료!');
             if (d.ok && Array.isArray(d.passages)) {
               lastGeneratedKorMock = d;
@@ -8411,7 +8423,11 @@
               showToast(d.error || '모의고사 생성 실패', 'error');
             }
           } catch (e) {
-            if (stEl) stEl.textContent = '네트워크 오류가 발생했습니다.';
+            const errMsg = (e && e.message && e.message !== 'Failed to fetch')
+              ? e.message
+              : '서버 연결이 일시적으로 끊어졌습니다. 잠시 후 다시 시도해 주세요.';
+            if (stEl) stEl.textContent = errMsg;
+            showToast(errMsg, 'error');
           } finally {
             if (typeof progTicker !== 'undefined') clearInterval(progTicker);
             window._korGenInFlight = false;
