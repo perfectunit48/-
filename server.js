@@ -1728,7 +1728,7 @@ ${userPrompt || '2027학년도 수능 국어와 동등한 최고 난이도·완�
   };
 
   const partErrors = [];
-  const callGeminiJson = async (promptText) => {
+  const callGeminiJson = async (promptText, thinkBudget = 512) => {
     const configs = [
       { temperature: 0.78, maxOutputTokens: 16384, responseMimeType: 'application/json' },
       { temperature: 0.72, maxOutputTokens: 8192, responseMimeType: 'application/json' },
@@ -1737,7 +1737,7 @@ ${userPrompt || '2027학년도 수능 국어와 동등한 최고 난이도·완�
     for (const genCfg of configs) {
       const r = await callGeminiWithFallback(
         apiKey,
-        { _fastThinking: true, contents: [{ parts: [{ text: promptText }] }], generationConfig: genCfg },
+        { _fastThinking: true, _thinkBudget: thinkBudget, contents: [{ parts: [{ text: promptText }] }], generationConfig: genCfg },
         'chat'
       );
       if (r && r.text) {
@@ -1755,10 +1755,9 @@ ${userPrompt || '2027학년도 수능 국어와 동등한 최고 난이도·완�
   // Pass 1: Draft + Pass 2: KICE Review Committee Refinement (self-critique, expand short texts, fix dual-answers, verify visuals & modern formatting)
   const draftAndRefinePart = async (partName, partDesc, expectedRange) => {
     const draftPrompt = `${commonPolicy}\n\n[이번에 출제할 파트: ${partName}]\n${partDesc}`;
-    const draft = await callGeminiJson(draftPrompt);
+    let draft = await callGeminiJson(draftPrompt);
     if (!draft.length) return [];
 
-    await new Promise(res => setTimeout(res, 250));
     const reviewPrompt = `당신은 한국교육과정평가원(KICE) 수능 국어 검토위원장입니다.
 아래 출제 초안(${partName}, 문항 범위 ${expectedRange})을 최고 수준으로 정밀 검수하고 보완해 최종 JSON으로 출력하세요.
 [검토 및 수정 체크리스트]
@@ -1774,8 +1773,9 @@ ${userPrompt || '2027학년도 수능 국어와 동등한 최고 난이도·완�
 ${JSON.stringify({ passages: draft }).slice(0, 26000)}
 
 동일한 JSON 스키마({"passages":[...]})로 완벽하게 수정된 최종본만 출력하세요:`;
-    const refined = await callGeminiJson(reviewPrompt);
-    return refined.length > 0 ? refined : draft;
+    const refined = await callGeminiJson(reviewPrompt, 256);
+    if (refined.length > 0) { draft = null; return refined; }
+    return draft;
   };
 
   const ensureRangeComplete = async (partName, partPassages, startNo, endNo, partDesc) => {
@@ -2218,7 +2218,9 @@ app.get('/api/korean-mock-generate/status/:jobId', (req, res) => {
     return res.status(404).json({ ok: false, error: '출제 작업을 찾을 수 없습니다.' });
   }
   if (job.status === 'done') {
-    return res.json({ ok: true, status: 'done', pct: 100, msg: job.msg, data: job.result });
+    const outPayload = { ok: true, status: 'done', pct: 100, msg: job.msg, data: job.result };
+    delete KOREAN_MOCK_JOBS[req.params.jobId];
+    return res.json(outPayload);
   }
   if (job.status === 'error') {
     return res.json({ ok: false, status: 'error', pct: job.pct, error: job.error });
@@ -2523,8 +2525,10 @@ async function callGeminiWithFallback(apiKey, bodyObj, mode = 'vision') {
     const reqTimeout = fastThink ? 85000 : ((cleanBaseBody.generationConfig && cleanBaseBody.generationConfig.maxOutputTokens >= 8192) ? 85000 : 45000);
     const timer = setTimeout(() => controller.abort(), reqTimeout);
     const reqBody = JSON.parse(JSON.stringify(cleanBaseBody));
+    const customTb = cleanBaseBody._thinkBudget;
+    delete reqBody._thinkBudget;
     if (fastThink && /2\.5|3\./.test(model)) {
-      reqBody.generationConfig = { ...(reqBody.generationConfig || {}), thinkingConfig: { thinkingBudget: 512 } };
+      reqBody.generationConfig = { ...(reqBody.generationConfig || {}), thinkingConfig: { thinkingBudget: typeof customTb === 'number' ? customTb : 512 } };
     }
     try {
       const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`, {

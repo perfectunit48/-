@@ -8317,7 +8317,7 @@
                   const jId = sData.jobId;
                   let failCnt = 0;
                   while (true) {
-                    await new Promise(r => setTimeout(r, 2000));
+                    await new Promise(r => setTimeout(r, 1500));
                     if (mySeq !== window._korMockSessionSeq) throw new Error('CANCELLED');
                     let pRes = null, pData = {};
                     try {
@@ -8358,34 +8358,26 @@
 
             let d = {};
             const completedMap = {};
-            setGenProgress(10, '1단계: 독서 이론 · 인문사회(1~9번) 출제 중...');
-            const [r1a1, r1a2] = await Promise.all([
-              runSinglePartWithRetry('p1a1', '독서 1~3번'),
-              runSinglePartWithRetry('p1a2', '독서 4~9번')
+            const delayRun = (ms, pk, lbl) => new Promise(r => setTimeout(r, ms)).then(() => runSinglePartWithRetry(pk, lbl));
+            setGenProgress(15, '1단계: 독서(1~17번) · 현대소설(18~21번) 동시 출제 중...');
+            const [r1a1, r1a2, r1b1, r1b2, r2a1] = await Promise.all([
+              delayRun(0, 'p1a1', '독서 1~3번'),
+              delayRun(250, 'p1a2', '독서 4~9번'),
+              delayRun(500, 'p1b1', '독서 10~13번'),
+              delayRun(750, 'p1b2', '독서 14~17번'),
+              delayRun(1000, 'p2a1', '현대소설 18~21번')
             ]);
             completedMap.p1a1 = r1a1; completedMap.p1a2 = r1a2;
+            completedMap.p1b1 = r1b1; completedMap.p1b2 = r1b2; completedMap.p2a1 = r2a1;
 
-            setGenProgress(30, '2단계: 과학기술 · 법경제(10~17번) 출제 중...');
-            const [r1b1, r1b2] = await Promise.all([
-              runSinglePartWithRetry('p1b1', '독서 10~13번'),
-              runSinglePartWithRetry('p1b2', '독서 14~17번')
+            setGenProgress(58, `2단계: 갈래복합 · 고전소설 · 현대시 · ${elective}(22~45번) 동시 출제 중...`);
+            const [r2a2, r2b1, r2b2, r3] = await Promise.all([
+              delayRun(0, 'p2a2', '갈래복합 22~26번'),
+              delayRun(250, 'p2b1', '고전소설 27~30번'),
+              delayRun(500, 'p2b2', '현대시 31~34번'),
+              delayRun(750, 'p3', `${elective} 35~45번`)
             ]);
-            completedMap.p1b1 = r1b1; completedMap.p1b2 = r1b2;
-
-            setGenProgress(52, '3단계: 현대소설 · 갈래복합(18~26번) 출제 중...');
-            const [r2a1, r2a2] = await Promise.all([
-              runSinglePartWithRetry('p2a1', '현대소설 18~21번'),
-              runSinglePartWithRetry('p2a2', '갈래복합 22~26번')
-            ]);
-            completedMap.p2a1 = r2a1; completedMap.p2a2 = r2a2;
-
-            setGenProgress(72, `4단계: 고전소설 · 현대시 · ${elective}(27~45번) 출제 중...`);
-            const [r2b1, r2b2, r3] = await Promise.all([
-              runSinglePartWithRetry('p2b1', '고전소설 27~30번'),
-              runSinglePartWithRetry('p2b2', '현대시 31~34번'),
-              runSinglePartWithRetry('p3', `${elective} 35~45번`)
-            ]);
-            completedMap.p2b1 = r2b1; completedMap.p2b2 = r2b2; completedMap.p3 = r3;
+            completedMap.p2a2 = r2a2; completedMap.p2b1 = r2b1; completedMap.p2b2 = r2b2; completedMap.p3 = r3;
 
             setGenProgress(92, '5단계: 45문항 최종 조판 및 표지 검증 중...');
             const allRaw = [
