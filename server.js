@@ -1731,7 +1731,7 @@ ${userPrompt || '2027학년도 수능 국어와 동등한 최고 난이도·완�
   const callGeminiJson = async (promptText, thinkBudget = 256) => {
     const cgjStartedAt = Date.now();
     const configs = [
-      { temperature: 0.75, maxOutputTokens: 8192, responseMimeType: 'application/json' },
+      { temperature: 0.75, maxOutputTokens: 10240, responseMimeType: 'application/json' },
       { temperature: 0.68, maxOutputTokens: 8192 }
     ];
     for (const genCfg of configs) {
@@ -1848,12 +1848,18 @@ ${existingSummary}
       p2a2: ['갈래 복합 22~26번', '공통과목 문학 [22~26] 갈래 복합 (가) 시(고전시가 또는 현대시) + (나) 시(현대시 또는 고전시가) + (다) 수필(고전수필 또는 현대수필) 3작품 구성(총 5문항, 22~26번): 특히 (다) 수필은 기존보다 1.5배 이상 긴 1,050~1,350자(4~5문단)의 충실한 산문 분량으로 작성해 전체 합산 2,600자 이상이 되게 하세요. 반드시 (가)·(나)는 시, (다)는 수필로 출제하고 비기출 작품을 선정해 각 작품 끝에 "- 작가명, 「작품명」 -"을 표기하세요. 반드시 22~26번만 출제하세요.', '22~26번', 22, 26],
       p2b1: ['고전소설 27~30번', '공통과목 문학 [27~30] 고전소설(총 4문항, 27~30번): 2,400~2,800자, 7~10문단, 인물 대화·고전 문체·사건 전개·[중략 줄거리]·[A] 구간·어휘 각주 포함. 반드시 27~30번만 출제하세요.', '27~30번', 27, 30],
       p2b2: ['현대시 31~34번', '공통과목 문학 [31~34] 현대시 (가)/(나) 2편 전문(총 4문항, 31~34번): passage.header="[31~34] 다음 글을 읽고 물음에 답하시오.", passage.body에 (가), (나) 시 배치 — 절대 문항 <보 기> 안에 시를 넣지 말 것! 반드시 31~34번만 출제하세요.', '31~34번', 31, 34],
+      p3a: elective === '언어와 매체'
+        ? ['언어와 매체 35~39번', '선택과목 언어와 매체 문법 [35~36] 지문(1,200자+) + 2문항(36번 <보기> 자료표 [3점]) 및 37·38·39번 독립 문법·중세국어 문항. 반드시 35~39번(5문항)만 출제하세요.', '35~39번', 35, 39]
+        : ['화법과 작문 35~39번', '선택과목 화법과 작문 [35~37] 학생 발표(1,100자+) + 36번 [자료 1], [자료 2]를 question.visuals 배열에 별도 분리해 출제(3문항) 및 [38~39] 학생 대화/작문 메모 연계 2문항(반드시 35~39번 5문항만 출제).', '35~39번', 35, 39],
+      p3b: elective === '언어와 매체'
+        ? ['언어와 매체 40~45번', '선택과목 언어와 매체 [40~43] 온라인 방송·블로그(passage.visual webpage 필수) 4문항 + [44~45] 메신저 대화방(passage.visual chat 필수) + 발표/기사 웹화면(webpage/chart) 2문항. 반드시 40~45번(6문항)만 출제하세요.', '40~45번', 40, 45]
+        : ['화법과 작문 40~45번', '선택과목 화법과 작문 [40~42] (가) 학생들의 대화(passage.visual:{"type":"chat","title":"학생들의 대화","messages":[...]} 필수) + (나) 초고(1,200자+) 3문항 및 [43~45] 작문 상황·초고(1,300자+) + 45번 <보기> [자료 1], [자료 2]를 question.visuals 배열에 분리해 3문항. 반드시 40~45번(6문항)만 출제하세요.', '40~45번', 40, 45],
       p3: [`선택과목 ${elective} 35~45번`, p3Spec, '35~45번', 35, 45]
     };
 
     if (partKey && PART_DEFS[partKey]) {
       const [pName, pDesc, pRange, sNo, eNo] = PART_DEFS[partKey];
-      const PART_BUDGETS = { p1a1: 256, p1a2: 512, p1b1: 512, p1b2: 512, p2a1: 256, p2a2: 384, p2b1: 256, p2b2: 256, p3: 512 };
+      const PART_BUDGETS = { p1a1: 256, p1a2: 256, p1b1: 256, p1b2: 256, p2a1: 256, p2a2: 256, p2b1: 256, p2b2: 256, p3a: 256, p3b: 256, p3: 256 };
       const partBudget = PART_BUDGETS[partKey] || 384;
       updateJob(25, `${pName} 출제 중...`);
       let pRes = await draftAndRefinePart(pName, pDesc, pRange, partBudget);
@@ -2506,7 +2512,7 @@ async function callGeminiWithFallback(apiKey, bodyObj, mode = 'vision') {
 
   const tryModel = async (model) => {
     const controller = new AbortController();
-    const reqTimeout = fastThink ? 45000 : ((cleanBaseBody.generationConfig && cleanBaseBody.generationConfig.maxOutputTokens >= 8192) ? 55000 : 45000);
+    const reqTimeout = fastThink ? 70000 : ((cleanBaseBody.generationConfig && cleanBaseBody.generationConfig.maxOutputTokens >= 8192) ? 70000 : 45000);
     const timer = setTimeout(() => controller.abort(), reqTimeout);
     const reqBody = JSON.parse(JSON.stringify(cleanBaseBody));
     const customTb = cleanBaseBody._thinkBudget;

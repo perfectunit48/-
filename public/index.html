@@ -8269,22 +8269,15 @@
           const pBar = document.getElementById('korMockProgressBar');
           const pPct = document.getElementById('korMockProgressPct');
           const pLbl = document.getElementById('korMockProgressLabel');
-          const genStartedAt = Date.now();
           let curDispPct = 1;
-          let targetPct = 35;
+          let targetPct = 48;
           let curMsg = '17~27학년도 기출 기반 45문항 출제 시작...';
-          const fmtElapsed = () => {
-            const sec = Math.max(0, Math.floor((Date.now() - genStartedAt) / 1000));
-            const m = Math.floor(sec / 60), s = sec % 60;
-            return m > 0 ? `${m}분 ${s}초` : `${s}초`;
-          };
           const renderGenProgress = () => {
-            const elStr = fmtElapsed();
             if (pWrap) pWrap.classList.remove('hidden');
             if (pBar) pBar.style.width = curDispPct + '%';
             if (pPct) pPct.textContent = curDispPct + '%';
-            if (pLbl && curMsg) pLbl.textContent = `${curMsg} (경과 ${elStr})`;
-            if (stEl && curMsg) stEl.textContent = `${curMsg} (${curDispPct}% · ${elStr})`;
+            if (pLbl && curMsg) pLbl.textContent = curMsg;
+            if (stEl && curMsg) stEl.textContent = `${curMsg} (${curDispPct}%)`;
           };
           const setGenProgress = (pct, msg, nextTarget) => {
             const p = Math.min(100, Math.max(1, Number(pct || 1)));
@@ -8324,9 +8317,9 @@
                   while (true) {
                     await new Promise(r => setTimeout(r, 1000));
                     if (mySeq !== window._korMockSessionSeq) throw new Error('CANCELLED');
-                    if (Date.now() - partStartedAt > 85000) {
+                    if (Date.now() - partStartedAt > 95000) {
                       if (attempt < 3) break;
-                      throw new Error(`${label} 응답 시간 초과 (85초)`);
+                      throw new Error(`${label} 응답 시간 초과`);
                     }
                     let pRes = null, pData = {};
                     try {
@@ -8368,45 +8361,43 @@
             let d = {};
             const completedMap = {};
             let donePartCount = 0;
-            const totalParts = 9;
+            const totalParts = 10;
             const delayRun = (ms, pk, lbl) => new Promise(r => setTimeout(r, ms)).then(async () => {
               const res = await runSinglePartWithRetry(pk, lbl);
               donePartCount++;
-              const nextPct = Math.min(92, 1 + Math.round((donePartCount / totalParts) * 90));
-              setGenProgress(nextPct, `${lbl} 완료 (${donePartCount}/${totalParts} 파트)`);
+              const nextPct = Math.max(curDispPct + 2, Math.min(92, 2 + donePartCount * 9));
+              setGenProgress(nextPct, `${lbl} 완료 (${donePartCount}/${totalParts} 파트)`, Math.min(94, nextPct + 12));
               return res;
             });
-            setGenProgress(1, '1단계: 독서 이론 · 인문사회 · 과학기술(1~13번) 병렬 출제 중...', 34);
-            const [r1a1, r1a2, r1b1] = await Promise.all([
+            setGenProgress(1, '1단계: 독서(1~17번) · 현대소설(18~21번) 동시 출제 중...', 48);
+            const [r1a1, r1a2, r1b1, r1b2, r2a1] = await Promise.all([
               delayRun(0, 'p1a1', '독서 1~3번'),
-              delayRun(150, 'p1a2', '독서 4~9번'),
-              delayRun(300, 'p1b1', '독서 10~13번')
+              delayRun(120, 'p1a2', '독서 4~9번'),
+              delayRun(240, 'p1b1', '독서 10~13번'),
+              delayRun(360, 'p1b2', '독서 14~17번'),
+              delayRun(480, 'p2a1', '현대소설 18~21번')
             ]);
-            completedMap.p1a1 = r1a1; completedMap.p1a2 = r1a2; completedMap.p1b1 = r1b1;
+            completedMap.p1a1 = r1a1; completedMap.p1a2 = r1a2;
+            completedMap.p1b1 = r1b1; completedMap.p1b2 = r1b2; completedMap.p2a1 = r2a1;
 
-            setGenProgress(Math.max(curDispPct, 36), '2단계: 법경제 · 현대소설 · 갈래복합(14~26번) 병렬 출제 중...', 68);
-            const [r1b2, r2a1, r2a2] = await Promise.all([
-              delayRun(0, 'p1b2', '독서 14~17번'),
-              delayRun(150, 'p2a1', '현대소설 18~21번'),
-              delayRun(300, 'p2a2', '갈래복합 22~26번')
+            setGenProgress(Math.max(curDispPct, 50), `2단계: 갈래복합 · 고전 · 현대시 · ${elective}(22~45번) 동시 출제 중...`, 92);
+            const [r2a2, r2b1, r2b2, r3a, r3b] = await Promise.all([
+              delayRun(0, 'p2a2', '갈래복합 22~26번'),
+              delayRun(120, 'p2b1', '고전소설 27~30번'),
+              delayRun(240, 'p2b2', '현대시 31~34번'),
+              delayRun(360, 'p3a', `${elective} 35~39번`),
+              delayRun(480, 'p3b', `${elective} 40~45번`)
             ]);
-            completedMap.p1b2 = r1b2; completedMap.p2a1 = r2a1; completedMap.p2a2 = r2a2;
+            completedMap.p2a2 = r2a2; completedMap.p2b1 = r2b1; completedMap.p2b2 = r2b2;
+            completedMap.p3a = r3a; completedMap.p3b = r3b;
 
-            setGenProgress(Math.max(curDispPct, 70), `3단계: 고전소설 · 현대시 · ${elective}(27~45번) 병렬 출제 중...`, 94);
-            const [r2b1, r2b2, r3] = await Promise.all([
-              delayRun(0, 'p2b1', '고전소설 27~30번'),
-              delayRun(150, 'p2b2', '현대시 31~34번'),
-              delayRun(300, 'p3', `${elective} 35~45번`)
-            ]);
-            completedMap.p2b1 = r2b1; completedMap.p2b2 = r2b2; completedMap.p3 = r3;
-
-            setGenProgress(Math.max(curDispPct, 93), '최종 45문항 조판 및 표지 검증 중...', 99);
+            setGenProgress(Math.max(curDispPct, 93), '3단계: 최종 45문항 조판 및 표지 검증 중...', 99);
             const allRaw = [
               ...(completedMap.p1a1 || []), ...(completedMap.p1a2 || []),
               ...(completedMap.p1b1 || []), ...(completedMap.p1b2 || []),
               ...(completedMap.p2a1 || []), ...(completedMap.p2a2 || []),
               ...(completedMap.p2b1 || []), ...(completedMap.p2b2 || []),
-              ...(completedMap.p3 || [])
+              ...(completedMap.p3a || []), ...(completedMap.p3b || [])
             ];
             for (let fa = 1; fa <= 3; fa++) {
               try {
