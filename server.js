@@ -1754,28 +1754,9 @@ ${userPrompt || '2027학년도 수능 국어와 동등한 최고 난이도·완�
 
   // Pass 1: Draft + Pass 2: KICE Review Committee Refinement (self-critique, expand short texts, fix dual-answers, verify visuals & modern formatting)
   const draftAndRefinePart = async (partName, partDesc, expectedRange) => {
-    const draftPrompt = `${commonPolicy}\n\n[이번에 출제할 파트: ${partName}]\n${partDesc}`;
-    let draft = await callGeminiJson(draftPrompt);
-    if (!draft.length) return [];
-
-    const reviewPrompt = `당신은 한국교육과정평가원(KICE) 수능 국어 검토위원장입니다.
-아래 출제 초안(${partName}, 문항 범위 ${expectedRange})을 최고 수준으로 정밀 검수하고 보완해 최종 JSON으로 출력하세요.
-[검토 및 수정 체크리스트]
-1. 지문 분량이 실제 2027 수능 PDF처럼 충분히 길고 논리적으로 치밀한가? 짧거나 피상적인 지문은 개념 설명과 추론 단서를 추가해 30% 이상 더 깊고 길게 보강하세요.
-2. ${expectedRange} 범위의 모든 문항 번호가 1문항도 빠짐없이 들어있는가? 빠진 번호가 있으면 보충하세요.
-3. 각 문항의 정답 선지가 지문·<보 기>·visual 자료 근거와 100% 일치하고, 나머지 4개 오답 선지가 복수 정답 여지 없이 명확히 배제되는가? 매력적 오답(인과 역전, 조건 누락, 범위 확대)을 정교하게 다듬으세요.
-4. 어휘 문항에는 <보 기>를 넣지 말고("box":""), box 문자열 앞의 중복 "<보 기>" 문구는 제거하세요. stem 안의 [학습 활동] 본문은 box로 분리하세요.
-5. 과학·기술/법·경제 독서나 화법과 작문/언어와 매체 파트에서 지문/문항에 언급된 그래프·표·도식·메신저·웹페이지가 visual 필드에 정확히 구조화되어 있는지 확인하고, 누락되었거나 수치가 선지와 어긋나면 수정하세요.
-6. 독서 (가)/(나) 복합 지문([4~9])에 <보 기>가 2개, 나머지 독서 지문([1~3], [10~13], [14~17])에 <보 기>가 각각 1개씩 들어있는지 확인하고 부족하거나 초과하면 맞추세요.
-7. "ㄱ과 ㄴ의 문맥적 의미와 기능에 대한 추론으로 옳은 것은?", "~정서나 분위기를 형성하는 시어나 구절을 위글에서 찾아 밑줄 친..." 같은 비기출 신유형 발문이 있으면 정통 평가원 기출 발문으로 교체하세요. 발문·선지 속 "<보 기>" 띄어쓰기는 "<보기>"로 통일하고, [자료 1]/[자료 2]는 반드시 visuals 배열로 분리하세요.
-
-[검수 대상 초안 JSON]
-${JSON.stringify({ passages: draft }).slice(0, 26000)}
-
-동일한 JSON 스키마({"passages":[...]})로 완벽하게 수정된 최종본만 출력하세요:`;
-    const refined = await callGeminiJson(reviewPrompt, 256);
-    if (refined.length > 0) { draft = null; return refined; }
-    return draft;
+    const draftPrompt = `${commonPolicy}\n\n[이번에 출제할 파트: ${partName}]\n${partDesc}\n\n[최종 자가 점검 필수] 지문 분량(특히 독서·수필), 5지선다 정답 1개·매력적 오답 4개, ㉠~㉤/ⓐ~ⓔ 지문 내 실제 표기, <보기> 개수, visual/visuals 배열 분리를 처음부터 완벽히 맞춰 1회 출력으로 완성하세요.`;
+    const draft = await callGeminiJson(draftPrompt, 384);
+    return Array.isArray(draft) ? draft : [];
   };
 
   const ensureRangeComplete = async (partName, partPassages, startNo, endNo, partDesc) => {

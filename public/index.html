@@ -8358,24 +8358,32 @@
 
             let d = {};
             const completedMap = {};
-            const delayRun = (ms, pk, lbl) => new Promise(r => setTimeout(r, ms)).then(() => runSinglePartWithRetry(pk, lbl));
-            setGenProgress(15, '1단계: 독서(1~17번) · 현대소설(18~21번) 동시 출제 중...');
+            let donePartCount = 0;
+            const totalParts = 9;
+            const delayRun = (ms, pk, lbl) => new Promise(r => setTimeout(r, ms)).then(async () => {
+              const res = await runSinglePartWithRetry(pk, lbl);
+              donePartCount++;
+              const nextPct = Math.min(90, 10 + Math.round((donePartCount / totalParts) * 80));
+              setGenProgress(nextPct, `${lbl} 완료 (${donePartCount}/${totalParts} 파트)...`);
+              return res;
+            });
+            setGenProgress(10, '1단계: 독서(1~17번) · 현대소설(18~21번) 동시 출제 중...');
             const [r1a1, r1a2, r1b1, r1b2, r2a1] = await Promise.all([
               delayRun(0, 'p1a1', '독서 1~3번'),
-              delayRun(250, 'p1a2', '독서 4~9번'),
-              delayRun(500, 'p1b1', '독서 10~13번'),
-              delayRun(750, 'p1b2', '독서 14~17번'),
-              delayRun(1000, 'p2a1', '현대소설 18~21번')
+              delayRun(300, 'p1a2', '독서 4~9번'),
+              delayRun(600, 'p1b1', '독서 10~13번'),
+              delayRun(900, 'p1b2', '독서 14~17번'),
+              delayRun(1200, 'p2a1', '현대소설 18~21번')
             ]);
             completedMap.p1a1 = r1a1; completedMap.p1a2 = r1a2;
             completedMap.p1b1 = r1b1; completedMap.p1b2 = r1b2; completedMap.p2a1 = r2a1;
 
-            setGenProgress(58, `2단계: 갈래복합 · 고전소설 · 현대시 · ${elective}(22~45번) 동시 출제 중...`);
+            setGenProgress(Math.max(curDispPct, 55), `2단계: 갈래복합 · 고전소설 · 현대시 · ${elective}(22~45번) 동시 출제 중...`);
             const [r2a2, r2b1, r2b2, r3] = await Promise.all([
               delayRun(0, 'p2a2', '갈래복합 22~26번'),
-              delayRun(250, 'p2b1', '고전소설 27~30번'),
-              delayRun(500, 'p2b2', '현대시 31~34번'),
-              delayRun(750, 'p3', `${elective} 35~45번`)
+              delayRun(300, 'p2b1', '고전소설 27~30번'),
+              delayRun(600, 'p2b2', '현대시 31~34번'),
+              delayRun(900, 'p3', `${elective} 35~45번`)
             ]);
             completedMap.p2a2 = r2a2; completedMap.p2b1 = r2b1; completedMap.p2b2 = r2b2; completedMap.p3 = r3;
 
