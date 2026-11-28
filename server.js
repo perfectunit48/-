@@ -1748,7 +1748,13 @@ ${userPrompt || '2027학년도 수능 국어와 동등한 최고 난이도·완�
             const p = Math.min(85, 25 + Math.round((charLen / 5000) * 60));
             if (job && job.status === 'running') {
               if (p > Number(job.pct || 0)) job.pct = p;
-              if (charLen > 0) job.msg = `지문·문항 생성 중 (${charLen.toLocaleString()}자 수신)...`;
+              if (charLen > 0) job.msg = `지문·문항 수신 중 (${charLen.toLocaleString()}자)...`;
+              job.updatedAt = Date.now();
+            }
+          },
+          _onModelStatus: (mMsg) => {
+            if (job && job.status === 'running' && mMsg) {
+              job.msg = mMsg;
               job.updatedAt = Date.now();
             }
           },
@@ -2207,7 +2213,7 @@ app.post('/api/korean-mock-generate/start', (req, res) => {
     id: jobId,
     status: 'running',
     pct: 3,
-    msg: '고품질 모의고사 출제 파이프라인 시작...',
+    msg: 'v132 듀얼(Node+Python) 출제 엔진 시작...',
     createdAt: Date.now(),
     updatedAt: Date.now(),
     result: null,
@@ -2518,36 +2524,12 @@ async function discoverAvailableGeminiModels(apiKey) {
 
 const CACHED_MODELS = { vision: '', chat: '' };
 
-// Node.js 전역 Gemini 호출 큐: 동시 호출을 2개로 제한하고 1초 시차를 두어 429 폭주를 원천 차단
-const GEMINI_QUEUE = [];
-let GEMINI_ACTIVE = 0;
-let GEMINI_LAST_START = 0;
+let mockOrch = null;
+try { mockOrch = require('./mock_orchestrator.js'); } catch (e) {}
+const adaptiveQueue = mockOrch ? new mockOrch.AdaptiveGeminiQueue(3, 500) : null;
 function enqueueGeminiTask(fn) {
-  return new Promise((resolve, reject) => {
-    GEMINI_QUEUE.push({ fn, resolve, reject });
-    drainGeminiQueue();
-  });
-}
-function drainGeminiQueue() {
-  while (GEMINI_ACTIVE < 4 && GEMINI_QUEUE.length > 0) {
-    const now = Date.now();
-    const waitMs = Math.max(0, 400 - (now - GEMINI_LAST_START));
-    if (waitMs > 0) {
-      setTimeout(drainGeminiQueue, waitMs);
-      return;
-    }
-    const item = GEMINI_QUEUE.shift();
-    if (!item) return;
-    GEMINI_ACTIVE++;
-    GEMINI_LAST_START = Date.now();
-    Promise.resolve()
-      .then(() => item.fn())
-      .then(item.resolve, item.reject)
-      .finally(() => {
-        GEMINI_ACTIVE--;
-        setTimeout(drainGeminiQueue, 200);
-      });
-  }
+  if (adaptiveQueue) return adaptiveQueue.enqueue(fn);
+  return fn();
 }
 
 async function callGeminiWithFallback(apiKey, bodyObj, mode = 'vision') {
@@ -2572,6 +2554,8 @@ async function callGeminiWithFallback(apiKey, bodyObj, mode = 'vision') {
   delete cleanBaseBody._reqTimeoutMs;
   const onStreamProgress = typeof (bodyObj && bodyObj._onStreamProgress) === 'function' ? bodyObj._onStreamProgress : null;
   delete cleanBaseBody._onStreamProgress;
+  const onModelStatus = typeof (bodyObj && bodyObj._onModelStatus) === 'function' ? bodyObj._onModelStatus : null;
+  delete cleanBaseBody._onModelStatus;
 
   const tryModel = (model) => (onStreamProgress ? enqueueGeminiTask(() => _tryModelExec(model)) : _tryModelExec(model));
   const _tryModelExec = async (model) => {
@@ -2661,6 +2645,7 @@ async function callGeminiWithFallback(apiKey, bodyObj, mode = 'vision') {
   };
 
   for (const model of order) {
+    if (onModelStatus) onModelStatus(`${model} 응답 대기 중...`);
     const ok = await tryModel(model);
     if (ok) return ok;
     if (CACHED_MODELS[mode] === model) CACHED_MODELS[mode] = '';
@@ -2668,21 +2653,9 @@ async function callGeminiWithFallback(apiKey, bodyObj, mode = 'vision') {
     await new Promise(r => setTimeout(r, lastErr.includes('429') ? Math.min(2500, retryWaitMs) : 250));
   }
 
-  if (errors.length > 0 && require('fs').existsSync(require('path').join(__dirname, 'mock_engine.py'))) {
+  if (errors.length > 0 && mockOrch) {
     try {
-      const pyRes = await new Promise((resolve) => {
-        const { spawn } = require('child_process');
-        const py = spawn('python3', [require('path').join(__dirname, 'mock_engine.py')], { stdio: ['pipe', 'pipe', 'pipe'] });
-        let out = '';
-        const t = setTimeout(() => { try { py.kill(); } catch (e) {} resolve(null); }, 45000);
-        py.stdout.on('data', (d) => { out += d.toString(); });
-        py.on('error', () => { clearTimeout(t); resolve(null); });
-        py.on('close', () => {
-          clearTimeout(t);
-          try { resolve(JSON.parse(out)); } catch (e) { resolve(null); }
-        });
-        py.stdin.end(JSON.stringify({ apiKey, models: order, bodyObj: cleanBaseBody, timeoutSec: 38 }));
-      });
+      const pyRes = await mockOrch.runPythonWorker({ apiKey, models: order, bodyObj: cleanBaseBody, timeoutSec: 38 }, 48000);
       if (pyRes && pyRes.ok && pyRes.text) {
         return { text: pyRes.text, model: pyRes.model || order[0], error: '' };
       }
