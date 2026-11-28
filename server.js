@@ -1730,8 +1730,8 @@ ${userPrompt || '2027학년도 수능 국어와 동등한 최고 난이도·완�
   const partErrors = [];
   const callGeminiJson = async (promptText, thinkBudget = 512) => {
     const configs = [
-      { temperature: 0.78, maxOutputTokens: 16384, responseMimeType: 'application/json' },
-      { temperature: 0.72, maxOutputTokens: 8192, responseMimeType: 'application/json' },
+      { temperature: 0.75, maxOutputTokens: 8192, responseMimeType: 'application/json' },
+      { temperature: 0.70, maxOutputTokens: 8192, responseMimeType: 'application/json' },
       { temperature: 0.65, maxOutputTokens: 8192 }
     ];
     for (const genCfg of configs) {
@@ -1753,9 +1753,9 @@ ${userPrompt || '2027학년도 수능 국어와 동등한 최고 난이도·완�
   };
 
   // Pass 1: Draft + Pass 2: KICE Review Committee Refinement (self-critique, expand short texts, fix dual-answers, verify visuals & modern formatting)
-  const draftAndRefinePart = async (partName, partDesc, expectedRange) => {
+  const draftAndRefinePart = async (partName, partDesc, expectedRange, customBudget = 384) => {
     const draftPrompt = `${commonPolicy}\n\n[이번에 출제할 파트: ${partName}]\n${partDesc}\n\n[최종 자가 점검 필수] 지문 분량(특히 독서·수필), 5지선다 정답 1개·매력적 오답 4개, ㉠~㉤/ⓐ~ⓔ 지문 내 실제 표기, <보기> 개수, visual/visuals 배열 분리를 처음부터 완벽히 맞춰 1회 출력으로 완성하세요.`;
-    const draft = await callGeminiJson(draftPrompt, 384);
+    const draft = await callGeminiJson(draftPrompt, customBudget);
     return Array.isArray(draft) ? draft : [];
   };
 
@@ -1852,8 +1852,10 @@ ${existingSummary}
 
     if (partKey && PART_DEFS[partKey]) {
       const [pName, pDesc, pRange, sNo, eNo] = PART_DEFS[partKey];
+      const PART_BUDGETS = { p1a1: 256, p1a2: 512, p1b1: 512, p1b2: 512, p2a1: 256, p2a2: 384, p2b1: 256, p2b2: 256, p3: 512 };
+      const partBudget = PART_BUDGETS[partKey] || 384;
       updateJob(25, `${pName} 출제 중...`);
-      let pRes = await draftAndRefinePart(pName, pDesc, pRange);
+      let pRes = await draftAndRefinePart(pName, pDesc, pRange, partBudget);
       updateJob(70, `${pName} 누락 문항 검수 중...`);
       pRes = await ensureRangeComplete(pName, pRes, sNo, eNo, pDesc);
       if (!Array.isArray(pRes) || pRes.length === 0) {
