@@ -1867,7 +1867,7 @@ ${existingSummary}
 
     if (partKey && PART_DEFS[partKey]) {
       const [pName, pDesc, pRange, sNo, eNo] = PART_DEFS[partKey];
-      const PART_BUDGETS = { p1a1: 192, p1a2: 256, p1b1: 256, p1b2: 256, p2a1: 192, p2a2: 256, p2b1: 192, p2b2: 192, p3a: 256, p3b: 256, p3: 256 };
+      const PART_BUDGETS = { p1a1: 128, p1a2: 256, p1b1: 256, p1b2: 256, p2a1: 192, p2a2: 256, p2b1: 192, p2b2: 192, p3a: 256, p3b: 256, p3: 256 };
       const partBudget = PART_BUDGETS[partKey] || 384;
       updateJob(25, `${pName} 출제 중...`);
       let pRes = await draftAndRefinePart(pName, pDesc, pRange, partBudget);

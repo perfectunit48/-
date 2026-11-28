@@ -8339,9 +8339,8 @@
                       break;
                     }
                     failCnt = 0;
-                    if (pData.msg && donePartCount === 0) {
-                      curMsg = pData.msg;
-                      renderGenProgress();
+                    if (typeof window._korUpdateRealPartPct === 'function' && pData.pct) {
+                      window._korUpdateRealPartPct(partKey, pData.pct, pData.msg || `${label} 처리 중...`);
                     }
                   }
                 } catch (err) {
@@ -8369,6 +8368,16 @@
               ['p3b', `${elective} 40~45번`]
             ];
             const totalParts = partQueue.length;
+            const realPartPct = {};
+            const updateRealProgress = (msgText) => {
+              const sum = Object.values(realPartPct).reduce((a, b) => a + Number(b || 0), 0);
+              const overall = Math.max(1, Math.min(94, Math.round((sum / (totalParts * 100)) * 94)));
+              setGenProgress(overall, msgText);
+            };
+            window._korUpdateRealPartPct = (pk, pct, msgText) => {
+              realPartPct[pk] = Math.max(Number(realPartPct[pk] || 0), Math.min(100, Number(pct || 0)));
+              updateRealProgress(msgText);
+            };
             setGenProgress(1, `고속 4슬롯 병렬 출제 중 (0/${totalParts} 파트 완료)...`);
             let qIdx = 0;
             const runWorker = async (workerDelayMs) => {
@@ -8376,12 +8385,11 @@
               while (qIdx < partQueue.length) {
                 const myIdx = qIdx++;
                 const [pk, lbl] = partQueue[myIdx];
+                window._korUpdateRealPartPct(pk, 10, `${lbl} 출제 요청 중...`);
                 const res = await runSinglePartWithRetry(pk, lbl);
                 completedMap[pk] = res;
                 donePartCount++;
-                const floorPct = Math.min(90, donePartCount * 9);
-                const nextCeiling = 94;
-                setGenProgress(floorPct, `${lbl} 완료 (${donePartCount}/${totalParts} 파트)`);
+                window._korUpdateRealPartPct(pk, 100, `${lbl} 완료 (${donePartCount}/${totalParts} 파트)`);
               }
             };
             await Promise.all([runWorker(0), runWorker(600), runWorker(1200), runWorker(1800)]);
