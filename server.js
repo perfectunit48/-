@@ -1738,7 +1738,22 @@ ${userPrompt || '2027학년도 수능 국어와 동등한 최고 난이도·완�
       if (Date.now() - cgjStartedAt > 68000) break;
       const r = await callGeminiWithFallback(
         apiKey,
-        { _fastThinking: true, _skipDiscover: true, _preferFast: Boolean(useFastModel), _reqTimeoutMs: isHeavyPart ? 52000 : 44000, _thinkBudget: thinkBudget, contents: [{ parts: [{ text: promptText }] }], generationConfig: genCfg },
+        {
+          _fastThinking: true,
+          _skipDiscover: true,
+          _preferFast: Boolean(useFastModel),
+          _reqTimeoutMs: isHeavyPart ? 65000 : 55000,
+          _thinkBudget: thinkBudget,
+          _onStreamProgress: (charLen) => {
+            const p = Math.min(85, 25 + Math.round((charLen / 5500) * 60));
+            if (job && p > Number(job.pct || 0) && job.status === 'running') {
+              job.pct = p;
+              job.updatedAt = Date.now();
+            }
+          },
+          contents: [{ parts: [{ text: promptText }] }],
+          generationConfig: genCfg
+        },
         'chat'
       );
       if (r && r.text) {
@@ -2522,11 +2537,19 @@ async function callGeminiWithFallback(apiKey, bodyObj, mode = 'vision') {
   delete cleanBaseBody._preferFast;
   const customReqTimeout = Number(bodyObj && bodyObj._reqTimeoutMs || 0);
   delete cleanBaseBody._reqTimeoutMs;
+  const onStreamProgress = typeof (bodyObj && bodyObj._onStreamProgress) === 'function' ? bodyObj._onStreamProgress : null;
+  delete cleanBaseBody._onStreamProgress;
 
   const tryModel = async (model) => {
     const controller = new AbortController();
-    const reqTimeout = customReqTimeout > 0 ? (preferFast ? 28000 : customReqTimeout) : (fastThink ? (preferFast ? 28000 : 44000) : ((cleanBaseBody.generationConfig && cleanBaseBody.generationConfig.maxOutputTokens >= 8192) ? 65000 : 45000));
-    const timer = setTimeout(() => controller.abort(), reqTimeout);
+    const reqTimeout = customReqTimeout > 0 ? (preferFast ? 35000 : customReqTimeout) : (fastThink ? (preferFast ? 35000 : 50000) : ((cleanBaseBody.generationConfig && cleanBaseBody.generationConfig.maxOutputTokens >= 8192) ? 65000 : 45000));
+    let timer = setTimeout(() => controller.abort(), onStreamProgress ? 26000 : reqTimeout);
+    const maxCapTimer = onStreamProgress ? setTimeout(() => controller.abort(), Math.max(reqTimeout, 75000)) : null;
+    const resetIdleTimer = () => {
+      if (!onStreamProgress) return;
+      clearTimeout(timer);
+      timer = setTimeout(() => controller.abort(), 24000);
+    };
     const reqBody = JSON.parse(JSON.stringify(cleanBaseBody));
     const customTb = cleanBaseBody._thinkBudget;
     delete reqBody._thinkBudget;
@@ -2534,15 +2557,51 @@ async function callGeminiWithFallback(apiKey, bodyObj, mode = 'vision') {
       reqBody.generationConfig = { ...(reqBody.generationConfig || {}), thinkingConfig: { thinkingBudget: typeof customTb === 'number' ? Math.min(384, customTb) : 256 } };
     }
     try {
-      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`, {
+      const endpoint = onStreamProgress ? 'streamGenerateContent?alt=sse&' : 'generateContent?';
+      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:${endpoint}key=${encodeURIComponent(apiKey)}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(reqBody),
         signal: controller.signal
       });
       if (r.ok) {
-        const data = await r.json();
-        const text = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+        let text = '';
+        if (onStreamProgress && r.body && typeof r.body.getReader === 'function') {
+          const reader = r.body.getReader();
+          const decoder = new TextDecoder('utf-8');
+          let sseBuf = '';
+          const parseLines = (lines) => {
+            for (const rawLn of lines) {
+              const ln = rawLn.trim();
+              if (!ln.startsWith('data:')) continue;
+              const payload = ln.slice(5).trim();
+              if (!payload || payload === '[DONE]') continue;
+              try {
+                const obj = JSON.parse(payload);
+                const parts = obj?.candidates?.[0]?.content?.parts || [];
+                for (const pt of parts) {
+                  if (pt && typeof pt.text === 'string') text += pt.text;
+                }
+              } catch (pe) {}
+            }
+          };
+          while (true) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            resetIdleTimer();
+            sseBuf += decoder.decode(value, { stream: true });
+            const lines = sseBuf.split(/\r?\n/);
+            sseBuf = lines.pop() || '';
+            parseLines(lines);
+            onStreamProgress(text.length);
+          }
+          sseBuf += decoder.decode();
+          if (sseBuf.trim()) parseLines([sseBuf]);
+          onStreamProgress(text.length);
+        } else {
+          const data = await r.json();
+          text = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+        }
         if (text) {
           CACHED_MODELS[mode] = model;
           return { text, model, error: '' };
@@ -2560,6 +2619,7 @@ async function callGeminiWithFallback(apiKey, bodyObj, mode = 'vision') {
       errors.push(`${model}: ${err.name === 'AbortError' ? '시간 초과' : err.message}`);
     } finally {
       clearTimeout(timer);
+      if (maxCapTimer) clearTimeout(maxCapTimer);
     }
     return null;
   };

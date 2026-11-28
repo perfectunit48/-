@@ -8308,7 +8308,7 @@
                   while (true) {
                     await new Promise(r => setTimeout(r, 1000));
                     if (mySeq !== window._korMockSessionSeq) throw new Error('CANCELLED');
-                    if (Date.now() - partStartedAt > 95000) {
+                    if (Date.now() - partStartedAt > 105000) {
                       if (attempt < 3) break;
                       throw new Error(`${label} 응답 시간 초과`);
                     }
