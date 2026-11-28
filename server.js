@@ -1756,7 +1756,14 @@ ${userPrompt || '2027학년도 수능 국어와 동등한 최고 난이도·완�
 
   // Pass 1: Draft + Pass 2: KICE Review Committee Refinement (self-critique, expand short texts, fix dual-answers, verify visuals & modern formatting)
   const draftAndRefinePart = async (partName, partDesc, expectedRange, customBudget = 384) => {
-    const draftPrompt = `${commonPolicy}\n\n[이번에 출제할 파트: ${partName}]\n${partDesc}\n\n[최종 자가 점검 필수] 지문 분량(특히 독서·수필), 5지선다 정답 1개·매력적 오답 4개, ㉠~㉤/ⓐ~ⓔ 지문 내 실제 표기, <보기> 개수, visual/visuals 배열 분리를 처음부터 완벽히 맞춰 1회 출력으로 완성하세요.`;
+    const isReadPart = /^독서/.test(partName);
+    const isLitPart = /소설|갈래|현대시/.test(partName);
+    const leanPolicy = isReadPart
+      ? `당신은 KICE 수능 국어 독서 출제위원입니다. 목표 난이도는 1컷 84~91점([3점] 포함), 영단어 병기 금지(DNA·GDP 등 대문자 약어만 허용), 겹낫표(『...』) 금지·작은따옴표('...')만 사용, 발문·선지 내 볼드 금지 및 <보기> 띄어쓰기 금지. <보기>가 있는 지문은 <보 기>가 아닌 <보기>로 쓰고, 어휘 문항(9·13번)은 box:""로 두고 다의어(ⓐ) 또는 바꿔쓰기(ⓐ~ⓔ) 정통 형식으로만 출제하세요. 비기출 발문("ㄱ과 ㄴ의 문맥적 의미...", 포괄적 원리 묻기) 금지. 지문 속 ㉠~㉤/ⓐ~ⓔ는 반드시 본문에 <u>로 실제 표기하세요.\n[시드/요청] ${uniquePromptSeed}\n${userPrompt || ''}\nJSON 형식: {"passages":[{"range":"[1~3]","header":"[1~3] 다음 글을 읽고 물음에 답하시오.","body":"본문(\\n\\n 문단 구분)","visual":null,"questions":[{"no":1,"stem":"1. 발문","box":"","visual":null,"points":2,"choices":["① ...","② ...","③ ...","④ ...","⑤ ..."],"answer":"③","explain":"핵심 근거 2줄"}]}]}`
+      : (isLitPart
+        ? `당신은 KICE 수능 국어 문학 출제위원입니다. 비기출 참신 작품(레디메이드 인생·무진기행·장마·메밀꽃 필 무렵·춘향전 등 기출 대표작 제외)을 선정하고, 모든 개별 작품 끝에 "- 작가명, 「작품명」 -"을 표기하세요. 지문 핵심 시어·구절 4~8개는 <b>...</b>로 진하게, 발문·<보기>·선지 안에서는 작은따옴표('...')만 쓰고 볼드·겹낫표(『...』)·슬래시(/)·문맥적 의미(① (가)의 발치) 신유형·비대칭 비교 발문을 금지하세요. 인라인 밑줄 문장은 ㉠ <u>...</u> 사용.\n[시드/요청] ${uniquePromptSeed}\n${userPrompt || ''}\nJSON 형식: {"passages":[{"range":"[18~21]","header":"[18~21] 다음 글을 읽고 물음에 답하시오.","body":"본문(\\n\\n 문단 구분)","visual":null,"questions":[{"no":18,"stem":"18. 발문","box":"","visual":null,"points":2,"choices":["① ...","② ...","③ ...","④ ...","⑤ ..."],"answer":"③","explain":"핵심 근거 2줄"}]}]}`
+        : commonPolicy);
+    const draftPrompt = `${leanPolicy}\n\n[이번에 출제할 파트: ${partName}]\n${partDesc}`;
     const draft = await callGeminiJson(draftPrompt, customBudget, fastFallback, /4~9|22~26|35~39|40~45/.test(String(expectedRange || '')));
     return Array.isArray(draft) ? draft : [];
   };

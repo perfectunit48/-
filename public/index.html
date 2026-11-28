@@ -8270,7 +8270,6 @@
           const pPct = document.getElementById('korMockProgressPct');
           const pLbl = document.getElementById('korMockProgressLabel');
           let curDispPct = 1;
-          let targetPct = 12;
           let curMsg = '17~27학년도 기출 기반 45문항 출제 시작...';
           const renderGenProgress = () => {
             if (pWrap) pWrap.classList.remove('hidden');
@@ -8279,22 +8278,14 @@
             if (pLbl && curMsg) pLbl.textContent = curMsg;
             if (stEl && curMsg) stEl.textContent = `${curMsg} (${curDispPct}%)`;
           };
-          const setGenProgress = (pct, msg, nextTarget) => {
+          const setGenProgress = (pct, msg) => {
             const p = Math.min(100, Math.max(1, Number(pct || 1)));
             if (p > curDispPct) curDispPct = p;
-            if (typeof nextTarget === 'number') targetPct = Math.max(targetPct, nextTarget);
-            else if (p >= 100) targetPct = 100;
-            else targetPct = Math.max(targetPct, Math.min(95, p + 9));
             if (msg) curMsg = msg;
             renderGenProgress();
           };
-          const progTicker = setInterval(() => {
-            if (curDispPct < targetPct) {
-              curDispPct += 1;
-              renderGenProgress();
-            }
-          }, 1400);
-          setGenProgress(1, '17~27학년도 기출 기반 45문항 출제 시작...', 22);
+          const progTicker = null;
+          setGenProgress(1, '17~27학년도 기출 기반 45문항 출제 시작...');
           try {
             const uidStr = typeof currentUserId !== 'undefined' ? currentUserId : '';
             const runSinglePartWithRetry = async (partKey, label) => {
@@ -8348,6 +8339,10 @@
                       break;
                     }
                     failCnt = 0;
+                    if (pData.msg && donePartCount === 0) {
+                      curMsg = pData.msg;
+                      renderGenProgress();
+                    }
                   }
                 } catch (err) {
                   if (err && err.message === 'CANCELLED') throw err;
@@ -8374,7 +8369,7 @@
               ['p3b', `${elective} 40~45번`]
             ];
             const totalParts = partQueue.length;
-            setGenProgress(1, `고속 4슬롯 병렬 출제 시작 (총 ${totalParts}파트)...`, 24);
+            setGenProgress(1, `고속 4슬롯 병렬 출제 중 (0/${totalParts} 파트 완료)...`);
             let qIdx = 0;
             const runWorker = async (workerDelayMs) => {
               if (workerDelayMs) await new Promise(r => setTimeout(r, workerDelayMs));
@@ -8384,14 +8379,14 @@
                 const res = await runSinglePartWithRetry(pk, lbl);
                 completedMap[pk] = res;
                 donePartCount++;
-                const floorPct = Math.min(92, 2 + donePartCount * 9);
-                const nextCeiling = Math.min(94, floorPct + 9);
-                setGenProgress(floorPct, `${lbl} 완료 (${donePartCount}/${totalParts} 파트)`, nextCeiling);
+                const floorPct = Math.min(90, donePartCount * 9);
+                const nextCeiling = 94;
+                setGenProgress(floorPct, `${lbl} 완료 (${donePartCount}/${totalParts} 파트)`);
               }
             };
             await Promise.all([runWorker(0), runWorker(600), runWorker(1200), runWorker(1800)]);
 
-            setGenProgress(Math.max(curDispPct, 93), '3단계: 최종 45문항 조판 및 표지 검증 중...', 99);
+            setGenProgress(95, '최종 45문항 조판 및 표지 검증 중...');
             const allRaw = [
               ...(completedMap.p1a1 || []), ...(completedMap.p1a2 || []),
               ...(completedMap.p1b1 || []), ...(completedMap.p1b2 || []),
