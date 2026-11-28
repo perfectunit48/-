@@ -1883,7 +1883,7 @@ ${existingSummary}
 
     if (partKey && PART_DEFS[partKey]) {
       const [pName, pDesc, pRange, sNo, eNo] = PART_DEFS[partKey];
-      const PART_BUDGETS = { p1a1: 128, p1a2: 256, p1b1: 256, p1b2: 256, p2a1: 192, p2a2: 256, p2b1: 192, p2b2: 192, p3a: 256, p3b: 256, p3: 256 };
+      const PART_BUDGETS = { p1a1: 0, p1a2: 128, p1b1: 128, p1b2: 128, p2a1: 0, p2a2: 128, p2b1: 0, p2b2: 0, p3a: 128, p3b: 128, p3: 128 };
       const partBudget = PART_BUDGETS[partKey] || 384;
       updateJob(25, `${pName} 출제 중...`);
       let pRes = await draftAndRefinePart(pName, pDesc, pRange, partBudget);
@@ -2529,9 +2529,9 @@ function enqueueGeminiTask(fn) {
   });
 }
 function drainGeminiQueue() {
-  while (GEMINI_ACTIVE < 2 && GEMINI_QUEUE.length > 0) {
+  while (GEMINI_ACTIVE < 4 && GEMINI_QUEUE.length > 0) {
     const now = Date.now();
-    const waitMs = Math.max(0, 1000 - (now - GEMINI_LAST_START));
+    const waitMs = Math.max(0, 400 - (now - GEMINI_LAST_START));
     if (waitMs > 0) {
       setTimeout(drainGeminiQueue, waitMs);
       return;
@@ -2604,6 +2604,7 @@ async function callGeminiWithFallback(apiKey, bodyObj, mode = 'vision') {
           const reader = r.body.getReader();
           const decoder = new TextDecoder('utf-8');
           let sseBuf = '';
+          let sseBytes = 0;
           const parseLines = (lines) => {
             for (const rawLn of lines) {
               const ln = rawLn.trim();
@@ -2623,11 +2624,12 @@ async function callGeminiWithFallback(apiKey, bodyObj, mode = 'vision') {
             const { value, done } = await reader.read();
             if (done) break;
             resetIdleTimer();
+            sseBytes += (value ? value.byteLength : 0);
             sseBuf += decoder.decode(value, { stream: true });
             const lines = sseBuf.split(/\r?\n/);
             sseBuf = lines.pop() || '';
             parseLines(lines);
-            onStreamProgress(text.length);
+            onStreamProgress(Math.max(text.length, Math.round(sseBytes * 0.45)));
           }
           sseBuf += decoder.decode();
           if (sseBuf.trim()) parseLines([sseBuf]);
@@ -2666,6 +2668,26 @@ async function callGeminiWithFallback(apiKey, bodyObj, mode = 'vision') {
     await new Promise(r => setTimeout(r, lastErr.includes('429') ? Math.min(2500, retryWaitMs) : 250));
   }
 
+  if (errors.length > 0 && require('fs').existsSync(require('path').join(__dirname, 'mock_engine.py'))) {
+    try {
+      const pyRes = await new Promise((resolve) => {
+        const { spawn } = require('child_process');
+        const py = spawn('python3', [require('path').join(__dirname, 'mock_engine.py')], { stdio: ['pipe', 'pipe', 'pipe'] });
+        let out = '';
+        const t = setTimeout(() => { try { py.kill(); } catch (e) {} resolve(null); }, 45000);
+        py.stdout.on('data', (d) => { out += d.toString(); });
+        py.on('error', () => { clearTimeout(t); resolve(null); });
+        py.on('close', () => {
+          clearTimeout(t);
+          try { resolve(JSON.parse(out)); } catch (e) { resolve(null); }
+        });
+        py.stdin.end(JSON.stringify({ apiKey, models: order, bodyObj: cleanBaseBody, timeoutSec: 38 }));
+      });
+      if (pyRes && pyRes.ok && pyRes.text) {
+        return { text: pyRes.text, model: pyRes.model || order[0], error: '' };
+      }
+    } catch (e) {}
+  }
   if (!bodyObj?._skipDiscover && Date.now() - startedAt < 75000) {
     const discovered = await discoverAvailableGeminiModels(apiKey);
     const extraModels = discovered.filter(m => !order.includes(m) && !/image|tts|audio|embedding/i.test(m)).slice(0, 3);
