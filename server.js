@@ -1,3 +1,9 @@
+process.on('uncaughtException', (err) => {
+  console.error('[uncaughtException]', err && err.stack ? err.stack : err);
+});
+process.on('unhandledRejection', (reason) => {
+  console.error('[unhandledRejection]', reason && reason.stack ? reason.stack : reason);
+});
 const express = require('express');
 const cors = require('cors');
 const fs = require('fs');
@@ -1852,8 +1858,10 @@ ${existingSummary}
   - [43~45] 작문 상황 + [초고](1,300자+) + 45번 <보기> 조사 결과는 실제 평가원 화작 기출처럼 [자료 1](설문 표/원형·막대 그래프)과 [자료 2](비교 추이 그래프/도표)를 question.visuals 배열에 별도 자료로 분리해 풍부하게 출제 + 3문항.`;
 
     const PART_DEFS = {
-      p1a: ['독서 1~9번', '공통과목 독서 1~9번(총 9문항): [1~3] 독서 이론(3문단 1,250~1,450자, 영단어 병기 금지, 반드시 지문에 ㉠ <u>구절</u>·㉡ <u>구절</u>·㉢ <u>구절</u> 밑줄과 연계 문항 포함, 3문항), [4~9] 인문·사회 주제 통합 (가)/(나)((가) 3문단 1,350자 + (나) 4문단 1,450자 합산 2,750~3,000자, 6문항, 9번은 어휘 문항, [3점] 포함).', '1~9번', 1, 9],
-      p1b: ['독서 10~17번', '공통과목 독서 10~17번(총 8문항): [10~13] 과학·기술(5문단 1,950~2,150자, 4문항, 13번은 어휘 바꿔 쓰기 1문항, [3점] 포함 — 과도한 이과 전공 지식·수식·전문 약어 배제, 지문 속 친절한 개념 정의와 직관적 비유·인과 설명만으로 문과 학생도 논리적으로 충분히 풀 수 있는 적정 난이도 유지), [14~17] 법·경제(4~5문단 1,950~2,150자, 4문항, 17번은 절대 어휘 문항 출제 금지 — 반드시 6~7문장 320자+ 사례형 <보 기> 추론·적용 [3점] 문항으로 출제).', '10~17번', 10, 17],
+      p1a1: ['독서 1~3번 (독서 이론)', '공통과목 독서 [1~3] 독서 이론(총 3문항, 1~3번): 3문단 1,250~1,450자, 영단어 병기 금지, 반드시 지문에 ㉠ <u>구절</u>·㉡ <u>구절</u>·㉢ <u>구절</u> 밑줄과 연계 문항 포함, <보기> 1개 필수. 반드시 1~3번만 출제하세요.', '1~3번', 1, 3],
+      p1a2: ['독서 4~9번 (인문·사회)', '공통과목 독서 [4~9] 인문·사회 주제 통합 (가)/(나)(총 6문항, 4~9번): (가) 3문단 1,350자 + (나) 4문단 1,450자 합산 2,750~3,000자, (나) 첫 문장 접속부사 금지, <보기> 2개 필수, 9번은 어휘 문항, [3점] 포함. 반드시 4~9번만 출제하세요.', '4~9번', 4, 9],
+      p1b1: ['독서 10~13번 (과학·기술)', '공통과목 독서 [10~13] 과학·기술(총 4문항, 10~13번): 5문단 1,950~2,150자, 13번은 어휘 바꿔 쓰기 1문항, <보기> 1개 필수, [3점] 포함 — 지문 속 개념 정의와 인과 설명만으로 충분히 풀 수 있게 출제. 반드시 10~13번만 출제하세요.', '10~13번', 10, 13],
+      p1b2: ['독서 14~17번 (법·경제)', '공통과목 독서 [14~17] 법·경제(총 4문항, 14~17번): 4~5문단 1,950~2,150자, <보기> 1개(17번 사례형 6~7문장 320자+ [3점], 어휘 문항 절대 금지). 반드시 14~17번만 출제하세요.', '14~17번', 14, 17],
       p2a1: ['현대소설 18~21번', '공통과목 문학 [18~21] 현대소설(총 4문항, 18~21번): 2,400~2,800자, 7~10문단, 인물 대화·심리 서술·[A]/[B] 구간 포함. [중복 소재 금지: 채만식 레디메이드 인생, 김승옥 무진기행, 윤흥길 장마 등 자주 쓰인 작품은 피하고 매번 다른 작가·작품을 선정하세요.] 반드시 18~21번만 출제하세요.', '18~21번', 18, 21],
       p2a2: ['갈래 복합 22~26번', '공통과목 문학 [22~26] 갈래 복합 (가) 시(고전시가 또는 현대시) + (나) 시(현대시 또는 고전시가) + (다) 수필(고전수필 또는 현대수필) 3작품 구성(총 5문항, 22~26번): 특히 (다) 수필은 기존보다 1.5배 이상 긴 1,050~1,350자(4~5문단)의 충실한 산문 분량으로 작성해 전체 합산 2,600자 이상이 되게 하세요. 반드시 (가)·(나)는 시, (다)는 수필로 출제하고 비기출 작품을 선정해 각 작품 끝에 "- 작가명, 「작품명」 -"을 표기하세요. 반드시 22~26번만 출제하세요.', '22~26번', 22, 26],
       p2b1: ['고전소설 27~30번', '공통과목 문학 [27~30] 고전소설(총 4문항, 27~30번): 2,400~2,800자, 7~10문단, 인물 대화·고전 문체·사건 전개·[중략 줄거리]·[A] 구간·어휘 각주 포함. 반드시 27~30번만 출제하세요.', '27~30번', 27, 30],
@@ -2496,8 +2504,8 @@ const CACHED_MODELS = { vision: '', chat: '' };
 
 async function callGeminiWithFallback(apiKey, bodyObj, mode = 'vision') {
   const preferred = mode === 'chat'
-    ? ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-3.5-flash', 'gemini-3.5-flash-lite', 'gemini-2.0-flash', 'gemini-3.8-flash']
-    : ['gemini-2.5-flash', 'gemini-3.5-flash', 'gemini-2.0-flash', 'gemini-2.5-flash-lite', 'gemini-3.8-flash'];
+    ? ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash']
+    : ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-2.5-flash-lite'];
 
   const order = CACHED_MODELS[mode]
     ? [CACHED_MODELS[mode], ...preferred.filter(m => m !== CACHED_MODELS[mode])]
@@ -2512,7 +2520,7 @@ async function callGeminiWithFallback(apiKey, bodyObj, mode = 'vision') {
 
   const tryModel = async (model) => {
     const controller = new AbortController();
-    const reqTimeout = fastThink ? 55000 : ((cleanBaseBody.generationConfig && cleanBaseBody.generationConfig.maxOutputTokens >= 8192) ? 75000 : 45000);
+    const reqTimeout = fastThink ? 85000 : ((cleanBaseBody.generationConfig && cleanBaseBody.generationConfig.maxOutputTokens >= 8192) ? 85000 : 45000);
     const timer = setTimeout(() => controller.abort(), reqTimeout);
     const reqBody = JSON.parse(JSON.stringify(cleanBaseBody));
     if (fastThink && /2\.5|3\./.test(model)) {

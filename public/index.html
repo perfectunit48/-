@@ -8358,21 +8358,28 @@
 
             let d = {};
             const completedMap = {};
-            setGenProgress(10, '1단계: 독서(1~17번) 출제 중... (서버 안정 분산 모드)');
-            const [r1a, r1b] = await Promise.all([
-              runSinglePartWithRetry('p1a', '독서 1~9번'),
-              runSinglePartWithRetry('p1b', '독서 10~17번')
+            setGenProgress(10, '1단계: 독서 이론 · 인문사회(1~9번) 출제 중...');
+            const [r1a1, r1a2] = await Promise.all([
+              runSinglePartWithRetry('p1a1', '독서 1~3번'),
+              runSinglePartWithRetry('p1a2', '독서 4~9번')
             ]);
-            completedMap.p1a = r1a; completedMap.p1b = r1b;
+            completedMap.p1a1 = r1a1; completedMap.p1a2 = r1a2;
 
-            setGenProgress(40, '2단계: 현대소설 · 갈래복합(18~26번) 출제 중...');
+            setGenProgress(30, '2단계: 과학기술 · 법경제(10~17번) 출제 중...');
+            const [r1b1, r1b2] = await Promise.all([
+              runSinglePartWithRetry('p1b1', '독서 10~13번'),
+              runSinglePartWithRetry('p1b2', '독서 14~17번')
+            ]);
+            completedMap.p1b1 = r1b1; completedMap.p1b2 = r1b2;
+
+            setGenProgress(52, '3단계: 현대소설 · 갈래복합(18~26번) 출제 중...');
             const [r2a1, r2a2] = await Promise.all([
               runSinglePartWithRetry('p2a1', '현대소설 18~21번'),
               runSinglePartWithRetry('p2a2', '갈래복합 22~26번')
             ]);
             completedMap.p2a1 = r2a1; completedMap.p2a2 = r2a2;
 
-            setGenProgress(70, `3단계: 고전소설 · 현대시 · ${elective}(27~45번) 출제 중...`);
+            setGenProgress(72, `4단계: 고전소설 · 현대시 · ${elective}(27~45번) 출제 중...`);
             const [r2b1, r2b2, r3] = await Promise.all([
               runSinglePartWithRetry('p2b1', '고전소설 27~30번'),
               runSinglePartWithRetry('p2b2', '현대시 31~34번'),
@@ -8380,9 +8387,10 @@
             ]);
             completedMap.p2b1 = r2b1; completedMap.p2b2 = r2b2; completedMap.p3 = r3;
 
-            setGenProgress(92, '4단계: 45문항 최종 조판 및 표지 검증 중...');
+            setGenProgress(92, '5단계: 45문항 최종 조판 및 표지 검증 중...');
             const allRaw = [
-              ...(completedMap.p1a || []), ...(completedMap.p1b || []),
+              ...(completedMap.p1a1 || []), ...(completedMap.p1a2 || []),
+              ...(completedMap.p1b1 || []), ...(completedMap.p1b2 || []),
               ...(completedMap.p2a1 || []), ...(completedMap.p2a2 || []),
               ...(completedMap.p2b1 || []), ...(completedMap.p2b2 || []),
               ...(completedMap.p3 || [])
