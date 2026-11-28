@@ -1,4 +1,4 @@
-const SW_VERSION = 'v106';
+const SW_VERSION = 'v107';
 const CACHE_NAME = 'student-mgr-' + SW_VERSION;
 
 self.addEventListener('install', () => {
@@ -18,7 +18,19 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
   if (url.pathname.startsWith('/api/')) return;
   if (event.request.mode === 'navigate' || url.pathname === '/' || url.pathname === '/index.html' || url.pathname === '/sw.js') {
-    event.respondWith(fetch(event.request, { cache: 'no-store' }));
+    event.respondWith((async () => {
+      const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const tid = ctrl ? setTimeout(() => ctrl.abort(), 4500) : null;
+      try {
+        const res = await fetch(event.request, ctrl ? { cache: 'no-store', signal: ctrl.signal } : { cache: 'no-store' });
+        if (tid) clearTimeout(tid);
+        return res;
+      } catch (e) {
+        if (tid) clearTimeout(tid);
+        const cached = await caches.match(event.request);
+        return cached || fetch(event.request);
+      }
+    })());
     return;
   }
   event.respondWith(fetch(event.request).catch(() => caches.match(event.request)));

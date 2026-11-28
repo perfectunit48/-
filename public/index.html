@@ -90,11 +90,11 @@
   <meta property="og:description" content="인문논술 첨삭 · 선행학습영향평가 · 진도 · 출결 통합 관리" />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@400;600;700;900&display=swap" />
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+KR:wght@400;500;600;700&display=swap" rel="stylesheet" />
@@ -235,6 +235,40 @@
   <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-2857484634759539" crossorigin="anonymous"></script>
 </head>
 <body class="min-h-screen flex flex-col" style="word-break:keep-all;overflow-wrap:break-word;">
+<div id="iosInAppBanner" class="hidden fixed top-0 inset-x-0 z-[120] bg-amber-50 border-b border-amber-300 px-3 py-2 text-xs text-amber-950 flex items-center justify-between gap-2 shadow-sm">
+  <span>아이폰 인앱 브라우저(카톡 등)에서는 다운로드·로딩이 지연될 수 있습니다. <strong>Safari로 열기</strong>를 권장합니다.</span>
+  <div class="flex items-center gap-1.5 shrink-0">
+    <button id="iosOpenSafariBtn" type="button" class="px-2.5 py-1 rounded-lg bg-amber-600 text-white font-bold">Safari로 열기</button>
+    <button id="iosDismissBannerBtn" type="button" class="px-1.5 py-1 text-amber-700 font-bold">✕</button>
+  </div>
+</div>
+<script>
+(function(){
+  try {
+    var ua = navigator.userAgent || '';
+    var isIOS = /iPhone|iPad|iPod/i.test(ua);
+    var isInApp = /KAKAOTALK|NAVER|Instagram|FBAN|FBAV|Line/i.test(ua);
+    if (isIOS && isInApp) {
+      var bn = document.getElementById('iosInAppBanner');
+      if (bn) bn.classList.remove('hidden');
+      var ob = document.getElementById('iosOpenSafariBtn');
+      if (ob) ob.addEventListener('click', function(){
+        var curUrl = window.location.href;
+        if (/KAKAOTALK/i.test(ua)) {
+          window.location.href = 'kakaotalk://web/openExternal?url=' + encodeURIComponent(curUrl);
+        } else if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(curUrl).then(function(){ alert('주소가 복사되었습니다. Safari 주소창에 붙여넣어 열어주세요.'); });
+        } else {
+          alert('우측 하단 또는 상단 메뉴에서 "Safari로 열기"를 눌러주세요.');
+        }
+      });
+      var db = document.getElementById('iosDismissBannerBtn');
+      if (db && bn) db.addEventListener('click', function(){ bn.classList.add('hidden'); });
+    }
+  } catch (e) {}
+})();
+</script>
+
   <script>
     (function() {
       try {
@@ -305,16 +339,33 @@
           </div>
           <div id="pubEssayHeroWrap" class="space-y-4">
           <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-indigo-100 text-indigo-700 text-xs font-bold">
-            주요 12개 대학 인문논술 가이드
+            올인원 과외 학생관리 &amp; 주요 12개 대학 인문논술 아카이브
           </span>
           <h1 class="text-2xl sm:text-4xl font-extrabold text-slate-900 leading-snug">
-            대입 인문논술 출제 경향과<br />2026학년도 기출 보고서를 한눈에
+            단순히 학생만 관리하는 것이 아닙니다.<br />내가 찾고 싶었던 그 자료를 편리하게 찾을 수 있습니다.
           </h1>
           <p class="text-sm sm:text-base text-slate-600 leading-relaxed max-w-2xl mx-auto">
-            연세대·고려대·서강대·성균관대·한양대 등 주요 대학 인문논술의 문항 구조와 채점 기준,
-            제시문 독해 전략을 로그인 없이 바로 확인하세요. 과외 선생님은 상단 <strong>선생님 로그인</strong>을 통해
-            학생별 첨삭·진도·출결·학부모 문자 관리 화면으로 바로 이동할 수 있습니다.
+            학생별 논술 첨삭·약점 누적 데이터·과제/진도·출결·맞춤 성적표(PDF)·학부모 문자 자동 작성까지 한 번에 관리하고,
+            로그인 없이 주요 12개 대학 2026 선행학습 영향평가 보고서와 출제 경향도 바로 찾아보세요.
           </p>
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 max-w-3xl mx-auto pt-1 text-left">
+            <div class="rounded-xl bg-white/90 border border-indigo-100 p-3 shadow-xs">
+              <div class="text-xs font-extrabold text-indigo-700">1. 첨삭 &amp; 약점 분석</div>
+              <p class="text-[11px] text-slate-600 mt-0.5 leading-snug">제시문·해설 이미지 요약 반영 및 회차별 글 성장 누적</p>
+            </div>
+            <div class="rounded-xl bg-white/90 border border-indigo-100 p-3 shadow-xs">
+              <div class="text-xs font-extrabold text-indigo-700">2. 진도·과제·출결</div>
+              <p class="text-[11px] text-slate-600 mt-0.5 leading-snug">과제 완료도 체크와 결석·보강 스케줄 통합 관리</p>
+            </div>
+            <div class="rounded-xl bg-white/90 border border-indigo-100 p-3 shadow-xs">
+              <div class="text-xs font-extrabold text-indigo-700">3. 맞춤 성적표 · 문자</div>
+              <p class="text-[11px] text-slate-600 mt-0.5 leading-snug">드래그 배치 PDF 성적표 및 학부모 문자 자동 생성</p>
+            </div>
+            <div class="rounded-xl bg-white/90 border border-indigo-100 p-3 shadow-xs">
+              <div class="text-xs font-extrabold text-indigo-700">4. 논술 기출 아카이브</div>
+              <p class="text-[11px] text-slate-600 mt-0.5 leading-snug">2021~2026 주요 12개 대학 선행학습 보고서 즉시 열람</p>
+            </div>
+          </div>
           <div class="flex flex-wrap justify-center gap-2.5 pt-2">
             <a href="#pubSearch" class="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold shadow-sm transition">
               2026 기출 보고서 미리보기
@@ -326,15 +377,33 @@
           </div>
           <div id="pubKoreanHeroWrap" class="hidden space-y-4">
             <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-100 text-emerald-700 text-xs font-bold">
-              수능 · 평가원 국어 영역 가이드
+              올인원 국어 과외 관리 &amp; 수능·평가원 기출 아카이브
             </span>
             <h1 class="text-2xl sm:text-4xl font-extrabold text-slate-900 leading-snug">
-              국어 영역 기출 문제와<br />과외 성적 관리를 한눈에
+              단순히 학생만 관리하는 것이 아닙니다.<br />내가 찾고 싶었던 그 자료를 편리하게 찾을 수 있습니다.
             </h1>
             <p class="text-sm sm:text-base text-slate-600 leading-relaxed max-w-2xl mx-auto">
-              2027학년도 6월·9월·수능 국어 기출을 로그인 없이 바로 미리보기 하세요. 과외 선생님은 상단 <strong>선생님 로그인</strong>을 통해
-              2017~2027 전체 기출·AI 지문/선지 해설·성적 추이 그래프·학부모 문자 관리 화면으로 바로 이동할 수 있습니다.
+              모의고사·개별 풀이 성적과 등급 추이, 맞춤 성적표(PDF), 과제·진도·출결·학부모 문자까지 체계적으로 관리하고,
+              2017~2027 국어 기출 PDF·공식 정답표·원점수 등급컷·AI 지문 해설도 바로 확인하세요.
             </p>
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 max-w-3xl mx-auto pt-1 text-left">
+              <div class="rounded-xl bg-white/90 border border-emerald-100 p-3 shadow-xs">
+                <div class="text-xs font-extrabold text-emerald-700">1. 성적·등급 추이</div>
+                <p class="text-[11px] text-slate-600 mt-0.5 leading-snug">모의/개별 분리 기록, 원점수·표점·백분위·등급 그래프</p>
+              </div>
+              <div class="rounded-xl bg-white/90 border border-emerald-100 p-3 shadow-xs">
+                <div class="text-xs font-extrabold text-emerald-700">2. 맞춤 성적표(PDF)</div>
+                <p class="text-[11px] text-slate-600 mt-0.5 leading-snug">원하는 항목만 골라 배치하는 학부모 공유용 리포트</p>
+              </div>
+              <div class="rounded-xl bg-white/90 border border-emerald-100 p-3 shadow-xs">
+                <div class="text-xs font-extrabold text-emerald-700">3. 과제·출결·문자</div>
+                <p class="text-[11px] text-slate-600 mt-0.5 leading-snug">과제 완료율·보강 일정·수업 피드백 문자 자동 완성</p>
+              </div>
+              <div class="rounded-xl bg-white/90 border border-emerald-100 p-3 shadow-xs">
+                <div class="text-xs font-extrabold text-emerald-700">4. 기출 · AI 해설</div>
+                <p class="text-[11px] text-slate-600 mt-0.5 leading-snug">2017~2027 기출·홀수형 정답표·등급컷 및 AI 해설</p>
+              </div>
+            </div>
             <div class="flex flex-wrap justify-center gap-2.5 pt-2">
               <a href="#pubKorSearch" class="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold shadow-sm transition">
                 2027 국어 기출 미리보기
@@ -535,7 +604,7 @@
             </div>
             <div class="p-4 space-y-1">
               <div class="text-sm font-bold text-slate-900">Q. 수능 국어 관리 모드에서는 어떤 기능을 사용할 수 있나요?</div>
-              <p class="text-xs sm:text-sm text-slate-600 leading-relaxed">모의고사 성적과 개별 문제풀이 기록을 구분해 추이 그래프를 확인할 수 있으며, 진도·출결 관리, 학부모 문자 자동 작성, 그리고 기출 시험지 지문·선지에 대한 Gemini AI 해설 기능을 지원합니다.</p>
+              <p class="text-xs sm:text-sm text-slate-600 leading-relaxed">모의고사 성적(원점수·표점·백분위·등급)과 개별 문제풀이 기록을 구분해 추이 그래프와 맞춤 성적표(PDF)를 제작할 수 있으며, 과제·진도·출결 관리, 학부모 문자 자동 작성, 기출 지문·선지 AI 해설 및 실전 모의고사(카카오톡형 대화·분리 자료 도표 반영) 기능을 지원합니다.</p>
             </div>
             <div class="p-4 space-y-1">
               <div class="text-sm font-bold text-slate-900">Q. 모의고사 성적과 개별 문제풀이 기록을 따로 관리할 수 있나요?</div>
@@ -588,7 +657,8 @@
       <div class="space-y-2.5 text-xs sm:text-sm text-slate-600 leading-relaxed">
         <p>• 본 사이트의 <strong>인문논술 가이드·12개 대학 출제 경향·2026학년도 기출 보고서</strong>와 <strong>수능 국어 2027학년도 기출 미리보기</strong>는 회원가입 없이 누구나 무료로 열람할 수 있습니다.</p>
         <p>• 각 대학 선행학습 영향평가 보고서 및 평가원·EBSi 국어 기출 자료의 저작권은 해당 기관·대학에 있으며, 학습 및 입시 대비 참고용으로 연결됩니다.</p>
-        <p>• 과외 학생별 첨삭·성적 데이터(모의고사/개별)·진도·출결·문자 관리 및 전체 기출(논술 2021~2026 / 국어 2017~2027·홀수형 정답표·2023~2027 원점수 등급컷·AI 해설)은 상단 <strong>선생님 로그인</strong> 후 이용하실 수 있습니다.</p>
+        <p>• 과외 학생별 첨삭·성적 데이터(모의고사/개별·등급 포함)·맞춤 성적표·과제/진도·출결·문자 관리 및 전체 기출(논술 2021~2026 / 국어 2017~2027·홀수형 정답표·2017~2027 원점수 등급컷·AI 해설)은 상단 <strong>선생님 로그인</strong> 후 이용하실 수 있습니다.</p>
+        <p>• 아이폰(iOS)에서는 카카오톡·인스타그램 등 인앱 브라우저 대신 <strong>Safari(사파리)</strong>로 열어 이용하시면 다운로드와 화면 로딩이 가장 안정적입니다.</p>
       </div>
     </div>
   </div>
@@ -1165,20 +1235,37 @@
               </div>
             </div>
 
-            <div class="grid grid-cols-2 sm:grid-cols-12 gap-2.5">
-              <div class="sm:col-span-2">
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+              <div>
                 <label id="korTotalLabel" class="block text-xs font-semibold text-slate-700 mb-1">전체 점수 (100점)</label>
                 <input id="korScoreTotal" type="number" min="0" max="100" required placeholder="자동 계산" class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-bold text-emerald-700 outline-none focus:ring-2 focus:ring-emerald-500" />
               </div>
-              <div id="korScoreStdWrap" class="sm:col-span-2">
+              <div id="korScoreStdWrap">
                 <label class="block text-xs font-semibold text-slate-700 mb-1">표준점수</label>
                 <input id="korScoreStd" type="number" min="0" max="200" placeholder="예: 132" class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-emerald-500" />
               </div>
-              <div class="sm:col-span-2">
+              <div>
                 <label class="block text-xs font-semibold text-slate-700 mb-1">백분위 (%)</label>
                 <input id="korScorePct" type="number" min="0" max="100" placeholder="예: 94" class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-emerald-500" />
               </div>
-              <div class="col-span-1 sm:col-span-2">
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">등급</label>
+                <select id="korScoreGrade" class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-sm outline-none focus:ring-2 focus:ring-emerald-500">
+                  <option value="">미입력</option>
+                  <option value="1">1등급</option>
+                  <option value="2">2등급</option>
+                  <option value="3">3등급</option>
+                  <option value="4">4등급</option>
+                  <option value="5">5등급</option>
+                  <option value="6">6등급</option>
+                  <option value="7">7등급</option>
+                  <option value="8">8등급</option>
+                  <option value="9">9등급</option>
+                </select>
+              </div>
+            </div>
+            <div class="grid grid-cols-3 gap-2.5">
+              <div>
                 <label class="block text-xs font-semibold text-slate-700 mb-1">독서 (맞힘/전체)</label>
                 <div class="flex items-center gap-1">
                   <input id="korReadHit" type="number" min="0" max="45" placeholder="14" class="w-full rounded-lg border border-slate-300 bg-white px-2 py-2 text-xs text-center outline-none" />
@@ -1186,7 +1273,7 @@
                   <input id="korReadTot" type="number" min="1" max="45" value="17" class="w-full rounded-lg border border-slate-300 bg-white px-2 py-2 text-xs text-center outline-none" />
                 </div>
               </div>
-              <div class="col-span-1 sm:col-span-2">
+              <div>
                 <label class="block text-xs font-semibold text-slate-700 mb-1">문학 (맞힘/전체)</label>
                 <div class="flex items-center gap-1">
                   <input id="korLitHit" type="number" min="0" max="45" placeholder="15" class="w-full rounded-lg border border-slate-300 bg-white px-2 py-2 text-xs text-center outline-none" />
@@ -1194,7 +1281,7 @@
                   <input id="korLitTot" type="number" min="1" max="45" value="17" class="w-full rounded-lg border border-slate-300 bg-white px-2 py-2 text-xs text-center outline-none" />
                 </div>
               </div>
-              <div class="col-span-2 sm:col-span-2">
+              <div>
                 <label class="block text-xs font-semibold text-slate-700 mb-1">선택 (맞힘/전체)</label>
                 <div class="flex items-center gap-1">
                   <input id="korSelHit" type="number" min="0" max="45" placeholder="10" class="w-full rounded-lg border border-slate-300 bg-white px-2 py-2 text-xs text-center outline-none" />
@@ -1927,7 +2014,7 @@
             <input id="editKorScoreTotal" type="number" min="0" max="100" required class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-bold text-emerald-700 outline-none focus:ring-2 focus:ring-emerald-500" />
           </div>
         </div>
-        <div class="grid grid-cols-2 gap-2">
+        <div class="grid grid-cols-3 gap-2">
           <div>
             <label class="block text-xs font-semibold text-slate-700 mb-1">표준점수</label>
             <input id="editKorScoreStd" type="number" min="0" max="200" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-emerald-500" />
@@ -1935,6 +2022,21 @@
           <div>
             <label class="block text-xs font-semibold text-slate-700 mb-1">백분위 (%)</label>
             <input id="editKorScorePct" type="number" min="0" max="100" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-emerald-500" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">등급</label>
+            <select id="editKorScoreGrade" class="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-sm outline-none focus:ring-2 focus:ring-emerald-500">
+              <option value="">-</option>
+              <option value="1">1등급</option>
+              <option value="2">2등급</option>
+              <option value="3">3등급</option>
+              <option value="4">4등급</option>
+              <option value="5">5등급</option>
+              <option value="6">6등급</option>
+              <option value="7">7등급</option>
+              <option value="8">8등급</option>
+              <option value="9">9등급</option>
+            </select>
           </div>
         </div>
         <div class="grid grid-cols-3 gap-2">
@@ -2255,8 +2357,8 @@
           <p>상단의 학생 이름(<strong>▾</strong>) 목록을 눌러 <strong>+ 새 학생 등록하기</strong>에서 과목을 선택해 학생을 추가할 수 있고, 목록 내 각 학생 이름 옆 <strong>✕</strong> 버튼을 눌러 삭제할 수 있습니다.</p>
         </div>
         <div class="rounded-xl bg-slate-50 border border-slate-200 p-3.5">
-          <div class="font-bold text-slate-900 mb-1">2. 성적 추이 그래프 · 국어 성적 요약 · 맞춤 성적표(PDF·인쇄)</div>
-          <p><strong>성적 데이터</strong> 탭의 그래프는 입력된 항목(전체·공통·백분위·표준점수)만 점수 범위에 맞춰 Y축을 자동 확대해 보여주며, 점이 많아지면 점 위에 마우스나 손가락을 대 시험명과 점수를 확인할 수 있습니다. 바로 아래 <strong>국어 성적 요약</strong>에서 성장 흐름을 보고, <strong>맞춤 성적표 제작 (PDF·인쇄)</strong>에서 항목 체크 및 드래그 순서 배치 후 화면 그대로 PDF 저장·인쇄할 수 있습니다.</p>
+          <div class="font-bold text-slate-900 mb-1">2. 성적 추이 그래프 · 등급 기록 · 맞춤 성적표 제작</div>
+          <p><strong>성적 데이터</strong> 탭에서 원점수·표준점수·백분위와 함께 <strong>등급(1~9등급)</strong>까지 입력할 수 있습니다. 그래프는 입력된 항목만 점수 범위에 맞춰 Y축을 자동 확대해 보여주며, 성적 데이터가 1개 이상 누적되면 하단 <strong>맞춤 성적표 제작</strong> 버튼이 활성화되어 항목 체크 및 드래그 순서 배치 후 PDF 저장·인쇄할 수 있습니다.</p>
         </div>
         <div class="rounded-xl bg-slate-50 border border-slate-200 p-3.5">
           <div class="font-bold text-slate-900 mb-1">3. 모의고사 입력 · 개별 입력 · 누적 기록 분리 조회</div>
@@ -3482,7 +3584,7 @@
               <h4 class="text-sm font-bold text-slate-900">${escapeHtml(sc.title)}</h4>
             </div>
             <div class="flex items-center gap-2">
-              <span class="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-800 text-xs font-extrabold">${sc.inputMode === "count" ? `맞음 ${escapeHtml(String(sc.correctCount !== '' && sc.correctCount !== undefined ? sc.correctCount : sc.total))}${sc.totalQuestions ? '/' + escapeHtml(String(sc.totalQuestions)) : ''}개` : `전체 ${escapeHtml(String(sc.total))}점`}</span>
+              <span class="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-800 text-xs font-extrabold">${sc.inputMode === "count" ? `맞음 ${escapeHtml(String(sc.correctCount !== '' && sc.correctCount !== undefined ? sc.correctCount : sc.total))}${sc.totalQuestions ? '/' + escapeHtml(String(sc.totalQuestions)) : ''}개` : `전체 ${escapeHtml(String(sc.total))}점`}${sc.grade ? ` · ${escapeHtml(String(sc.grade))}등급` : ''}</span>
               <span class="text-xs text-slate-500">${sc.inputMode === "count" ? `${sc.totalQuestions ? `총 ${escapeHtml(String(sc.totalQuestions))}문항` : ''}${sc.wrongCount !== '' && sc.wrongCount !== undefined ? ` · 틀림 ${escapeHtml(String(sc.wrongCount))}개` : ''}${sc.pct ? ` · ${escapeHtml(String(sc.pct))}%` : ''}` : `공통 ${escapeHtml(String(sc.common || '-'))} · 선택 ${escapeHtml(String(sc.elective || '-'))}${sc.std ? ` · 표점 ${escapeHtml(String(sc.std))}` : ''}${sc.pct ? ` · ${escapeHtml(String(sc.pct))}%` : ''}`}</span>
               <button type="button" class="edit-kor-score-btn p-1 rounded-lg hover:bg-indigo-50 text-slate-400 hover:text-indigo-600" data-sid="${escapeHtml(sc.id)}" title="수정">
                 <i data-lucide="pencil" class="w-4 h-4"></i>
@@ -4431,8 +4533,13 @@
         if (ddAdd && ddMenu) {
           ddAdd.addEventListener('click', () => {
             ddMenu.classList.add('hidden');
-            const openAdd = document.getElementById('openAddStudentBtn');
-            if (openAdd) openAdd.click();
+            const addModal = document.getElementById('addStudentModal');
+            if (addModal) {
+              addModal.classList.remove('hidden');
+              addModal.classList.add('flex');
+              const nm = document.getElementById('newStudentName');
+              if (nm) setTimeout(() => nm.focus(), 60);
+            }
           });
         }
       })();
@@ -7421,12 +7528,16 @@
       function buildKicePaperHtml(data) {
         const esc = (v) => String(v || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
         const fmtInline = (v, isPassage = false) => {
-          const base = esc(String(v || '').replace(/『([^』\n]{1,40})』/g, "'$1'"))
+          const norm = String(v || '')
+            .replace(/『([^』\n]{1,40})』/g, "'$1'")
+            .replace(/<\s*보\s+기\s*>/g, '<보기>')
+            .replace(/\[\s*보\s+기\s*\]/g, '<보기>');
+          const base = esc(norm)
             .replace(/&lt;u&gt;([\s\S]*?)&lt;\/u&gt;/gi, '<span style="text-decoration:underline;text-underline-offset:3px;">$1</span>');
           if (isPassage) {
             return base
-              .replace(/&lt;(?:b|strong)&gt;([\s\S]*?)&lt;\/(?:b|strong)&gt;/gi, '<span style="font-weight:600;color:#111;">$1</span>')
-              .replace(/\*\*([^*\n]{1,30})\*\*/g, '<span style="font-weight:600;color:#111;">$1</span>')
+              .replace(/&lt;(?:b|strong)&gt;([\s\S]*?)&lt;\/(?:b|strong)&gt;/gi, '<span style="font-weight:700;color:#000;">$1</span>')
+              .replace(/\*\*([^*\n]{1,30})\*\*/g, '<span style="font-weight:700;color:#000;">$1</span>')
               .replace(/&lt;\/?(?:u|b|strong|em|i)&gt;/gi, '');
           }
           return base
@@ -7470,7 +7581,7 @@
           if (/^\*\s*[^:：\n]{1,20}\s*[:：]/.test(t)) {
             return `<p style="text-indent:0;margin:0;padding:2px 0 1px 0;text-align:left;font-size:10.4px;color:#222;line-height:1.45;">${fmtInline(t)}</p>`;
           }
-          const isVerseLine = t.length <= 48 && !/[.!?]$/.test(t) && !/^\([가나다라]\)/.test(t);
+          const isVerseLine = t.length <= 44 && !/[.!?…"”'’]$/.test(t) && !/^["“'‘]/.test(t) && !/^\([가나다라]\)/.test(t);
           if (isVerseLine) {
             const inl = isPassageBody ? autoUnderlineMarkers(fmtInline(t, isPassageBody)) : fmtInline(t);
           return `<p style="text-indent:0;margin:0;padding:0 0 2px 0;text-align:left;word-break:normal;overflow-wrap:break-word;">${inl}</p>`;
@@ -7503,13 +7614,36 @@
           }
 
           if (vis.type === 'chat' && Array.isArray(vis.messages)) {
-            const msgs = vis.messages.map(m => `<div style="margin-bottom:5px;">
-              <div style="font-weight:700;font-size:10px;color:#111;">${esc(m.sender || '')} <span style="font-weight:400;color:#64748b;font-size:9px;">${esc(m.time || '')}</span></div>
-              <div style="display:inline-block;border:1px solid #334155;border-radius:6px;padding:3px 7px;background:#f8fafc;font-size:10.5px;margin-top:1px;">${esc(m.text || '')}</div>
-            </div>`).join('');
-            return `<div style="margin:7px 0;border:1.2px solid #111;background:#fff;break-inside:avoid;font-family:${sansFont};">
-              <div style="background:#e2e8f0;border-bottom:1px solid #111;padding:4px 8px;font-weight:700;font-size:10.5px;">${esc(vis.title || '누리 소통망 대화방')}</div>
-              <div style="padding:7px 8px;line-height:1.45;">${msgs}</div>
+            const senders = [];
+            vis.messages.forEach(m => { const s = String(m.sender || '').trim(); if (s && !senders.includes(s)) senders.push(s); });
+            const mySender = senders.length >= 2 ? senders[0] : '';
+            const msgs = vis.messages.map(m => {
+              const sName = String(m.sender || '').trim();
+              const isMine = mySender && sName === mySender;
+              const initCh = sName ? sName.slice(0, 1) : '학';
+              if (isMine) {
+                return `<div style="display:flex;justify-content:flex-end;align-items:flex-end;gap:4px;margin-bottom:6px;">
+                  ${m.time ? `<span style="font-size:8.5px;color:#475569;flex-shrink:0;">${esc(m.time)}</span>` : ''}
+                  <div style="max-width:78%;border:1px solid #d4b800;border-radius:10px 2px 10px 10px;padding:4.5px 8px;background:#fef08a;font-size:10.4px;line-height:1.42;color:#111;word-break:normal;overflow-wrap:break-word;">${esc(m.text || '')}</div>
+                </div>`;
+              }
+              return `<div style="display:flex;align-items:flex-start;gap:5px;margin-bottom:6px;">
+                <div style="width:20px;height:20px;border-radius:999px;background:#e2e8f0;border:1px solid #64748b;display:flex;align-items:center;justify-content:center;font-size:9.5px;font-weight:800;color:#1e293b;flex-shrink:0;margin-top:1px;">${esc(initCh)}</div>
+                <div style="max-width:78%;">
+                  <div style="font-weight:700;font-size:9.5px;color:#1e293b;margin-bottom:1px;">${esc(sName)}</div>
+                  <div style="display:flex;align-items:flex-end;gap:4px;">
+                    <div style="border:1px solid #94a3b8;border-radius:2px 10px 10px 10px;padding:4.5px 8px;background:#ffffff;font-size:10.4px;line-height:1.42;color:#111;word-break:normal;overflow-wrap:break-word;">${esc(m.text || '')}</div>
+                    ${m.time ? `<span style="font-size:8.5px;color:#475569;flex-shrink:0;">${esc(m.time)}</span>` : ''}
+                  </div>
+                </div>
+              </div>`;
+            }).join('');
+            return `<div style="margin:6px 0;border:1.2px solid #111;border-radius:6px;overflow:hidden;background:#dbeafe;break-inside:avoid;font-family:${sansFont};">
+              <div style="background:#cbd5e1;border-bottom:1px solid #111;padding:4px 9px;font-weight:800;font-size:10.5px;display:flex;justify-content:space-between;align-items:center;">
+                <span>💬 ${esc(vis.title || '학생들의 대화')}</span>
+                <span style="font-size:9px;font-weight:600;color:#334155;">${senders.length ? senders.length + '명 참여' : ''}</span>
+              </div>
+              <div style="padding:7px 8px;background:#e8eff7;">${msgs}</div>
             </div>`;
           }
 
@@ -7530,46 +7664,72 @@
             </div>`;
           }
 
-          if (vis.type === 'chart' && Array.isArray(vis.labels) && Array.isArray(vis.series) && vis.series.length) {
+          if (vis.type === 'chart' && vis.chartType !== 'pie' && Array.isArray(vis.labels) && Array.isArray(vis.series) && vis.series.length) {
             const labels = vis.labels;
-            const vals = (vis.series[0] && Array.isArray(vis.series[0].values)) ? vis.series[0].values.map(Number) : [];
-            const maxVal = Math.max(10, ...vals.filter(n => !isNaN(n))) * 1.18;
-            const W = 280, H = 132, padL = 32, padB = 24, padT = 14, padR = 12;
+            const seriesList = vis.series.slice(0, 3);
+            const allVals = seriesList.flatMap(s => Array.isArray(s.values) ? s.values.map(Number).filter(n => !isNaN(n)) : []);
+            const rawMax = Math.max(10, ...allVals);
+            const maxVal = Math.ceil(rawMax * 1.18);
+            const W = 290, H = 148, padL = 34, padB = 26, padT = 16, padR = 12;
             const plotW = W - padL - padR, plotH = H - padT - padB;
             let svgInner = `<line x1="${padL}" y1="${padT}" x2="${padL}" y2="${H-padB}" stroke="#111" stroke-width="1"/>
               <line x1="${padL}" y1="${H-padB}" x2="${W-padR}" y2="${H-padB}" stroke="#111" stroke-width="1"/>`;
+            [0.5, 1].forEach(frac => {
+              const gy = H - padB - frac * plotH;
+              const gv = Math.round(maxVal * frac);
+              svgInner += `<line x1="${padL}" y1="${gy.toFixed(1)}" x2="${W-padR}" y2="${gy.toFixed(1)}" stroke="#cbd5e1" stroke-dasharray="2,2" stroke-width="0.7"/>
+                <text x="${padL-4}" y="${(gy+3).toFixed(1)}" text-anchor="end" font-size="7.5" fill="#475569">${gv}</text>`;
+            });
+            const fills = ['#334155', '#94a3b8', '#e2e8f0'];
+            const dashes = ['', '4,2', '1.5,1.5'];
             if (vis.chartType === 'line') {
-              const pts = labels.map((lb, i) => {
-                const x = padL + (labels.length > 1 ? (i * plotW) / (labels.length - 1) : plotW / 2);
-                const v = isNaN(vals[i]) ? 0 : vals[i];
-                const y = H - padB - (v / maxVal) * plotH;
-                return { x, y, v, lb };
+              seriesList.forEach((s, si) => {
+                const vals = Array.isArray(s.values) ? s.values.map(Number) : [];
+                const pts = labels.map((lb, i) => {
+                  const x = padL + (labels.length > 1 ? (i * plotW) / (labels.length - 1) : plotW / 2);
+                  const v = isNaN(vals[i]) ? 0 : vals[i];
+                  const y = H - padB - (v / maxVal) * plotH;
+                  return { x, y, v, lb };
+                });
+                svgInner += `<polyline fill="none" stroke="${si === 0 ? '#111' : '#475569'}" stroke-width="1.5" ${dashes[si] ? `stroke-dasharray="${dashes[si]}"` : ''} points="${pts.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ')}"/>`;
+                pts.forEach(p => {
+                  svgInner += `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="2.6" fill="${si === 0 ? '#111' : '#fff'}" stroke="#111" stroke-width="1"/>
+                    <text x="${p.x.toFixed(1)}" y="${(p.y - (si === 0 ? 5 : -10)).toFixed(1)}" text-anchor="middle" font-size="8" fill="#111">${p.v}</text>`;
+                });
               });
-              svgInner += `<polyline fill="none" stroke="#111" stroke-width="1.6" points="${pts.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ')}"/>`;
-              pts.forEach(p => {
-                svgInner += `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="2.8" fill="#111"/>
-                  <text x="${p.x.toFixed(1)}" y="${(p.y-5).toFixed(1)}" text-anchor="middle" font-size="8.5" fill="#111">${p.v}</text>
-                  <text x="${p.x.toFixed(1)}" y="${H-padB+12}" text-anchor="middle" font-size="8.5" fill="#111">${esc(p.lb)}</text>`;
+              labels.forEach((lb, i) => {
+                const x = padL + (labels.length > 1 ? (i * plotW) / (labels.length - 1) : plotW / 2);
+                svgInner += `<text x="${x.toFixed(1)}" y="${H-padB+12}" text-anchor="middle" font-size="8" fill="#111">${esc(lb)}</text>`;
               });
             } else {
               const step = plotW / Math.max(1, labels.length);
-              const bw = Math.min(28, step * 0.52);
+              const sc = seriesList.length;
+              const bw = Math.min(26, (step * 0.72) / sc);
               labels.forEach((lb, i) => {
-                const v = isNaN(vals[i]) ? 0 : vals[i];
-                const bh = (v / maxVal) * plotH;
-                const x = padL + i * step + (step - bw) / 2;
-                const y = H - padB - bh;
-                svgInner += `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${bw.toFixed(1)}" height="${bh.toFixed(1)}" fill="#475569" stroke="#111" stroke-width="0.8"/>
-                  <text x="${(x+bw/2).toFixed(1)}" y="${(y-3).toFixed(1)}" text-anchor="middle" font-size="8.5" fill="#111">${v}</text>
-                  <text x="${(x+bw/2).toFixed(1)}" y="${H-padB+12}" text-anchor="middle" font-size="8.5" fill="#111">${esc(lb)}</text>`;
+                const groupW = bw * sc + (sc - 1) * 2;
+                const gx = padL + i * step + (step - groupW) / 2;
+                seriesList.forEach((s, si) => {
+                  const vals = Array.isArray(s.values) ? s.values.map(Number) : [];
+                  const v = isNaN(vals[i]) ? 0 : vals[i];
+                  const bh = (v / maxVal) * plotH;
+                  const x = gx + si * (bw + 2);
+                  const y = H - padB - bh;
+                  svgInner += `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${bw.toFixed(1)}" height="${bh.toFixed(1)}" fill="${fills[si % fills.length]}" stroke="#111" stroke-width="0.8"/>
+                    <text x="${(x+bw/2).toFixed(1)}" y="${(y-3).toFixed(1)}" text-anchor="middle" font-size="7.8" fill="#111">${v}</text>`;
+                });
+                svgInner += `<text x="${(padL + i * step + step/2).toFixed(1)}" y="${H-padB+12}" text-anchor="middle" font-size="8" fill="#111">${esc(lb)}</text>`;
               });
             }
             if (vis.unit) {
-              svgInner += `<text x="${padL-4}" y="${padT-3}" text-anchor="end" font-size="8" fill="#475569">${esc(vis.unit)}</text>`;
+              svgInner += `<text x="${padL-4}" y="${padT-4}" text-anchor="end" font-size="7.5" fill="#475569">${esc(vis.unit)}</text>`;
             }
-            return `<div style="margin:7px 0;border:1px solid #111;padding:6px 7px;background:#fff;break-inside:avoid;">
+            const legendHtml = seriesList.length > 1
+              ? `<div style="display:flex;justify-content:center;gap:10px;margin-top:2px;font-family:${sansFont};font-size:8.5px;">${seriesList.map((s, si) => `<span style="display:inline-flex;align-items:center;gap:3px;"><span style="display:inline-block;width:8px;height:8px;background:${fills[si % fills.length]};border:0.8px solid #111;"></span>${esc(s.name || ('항목' + (si+1)))}</span>`).join('')}</div>`
+              : '';
+            return `<div style="margin:6px 0;border:1px solid #111;padding:6px 7px;background:#fff;break-inside:avoid;">
               ${titleHtml}
-              <svg viewBox="0 0 ${W} ${H}" style="width:100%;max-width:290px;height:auto;display:block;margin:0 auto;">${svgInner}</svg>
+              <svg viewBox="0 0 ${W} ${H}" style="width:100%;max-width:295px;height:auto;display:block;margin:0 auto;">${svgInner}</svg>
+              ${legendHtml}
               ${capHtml}
             </div>`;
           }
@@ -7656,10 +7816,13 @@
               cleanBox = inlineBogiM[2].trim();
             }
           }
-          const visHtml = qVisObj ? renderKiceVisual(qVisObj) : '';
-          const isStandaloneMedia = Boolean(qVisObj && (qVisObj.type === 'chat' || qVisObj.type === 'webpage'));
-          const innerVisInBox = isStandaloneMedia ? '' : visHtml;
-          const standaloneVisHtml = isStandaloneMedia ? visHtml : '';
+          const qVisList = Array.isArray(q.visuals) && q.visuals.length
+            ? q.visuals.filter(v => v && typeof v === 'object' && v.type)
+            : (qVisObj && qVisObj.type ? [qVisObj] : []);
+          const standaloneList = qVisList.filter(v => v.type === 'chat' || v.type === 'webpage');
+          const boxVisList = qVisList.filter(v => v.type !== 'chat' && v.type !== 'webpage');
+          const innerVisInBox = boxVisList.map(renderKiceVisual).join('');
+          const standaloneVisHtml = standaloneList.map(renderKiceVisual).join('');
           const boxHtml = (cleanBox || innerVisInBox)
             ? `<div style="position:relative;border:1px solid #111;padding:10px 10px 7px 10px;margin:7px 0 5px 0;font-family:${serifFont};font-size:11.3px;line-height:1.54;background:#fff;text-align:left;word-break:normal;overflow-wrap:break-word;">
                  <div style="position:absolute;top:-8px;left:50%;transform:translateX(-50%);background:#fff;padding:0 9px;font-family:${serifFont};font-weight:700;font-size:11px;letter-spacing:0.28em;white-space:nowrap;">&lt;보 기&gt;</div>
@@ -7718,7 +7881,7 @@
             }).join('') + `</div>`;
           }
 
-          return `<div style="margin-top:28px;break-inside:avoid;">
+          return `<div style="margin-top:20px;break-inside:avoid;">
             <div style="font-family:${serifFont};font-weight:500;font-size:11.4px;line-height:1.52;text-align:justify;word-break:normal;overflow-wrap:break-word;">${fmtInline(stemTxt)}${pts}</div>
             ${standaloneVisHtml}
             ${boxHtml}
@@ -7795,7 +7958,23 @@
             }
             paras.push({ text: pr, cont: false });
           });
-          const hasPVis = Boolean(p.visual && typeof p.visual === 'object' && p.visual.type);
+          let pVisList = Array.isArray(p.visuals) && p.visuals.length
+            ? p.visuals.filter(v => v && typeof v === 'object' && v.type)
+            : (p.visual && typeof p.visual === 'object' && p.visual.type ? [p.visual] : []);
+          if (firstQ >= 35 && !pVisList.some(v => v.type === 'chat')) {
+            const dlgLines = bodyStr.split(/\n+/).filter(ln => /^[가-힣]{2,5}\s*[:：]\s*.{4,}/.test(ln.trim()));
+            if (dlgLines.length >= 3) {
+              const chatMsgs = dlgLines.map(ln => {
+                const dm = ln.trim().match(/^([가-힣]{2,5})\s*[:：]\s*([\s\S]+)$/);
+                return dm ? { sender: dm[1].trim(), text: dm[2].trim() } : null;
+              }).filter(Boolean);
+              if (chatMsgs.length >= 3) {
+                pVisList.unshift({ type: 'chat', title: '학생들의 대화', messages: chatMsgs });
+                bodyStr = bodyStr.split(/\n+/).filter(ln => !/^[가-힣]{2,5}\s*[:：]\s*.{4,}/.test(ln.trim())).join('\n').trim();
+              }
+            }
+          }
+          const hasPVis = pVisList.length > 0;
           // Merge standalone (가)/(나)/(다) label with its immediately following paragraph so it never strands alone at column bottom
           const mergedParas = [];
           for (let mi = 0; mi < paras.length; mi++) {
@@ -7831,7 +8010,9 @@
             const visBoxStyle = paras.length > 0
               ? 'border-left:1px solid #111;border-right:1px solid #111;border-bottom:1px solid #111;padding:2px 8px 6px 8px;margin-bottom:5px;background:#fff;'
               : '';
-            units.push({ isElective, html: `<div style="${visBoxStyle}">${renderKiceVisual(p.visual)}</div>` });
+            pVisList.forEach(pv => {
+              units.push({ isElective, html: `<div style="${visBoxStyle}">${renderKiceVisual(pv)}</div>` });
+            });
           }
           const qs = Array.isArray(p.questions) ? p.questions : [];
           qs.forEach((q, qIdx) => {
@@ -7900,8 +8081,8 @@
 
           const effH1 = col1Units.length === 0 ? Math.max(16, u.h - (u.topTrim || 0)) : u.h;
           const effH2 = col2Units.length === 0 ? Math.max(16, u.h - (u.topTrim || 0)) : u.h;
-          const minStartNeed1 = u.isPassageStart ? Math.max(effH1, 135) : effH1;
-          const minStartNeed2 = u.isPassageStart ? Math.max(effH2, 135) : effH2;
+          const minStartNeed1 = u.isPassageStart ? Math.max(effH1, 95) : effH1;
+          const minStartNeed2 = u.isPassageStart ? Math.max(effH2, 95) : effH2;
           if (col === 1) {
             if (col1H > 0 && col1H + minStartNeed1 > maxColH) {
               col = 2;
@@ -8001,7 +8182,7 @@
               }
             });
             flushP();
-            const shouldSpread = blocks.length >= 2 && colH >= maxH * 0.72 && spare <= 140;
+            const shouldSpread = blocks.length >= 2 && colH >= maxH * 0.68 && spare <= 155;
             const wrapStyle = shouldSpread
               ? 'height:100%;display:flex;flex-direction:column;justify-content:space-between;'
               : 'display:flex;flex-direction:column;justify-content:flex-start;';
@@ -8470,6 +8651,7 @@
             total: korInputMode === 'count' && document.getElementById('korIndCorrectQ').value !== '' ? Number(document.getElementById('korIndCorrectQ').value) : Number(document.getElementById('korScoreTotal').value || 0),
             std: korInputMode === 'score' && document.getElementById('korScoreStd').value !== '' ? Number(document.getElementById('korScoreStd').value) : '',
             pct: document.getElementById('korScorePct').value !== '' ? Number(document.getElementById('korScorePct').value) : '',
+            grade: (document.getElementById('korScoreGrade') && document.getElementById('korScoreGrade').value !== '') ? Number(document.getElementById('korScoreGrade').value) : '',
             readHit: document.getElementById('korReadHit').value !== '' ? Number(document.getElementById('korReadHit').value) : '',
             readTot: Number(document.getElementById('korReadTot').value || 17),
             litHit: document.getElementById('korLitHit').value !== '' ? Number(document.getElementById('korLitHit').value) : '',
@@ -8528,6 +8710,7 @@
             total: clampN(document.getElementById('editKorScoreTotal').value, isCnt ? 45 : 100) || 0,
             std: clampN(document.getElementById('editKorScoreStd').value, 200),
             pct: clampN(document.getElementById('editKorScorePct').value, 100),
+            grade: (document.getElementById('editKorScoreGrade') && document.getElementById('editKorScoreGrade').value !== '') ? Number(document.getElementById('editKorScoreGrade').value) : '',
             readHit: clampN(document.getElementById('editKorReadHit').value, Number(cur.readTot || 17)),
             litHit: clampN(document.getElementById('editKorLitHit').value, Number(cur.litTot || 17)),
             selHit: clampN(document.getElementById('editKorSelHit').value, Number(cur.selTot || 11)),
@@ -8561,6 +8744,7 @@
             et.value = sc.total !== undefined && sc.total !== '' ? sc.total : '';
             document.getElementById('editKorScoreStd').value = sc.std || '';
             document.getElementById('editKorScorePct').value = sc.pct || '';
+            if (document.getElementById('editKorScoreGrade')) document.getElementById('editKorScoreGrade').value = sc.grade || '';
             document.getElementById('editKorReadHit').value = sc.readHit !== undefined && sc.readHit !== '' ? sc.readHit : '';
             document.getElementById('editKorLitHit').value = sc.litHit !== undefined && sc.litHit !== '' ? sc.litHit : '';
             document.getElementById('editKorSelHit').value = sc.selHit !== undefined && sc.selHit !== '' ? sc.selHit : '';
