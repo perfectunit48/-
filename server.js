@@ -1560,7 +1560,7 @@ ${String(answerText || '').slice(0, 14000)}`;
 
 const KOREAN_MOCK_JOBS = {};
 
-async function runHighQualityKoreanMockJob(jobId, { title, elective, userPrompt, apiKey }) {
+async function runHighQualityKoreanMockJob(jobId, { title, elective, userPrompt, apiKey, partKey = '' }) {
   const job = KOREAN_MOCK_JOBS[jobId];
   const updateJob = (pct, msg) => {
     if (!job) return;
@@ -1840,6 +1840,46 @@ ${existingSummary}
   };
 
   try {
+    const p3Spec = elective === '언어와 매체'
+      ? `선택과목 '언어와 매체' 35~45번(총 11문항):
+  - [35~36] 국어 문법/어문 규정 지문(1,200자+) + 2문항(36번은 <보 기> 자료표 포함 [3점]).
+  - 37번, 38번, 39번: 각각 독립 문법·중세국어 문항(<학습 활동> 또는 <보 기>/<자 료> 표 포함).
+  - [40~43] (가) 인터넷 방송/온라인 알림 + (나) 학생 블로그·카드뉴스(반드시 visual:{"type":"webpage",...} 또는 diagram 포함, 글자만 출제 금지) + 4문항.
+  - [44~45] (가) 누리 소통망 메신저 대화방(반드시 visual:{"type":"chat",...} 포함) + (나) 발표 자료 슬라이드/특집 기사 웹 화면(반드시 visual:{"type":"webpage"|"table"|"chart",...} 포함, 절대 글만 있는 지문 금지) + 2문항.`
+      : `선택과목 '화법과 작문' 35~45번(총 11문항):
+  - [35~37] 학생 발표(1,100자+, (㉠~㉢ 자료 제시)) + 36번 [자료 1], [자료 2] (필요시 [자료 3])는 절대 1개 그래프에 합치지 말고 반드시 question.visuals 배열에 자료별로 각각 분리해 실제 기출 수준의 비교 표/다중 막대·꺾은선 그래프/구조화 도식으로 출제 + 3문항.
+  - [38~42] (가) 학생들의 대화(반드시 passage.visual:{"type":"chat","title":"모둠 활동 대화방","messages":[...]} 형태로 메신저 대화방 UI로 구조화하거나 화자: 대사 형식 포함) + (나) 초고/보고서(합산 2,200자+) + 5문항.
+  - [43~45] 작문 상황 + [초고](1,300자+) + 45번 <보기> 조사 결과는 실제 평가원 화작 기출처럼 [자료 1](설문 표/원형·막대 그래프)과 [자료 2](비교 추이 그래프/도표)를 question.visuals 배열에 별도 자료로 분리해 풍부하게 출제 + 3문항.`;
+
+    const PART_DEFS = {
+      p1a: ['독서 1~9번', '공통과목 독서 1~9번(총 9문항): [1~3] 독서 이론(3문단 1,250~1,450자, 영단어 병기 금지, 반드시 지문에 ㉠ <u>구절</u>·㉡ <u>구절</u>·㉢ <u>구절</u> 밑줄과 연계 문항 포함, 3문항), [4~9] 인문·사회 주제 통합 (가)/(나)((가) 3문단 1,350자 + (나) 4문단 1,450자 합산 2,750~3,000자, 6문항, 9번은 어휘 문항, [3점] 포함).', '1~9번', 1, 9],
+      p1b: ['독서 10~17번', '공통과목 독서 10~17번(총 8문항): [10~13] 과학·기술(5문단 1,950~2,150자, 4문항, 13번은 어휘 바꿔 쓰기 1문항, [3점] 포함 — 과도한 이과 전공 지식·수식·전문 약어 배제, 지문 속 친절한 개념 정의와 직관적 비유·인과 설명만으로 문과 학생도 논리적으로 충분히 풀 수 있는 적정 난이도 유지), [14~17] 법·경제(4~5문단 1,950~2,150자, 4문항, 17번은 절대 어휘 문항 출제 금지 — 반드시 6~7문장 320자+ 사례형 <보 기> 추론·적용 [3점] 문항으로 출제).', '10~17번', 10, 17],
+      p2a1: ['현대소설 18~21번', '공통과목 문학 [18~21] 현대소설(총 4문항, 18~21번): 2,400~2,800자, 7~10문단, 인물 대화·심리 서술·[A]/[B] 구간 포함. [중복 소재 금지: 채만식 레디메이드 인생, 김승옥 무진기행, 윤흥길 장마 등 자주 쓰인 작품은 피하고 매번 다른 작가·작품을 선정하세요.] 반드시 18~21번만 출제하세요.', '18~21번', 18, 21],
+      p2a2: ['갈래 복합 22~26번', '공통과목 문학 [22~26] 갈래 복합 (가) 시(고전시가 또는 현대시) + (나) 시(현대시 또는 고전시가) + (다) 수필(고전수필 또는 현대수필) 3작품 구성(총 5문항, 22~26번): 특히 (다) 수필은 기존보다 1.5배 이상 긴 1,050~1,350자(4~5문단)의 충실한 산문 분량으로 작성해 전체 합산 2,600자 이상이 되게 하세요. 반드시 (가)·(나)는 시, (다)는 수필로 출제하고 비기출 작품을 선정해 각 작품 끝에 "- 작가명, 「작품명」 -"을 표기하세요. 반드시 22~26번만 출제하세요.', '22~26번', 22, 26],
+      p2b1: ['고전소설 27~30번', '공통과목 문학 [27~30] 고전소설(총 4문항, 27~30번): 2,400~2,800자, 7~10문단, 인물 대화·고전 문체·사건 전개·[중략 줄거리]·[A] 구간·어휘 각주 포함. 반드시 27~30번만 출제하세요.', '27~30번', 27, 30],
+      p2b2: ['현대시 31~34번', '공통과목 문학 [31~34] 현대시 (가)/(나) 2편 전문(총 4문항, 31~34번): passage.header="[31~34] 다음 글을 읽고 물음에 답하시오.", passage.body에 (가), (나) 시 배치 — 절대 문항 <보 기> 안에 시를 넣지 말 것! 반드시 31~34번만 출제하세요.', '31~34번', 31, 34],
+      p3: [`선택과목 ${elective} 35~45번`, p3Spec, '35~45번', 35, 45]
+    };
+
+    if (partKey && PART_DEFS[partKey]) {
+      const [pName, pDesc, pRange, sNo, eNo] = PART_DEFS[partKey];
+      updateJob(25, `${pName} 출제 중...`);
+      let pRes = await draftAndRefinePart(pName, pDesc, pRange);
+      updateJob(70, `${pName} 누락 문항 검수 중...`);
+      pRes = await ensureRangeComplete(pName, pRes, sNo, eNo, pDesc);
+      if (!Array.isArray(pRes) || pRes.length === 0) {
+        const detail = [...new Set(partErrors)].slice(-2).join(' / ');
+        job.status = 'error';
+        job.error = `${pName} 생성 실패 (${detail || 'AI 응답 오류'})`;
+        return;
+      }
+      job.status = 'done';
+      job.pct = 100;
+      job.msg = `${pName} 완료`;
+      job.result = { ok: true, partKey, passages: pRes };
+      return;
+    }
+
     updateJob(12, '1단계: 독서(1~17번) · 현대소설 · 갈래 복합(18~26번) 병렬 동시 출제 중...');
     const stagger = (ms, fn) => new Promise(r => setTimeout(r, ms)).then(fn);
     let [p1a, p1b, p2a_1, p2a_2] = await Promise.all([
@@ -1858,16 +1898,7 @@ ${existingSummary}
     const p2a = [...p2a_1, ...p2a_2];
 
     updateJob(60, `2단계: 고전소설 · 현대시(27~34번) · 선택과목(${elective} 35~45번) 병렬 동시 출제 중...`);
-    const p3Spec = elective === '언어와 매체'
-      ? `선택과목 '언어와 매체' 35~45번(총 11문항):
-  - [35~36] 국어 문법/어문 규정 지문(1,200자+) + 2문항(36번은 <보 기> 자료표 포함 [3점]).
-  - 37번, 38번, 39번: 각각 독립 문법·중세국어 문항(<학습 활동> 또는 <보 기>/<자 료> 표 포함).
-  - [40~43] (가) 인터넷 방송/온라인 알림 + (나) 학생 블로그·카드뉴스(반드시 visual:{"type":"webpage",...} 또는 diagram 포함, 글자만 출제 금지) + 4문항.
-  - [44~45] (가) 누리 소통망 메신저 대화방(반드시 visual:{"type":"chat",...} 포함) + (나) 발표 자료 슬라이드/특집 기사 웹 화면(반드시 visual:{"type":"webpage"|"table"|"chart",...} 포함, 절대 글만 있는 지문 금지) + 2문항.`
-      : `선택과목 '화법과 작문' 35~45번(총 11문항):
-  - [35~37] 학생 발표(1,100자+, (㉠~㉢ 자료 제시)) + 36번 [자료 1], [자료 2] (필요시 [자료 3])는 절대 1개 그래프에 합치지 말고 반드시 question.visuals 배열에 자료별로 각각 분리해 실제 기출 수준의 비교 표/다중 막대·꺾은선 그래프/구조화 도식으로 출제 + 3문항.
-  - [38~42] (가) 학생들의 대화(반드시 passage.visual:{"type":"chat","title":"모둠 활동 대화방","messages":[...]} 형태로 메신저 대화방 UI로 구조화하거나 화자: 대사 형식 포함) + (나) 초고/보고서(합산 2,200자+) + 5문항.
-  - [43~45] 작문 상황 + [초고](1,300자+) + 45번 <보기> 조사 결과는 실제 평가원 화작 기출처럼 [자료 1](설문 표/원형·막대 그래프)과 [자료 2](비교 추이 그래프/도표)를 question.visuals 배열에 별도 자료로 분리해 풍부하게 출제 + 3문항.`;
+
 
     let [p2b_1, p2b_2, p3] = await Promise.all([
       draftAndRefinePart('고전소설 27~30번', '공통과목 문학 [27~30] 고전소설(총 4문항, 27~30번): 2,400~2,800자, 7~10문단, 인물 대화·고전 문체·사건 전개·[중략 줄거리]·[A] 구간·어휘 각주 포함. 반드시 27~30번만 출제하세요.', '27~30번'),
@@ -2145,7 +2176,7 @@ app.post('/api/korean-mock-generate/start', (req, res) => {
   if (!apiKey) {
     return res.status(503).json({ ok: false, error: 'GEMINI_API_KEY가 설정되어 있지 않습니다.' });
   }
-  const { title = 'AI 자체제작 모의고사 1회', elective = '화법과 작문', userPrompt = '', userId = '' } = req.body || {};
+  const { title = 'AI 자체제작 모의고사 1회', elective = '화법과 작문', userPrompt = '', userId = '', partKey = '' } = req.body || {};
   if (String(userId || '').trim().toLowerCase() !== 'jace48') {
     return res.status(403).json({ ok: false, error: 'AI 모의고사 자체제작은 jace48 계정에서만 이용할 수 있습니다.' });
   }
@@ -2164,7 +2195,7 @@ app.post('/api/korean-mock-generate/start', (req, res) => {
   for (const [k, v] of Object.entries(KOREAN_MOCK_JOBS)) {
     if (Date.now() - v.createdAt > 3600000) delete KOREAN_MOCK_JOBS[k];
   }
-  runHighQualityKoreanMockJob(jobId, { title, elective, userPrompt, apiKey });
+  runHighQualityKoreanMockJob(jobId, { title, elective, userPrompt, apiKey, partKey });
   res.json({ ok: true, jobId });
 });
 
@@ -2185,6 +2216,89 @@ app.get('/api/korean-mock-generate/status/:jobId', (req, res) => {
     return res.json({ ok: false, status: 'error', pct: job.pct, error: job.error });
   }
   res.json({ ok: true, status: 'running', pct: job.pct, msg: job.msg });
+});
+
+app.post('/api/korean-mock-generate/finalize', async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const { title = 'AI 자체제작 모의고사 1회', elective = '화법과 작문', userId = '', rawPassages = [] } = req.body || {};
+  if (String(userId || '').trim().toLowerCase() !== 'jace48') {
+    return res.status(403).json({ ok: false, error: '접근 권한이 없습니다.' });
+  }
+  try {
+    const seenGlobal = new Set();
+    const passages = (Array.isArray(rawPassages) ? rawPassages : []).filter(p => p && typeof p === 'object').map(p => {
+      let rawHdr = String(p.header || p.range || '').trim();
+      let rawBody = String(p.body || '').trim();
+      const hm = rawHdr.match(/^([\s\S]*?물음에\s*답하시오\.?)([\s\n]+)([\s\S]+)$/);
+      if (hm) {
+        rawHdr = hm[1].trim();
+        rawBody = (hm[3].trim() + (rawBody ? '\n\n' + rawBody : '')).trim();
+      } else if (rawHdr.length > 90 && !rawBody) {
+        rawBody = rawHdr;
+        rawHdr = String(p.range || '').trim() + ' 다음 글을 읽고 물음에 답하시오.';
+      }
+      rawBody = rawBody
+        .replace(/\(([a-z][a-z\s,\-\/]{2,40})\)/g, '')
+        .replace(/(\(나\)\s*)(?:그러나|하지만|반면|한편|그런데)[,\s]+/g, '$1');
+      const qsAll = Array.isArray(p.questions) ? p.questions : [];
+      const firstQNum = Number((qsAll[0] && qsAll[0].no) || (String(p.range || '').match(/(\d+)/) || [])[1] || 0);
+      const isLitPassage = firstQNum >= 18 && firstQNum <= 34;
+      if (/\[[A-D]\]\s*<u>/i.test(rawBody)) {
+        const inlineMap = { '[A]': '㉠', '[B]': '㉡', '[C]': '㉢', '[D]': '㉣' };
+        rawBody = rawBody.replace(/(\[[A-D]\])\s*(<u>)/gi, (_, tag, uTag) => `${inlineMap[tag.toUpperCase()] || '㉠'} ${uTag}`);
+      }
+      if (isLitPassage) {
+        rawBody = rawBody.replace(/(?<![㉠-㉤ⓐ-ⓔ]\s*)<u>([^<]{1,25})<\/u>/gi, '<b>$1</b>');
+      }
+      ['㉠', '㉡', '㉢', '㉣', '㉤'].forEach(mk => {
+        const refQ = qsAll.find(qq => new RegExp(mk).test(String(qq && qq.stem || '')));
+        if (!refQ) return;
+        const inBox = new RegExp(mk).test(String(refQ.box || ''));
+        if (!rawBody.includes(mk) && !inBox) {
+          const expStr = String(refQ.explain || '') + ' ' + (Array.isArray(refQ.choices) ? refQ.choices.join(' ') : '');
+          const kwM = expStr.match(/['‘]([가-힣A-Za-z0-9\s]{2,18})['’]/);
+          if (kwM && rawBody.includes(kwM[1].trim())) {
+            const kw = kwM[1].trim();
+            rawBody = rawBody.replace(kw, `${mk} <u>${kw}</u>`);
+          } else {
+            const parasTmp = rawBody.split(/\n+/);
+            const targetIdx = parasTmp.length > 1 ? 1 : 0;
+            const sentM = parasTmp[targetIdx] && parasTmp[targetIdx].match(/^([^.!?]{8,40})/);
+            if (sentM) {
+              const phrase = sentM[1].trim().split(/\s+/).slice(-2).join(' ');
+              if (phrase && parasTmp[targetIdx].includes(phrase)) {
+                parasTmp[targetIdx] = parasTmp[targetIdx].replace(phrase, `${mk} <u>${phrase}</u>`);
+                rawBody = parasTmp.join('\n\n');
+              }
+            }
+          }
+        }
+      });
+      const qA = qsAll.find(qq => /문맥상\s*ⓐ/.test(String(qq && qq.stem || '')) && !/바꿔\s*쓰기/.test(String(qq && qq.stem || '')));
+      if (qA && !rawBody.includes('ⓐ')) {
+        const exp = String(qA.explain || '');
+        const wm = exp.match(/['‘]([가-힣]{2,6})['’]/) || String(qA.stem || '').match(/['‘]([가-힣]{2,6})['’]/);
+        if (wm && rawBody.includes(wm[1])) rawBody = rawBody.replace(wm[1], `ⓐ${wm[1]}`);
+      }
+      const qs = qsAll.map(q => {
+        const no = Number(q.no || 0);
+        if (no < 1 || no > 45 || seenGlobal.has(no)) return null;
+        seenGlobal.add(no);
+        let stem = String(q.stem || '').replace(/\s*\[[23]점\]\s*/g, ' ').replace(/<\s*보\s*기\s*>/g, '<보기>').replace(/\[\s*보\s*기\s*\]/g, '<보기>').replace(/\s{2,}/g, ' ').trim();
+        if (no > 0 && !new RegExp('^' + no + '\\s*[\\.\\)]').test(stem)) stem = `${no}. ${stem}`;
+        let qVisual = q.visual || null;
+        let qVisuals = Array.isArray(q.visuals) ? q.visuals.filter(v => v && typeof v === 'object' && v.type) : null;
+        let box = String(typeof q.box === 'string' ? q.box : '').replace(/<\s*보\s*기\s*>/g, '<보기>').replace(/\[\s*보\s*기\s*\]/g, '<보기>').trim();
+        let choices = (Array.isArray(q.choices) ? q.choices : []).map(c => String(c || '').replace(/<\s*보\s*기\s*>/g, '<보기>').replace(/'([^'\n]+?)\s*\/\s*([^'\n]+?)'/g, "'$1 $2'"));
+        return Object.assign({}, q, { no, stem, box, visual: qVisual, visuals: qVisuals, choices });
+      }).filter(Boolean).sort((a, b) => a.no - b.no);
+      return Object.assign({}, p, { header: rawHdr, body: rawBody, questions: qs });
+    }).filter(p => p.questions.length > 0 || (p.body && p.body.length > 50))
+      .sort((a, b) => ((a.questions[0] && a.questions[0].no) || 99) - ((b.questions[0] && b.questions[0].no) || 99));
+    return res.json({ ok: true, title, elective, passages });
+  } catch (e) {
+    return res.status(500).json({ ok: false, error: '최종 조판 중 오류: ' + (e.message || '') });
+  }
 });
 
 app.post('/api/korean-mock-generate', async (req, res) => {
