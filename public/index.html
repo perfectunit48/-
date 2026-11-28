@@ -8310,19 +8310,46 @@
               d = { ok: false, error: startData.error || '출제 작업 시작에 실패했습니다.' };
             } else {
               const jobId = startData.jobId;
+              let pollFailCount = 0;
               while (true) {
                 await new Promise(res => setTimeout(res, 2200));
                 if (mySeq !== window._korMockSessionSeq) { clearInterval(progTicker); return; }
-                const stRes = await fetch(`/api/korean-mock-generate/status/${encodeURIComponent(jobId)}?userId=${encodeURIComponent(typeof currentUserId !== 'undefined' ? currentUserId : '')}`);
-                const stData = await stRes.json().catch(() => ({}));
+                let stRes = null;
+                let stData = {};
+                try {
+                  stRes = await fetch(`/api/korean-mock-generate/status/${encodeURIComponent(jobId)}?userId=${encodeURIComponent(typeof currentUserId !== 'undefined' ? currentUserId : '')}`);
+                  stData = await stRes.json().catch(() => ({}));
+                } catch (netErr) {
+                  pollFailCount++;
+                  if (pollFailCount <= 8) {
+                    setGenProgress(curDispPct, '서버 연결 재확인 중...');
+                    continue;
+                  }
+                  d = { ok: false, error: '네트워크 연결이 끊어졌습니다. 잠시 후 다시 시도해 주세요.' };
+                  break;
+                }
                 if (stData.status === 'done' && stData.data) {
+                  pollFailCount = 0;
                   d = stData.data;
                   setGenProgress(100, stData.msg || '45문항 출제 완료!');
                   break;
-                } else if (stData.status === 'error' || !stRes.ok) {
+                } else if (stData.status === 'error') {
                   d = { ok: false, error: stData.error || '모의고사 생성 중 오류가 발생했습니다.' };
                   break;
+                } else if (!stRes.ok) {
+                  if (stRes.status === 404) {
+                    d = { ok: false, error: '서버가 재시작되어 출제 작업이 초기화되었습니다. 다시 생성해 주세요.' };
+                    break;
+                  }
+                  pollFailCount++;
+                  if (pollFailCount <= 8) {
+                    setGenProgress(curDispPct, '서버 응답 재확인 중...');
+                    continue;
+                  }
+                  d = { ok: false, error: stData.error || `서버 일시 오류(${stRes.status})가 지속되었습니다.` };
+                  break;
                 } else {
+                  pollFailCount = 0;
                   setGenProgress(stData.pct || curDispPct, stData.msg || '고품질 심층 출제 및 검토 중...');
                 }
               }
