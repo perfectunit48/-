@@ -8270,7 +8270,7 @@
           const pPct = document.getElementById('korMockProgressPct');
           const pLbl = document.getElementById('korMockProgressLabel');
           let curDispPct = 1;
-          let targetPct = 24;
+          let targetPct = 9;
           let curMsg = '17~27학년도 기출 기반 45문항 출제 시작...';
           const renderGenProgress = () => {
             if (pWrap) pWrap.classList.remove('hidden');
@@ -8280,14 +8280,9 @@
             if (stEl && curMsg) stEl.textContent = `${curMsg} (${curDispPct}%)`;
           };
           const setGenProgress = (pct, msg) => {
-            const p = Math.min(100, Math.max(0, Number(pct || 0)));
+            const p = Math.min(100, Math.max(1, Number(pct || 1)));
             if (p > curDispPct) curDispPct = p;
-            if (p < 25) targetPct = 25;
-            else if (p < 45) targetPct = 44;
-            else if (p < 64) targetPct = 63;
-            else if (p < 82) targetPct = 81;
-            else if (p < 95) targetPct = 95;
-            else targetPct = 100;
+            targetPct = p >= 100 ? 100 : Math.max(targetPct, Math.min(96, p + 8));
             if (msg) curMsg = msg;
             renderGenProgress();
           };
@@ -8296,8 +8291,8 @@
               curDispPct += 1;
               renderGenProgress();
             }
-          }, 420);
-          setGenProgress(3, '17~27학년도 기출 기반 45문항 출제 시작...');
+          }, 1600);
+          setGenProgress(1, '17~27학년도 기출 기반 45문항 출제 시작...');
           try {
             const uidStr = typeof currentUserId !== 'undefined' ? currentUserId : '';
             const runSinglePartWithRetry = async (partKey, label) => {
@@ -8363,11 +8358,11 @@
             const delayRun = (ms, pk, lbl) => new Promise(r => setTimeout(r, ms)).then(async () => {
               const res = await runSinglePartWithRetry(pk, lbl);
               donePartCount++;
-              const nextPct = Math.min(90, 10 + Math.round((donePartCount / totalParts) * 80));
+              const nextPct = Math.min(90, 1 + Math.round((donePartCount / totalParts) * 89));
               setGenProgress(nextPct, `${lbl} 완료 (${donePartCount}/${totalParts} 파트)...`);
               return res;
             });
-            setGenProgress(10, '1단계: 독서(1~17번) · 현대소설(18~21번) 동시 출제 중...');
+            setGenProgress(1, '1단계: 독서(1~17번) · 현대소설(18~21번) 동시 출제 중...');
             const [r1a1, r1a2, r1b1, r1b2, r2a1] = await Promise.all([
               delayRun(0, 'p1a1', '독서 1~3번'),
               delayRun(300, 'p1a2', '독서 4~9번'),
