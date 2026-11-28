@@ -1728,13 +1728,14 @@ ${userPrompt || '2027학년도 수능 국어와 동등한 최고 난이도·완�
   };
 
   const partErrors = [];
-  const callGeminiJson = async (promptText, thinkBudget = 512) => {
+  const callGeminiJson = async (promptText, thinkBudget = 256) => {
+    const cgjStartedAt = Date.now();
     const configs = [
       { temperature: 0.75, maxOutputTokens: 8192, responseMimeType: 'application/json' },
-      { temperature: 0.70, maxOutputTokens: 8192, responseMimeType: 'application/json' },
-      { temperature: 0.65, maxOutputTokens: 8192 }
+      { temperature: 0.68, maxOutputTokens: 8192 }
     ];
     for (const genCfg of configs) {
+      if (Date.now() - cgjStartedAt > 65000) break;
       const r = await callGeminiWithFallback(
         apiKey,
         { _fastThinking: true, _thinkBudget: thinkBudget, contents: [{ parts: [{ text: promptText }] }], generationConfig: genCfg },
@@ -1774,7 +1775,7 @@ ${userPrompt || '2027학년도 수능 국어와 동등한 최고 난이도·완�
       return miss;
     };
 
-    for (let attempt = 0; attempt < 3; attempt++) {
+    for (let attempt = 0; attempt < 1; attempt++) {
       const missing = getMissing(list);
       if (missing.length === 0 && list.length > 0) break;
 
@@ -2505,13 +2506,13 @@ async function callGeminiWithFallback(apiKey, bodyObj, mode = 'vision') {
 
   const tryModel = async (model) => {
     const controller = new AbortController();
-    const reqTimeout = fastThink ? 85000 : ((cleanBaseBody.generationConfig && cleanBaseBody.generationConfig.maxOutputTokens >= 8192) ? 85000 : 45000);
+    const reqTimeout = fastThink ? 45000 : ((cleanBaseBody.generationConfig && cleanBaseBody.generationConfig.maxOutputTokens >= 8192) ? 55000 : 45000);
     const timer = setTimeout(() => controller.abort(), reqTimeout);
     const reqBody = JSON.parse(JSON.stringify(cleanBaseBody));
     const customTb = cleanBaseBody._thinkBudget;
     delete reqBody._thinkBudget;
     if (fastThink && /2\.5|3\./.test(model)) {
-      reqBody.generationConfig = { ...(reqBody.generationConfig || {}), thinkingConfig: { thinkingBudget: typeof customTb === 'number' ? customTb : 512 } };
+      reqBody.generationConfig = { ...(reqBody.generationConfig || {}), thinkingConfig: { thinkingBudget: typeof customTb === 'number' ? Math.min(256, customTb) : 256 } };
     }
     try {
       const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`, {
@@ -2520,7 +2521,6 @@ async function callGeminiWithFallback(apiKey, bodyObj, mode = 'vision') {
         body: JSON.stringify(reqBody),
         signal: controller.signal
       });
-      clearTimeout(timer);
       if (r.ok) {
         const data = await r.json();
         const text = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
@@ -2531,15 +2531,16 @@ async function callGeminiWithFallback(apiKey, bodyObj, mode = 'vision') {
         errors.push(`${model}: 빈 응답`);
       } else {
         const ra = Number(r.headers.get('retry-after') || 0);
-        if (ra > 0) retryWaitMs = Math.min(10000, ra * 1000);
+        if (ra > 0) retryWaitMs = Math.min(6000, ra * 1000);
         const errBody = await r.text().catch(() => '');
         console.error(`[Gemini ${model}] HTTP ${r.status}`, errBody.slice(0, 200));
         errors.push(`${model}: HTTP ${r.status}`);
       }
     } catch (err) {
-      clearTimeout(timer);
       console.error(`[Gemini ${model}] Error:`, err.message);
       errors.push(`${model}: ${err.name === 'AbortError' ? '시간 초과' : err.message}`);
+    } finally {
+      clearTimeout(timer);
     }
     return null;
   };
