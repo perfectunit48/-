@@ -1735,10 +1735,10 @@ ${userPrompt || '2027학년도 수능 국어와 동등한 최고 난이도·완�
       { temperature: 0.68, maxOutputTokens: 8192 }
     ];
     for (const genCfg of configs) {
-      if (Date.now() - cgjStartedAt > 65000) break;
+      if (Date.now() - cgjStartedAt > 55000) break;
       const r = await callGeminiWithFallback(
         apiKey,
-        { _fastThinking: true, _thinkBudget: thinkBudget, contents: [{ parts: [{ text: promptText }] }], generationConfig: genCfg },
+        { _fastThinking: true, _skipDiscover: true, _thinkBudget: thinkBudget, contents: [{ parts: [{ text: promptText }] }], generationConfig: genCfg },
         'chat'
       );
       if (r && r.text) {
@@ -2509,10 +2509,11 @@ async function callGeminiWithFallback(apiKey, bodyObj, mode = 'vision') {
   const fastThink = Boolean(bodyObj && bodyObj._fastThinking);
   const cleanBaseBody = { ...(bodyObj || {}) };
   delete cleanBaseBody._fastThinking;
+  delete cleanBaseBody._skipDiscover;
 
   const tryModel = async (model) => {
     const controller = new AbortController();
-    const reqTimeout = fastThink ? 70000 : ((cleanBaseBody.generationConfig && cleanBaseBody.generationConfig.maxOutputTokens >= 8192) ? 70000 : 45000);
+    const reqTimeout = fastThink ? 50000 : ((cleanBaseBody.generationConfig && cleanBaseBody.generationConfig.maxOutputTokens >= 8192) ? 65000 : 45000);
     const timer = setTimeout(() => controller.abort(), reqTimeout);
     const reqBody = JSON.parse(JSON.stringify(cleanBaseBody));
     const customTb = cleanBaseBody._thinkBudget;
@@ -2558,7 +2559,7 @@ async function callGeminiWithFallback(apiKey, bodyObj, mode = 'vision') {
     await new Promise(r => setTimeout(r, lastErr.includes('429') ? retryWaitMs : 400));
   }
 
-  if (Date.now() - startedAt < 75000) {
+  if (!bodyObj?._skipDiscover && Date.now() - startedAt < 75000) {
     const discovered = await discoverAvailableGeminiModels(apiKey);
     const extraModels = discovered.filter(m => !order.includes(m) && !/image|tts|audio|embedding/i.test(m)).slice(0, 3);
     for (const model of extraModels) {
