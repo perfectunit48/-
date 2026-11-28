@@ -1566,7 +1566,7 @@ ${String(answerText || '').slice(0, 14000)}`;
 
 const KOREAN_MOCK_JOBS = {};
 
-async function runHighQualityKoreanMockJob(jobId, { title, elective, userPrompt, apiKey, partKey = '' }) {
+async function runHighQualityKoreanMockJob(jobId, { title, elective, userPrompt, apiKey, partKey = '', fastFallback = false }) {
   const job = KOREAN_MOCK_JOBS[jobId];
   const updateJob = (pct, msg) => {
     if (!job) return;
@@ -1728,17 +1728,17 @@ ${userPrompt || '2027학년도 수능 국어와 동등한 최고 난이도·완�
   };
 
   const partErrors = [];
-  const callGeminiJson = async (promptText, thinkBudget = 256) => {
+  const callGeminiJson = async (promptText, thinkBudget = 256, useFastModel = fastFallback) => {
     const cgjStartedAt = Date.now();
     const configs = [
       { temperature: 0.75, maxOutputTokens: 10240, responseMimeType: 'application/json' },
       { temperature: 0.68, maxOutputTokens: 8192 }
     ];
     for (const genCfg of configs) {
-      if (Date.now() - cgjStartedAt > 55000) break;
+      if (Date.now() - cgjStartedAt > 62000) break;
       const r = await callGeminiWithFallback(
         apiKey,
-        { _fastThinking: true, _skipDiscover: true, _thinkBudget: thinkBudget, contents: [{ parts: [{ text: promptText }] }], generationConfig: genCfg },
+        { _fastThinking: true, _skipDiscover: true, _preferFast: Boolean(useFastModel), _thinkBudget: thinkBudget, contents: [{ parts: [{ text: promptText }] }], generationConfig: genCfg },
         'chat'
       );
       if (r && r.text) {
@@ -1859,7 +1859,7 @@ ${existingSummary}
 
     if (partKey && PART_DEFS[partKey]) {
       const [pName, pDesc, pRange, sNo, eNo] = PART_DEFS[partKey];
-      const PART_BUDGETS = { p1a1: 256, p1a2: 256, p1b1: 256, p1b2: 256, p2a1: 256, p2a2: 256, p2b1: 256, p2b2: 256, p3a: 256, p3b: 256, p3: 256 };
+      const PART_BUDGETS = { p1a1: 192, p1a2: 256, p1b1: 256, p1b2: 256, p2a1: 192, p2a2: 256, p2b1: 192, p2b2: 192, p3a: 256, p3b: 256, p3: 256 };
       const partBudget = PART_BUDGETS[partKey] || 384;
       updateJob(25, `${pName} 출제 중...`);
       let pRes = await draftAndRefinePart(pName, pDesc, pRange, partBudget);
@@ -2174,7 +2174,7 @@ app.post('/api/korean-mock-generate/start', (req, res) => {
   if (!apiKey) {
     return res.status(503).json({ ok: false, error: 'GEMINI_API_KEY가 설정되어 있지 않습니다.' });
   }
-  const { title = 'AI 자체제작 모의고사 1회', elective = '화법과 작문', userPrompt = '', userId = '', partKey = '' } = req.body || {};
+  const { title = 'AI 자체제작 모의고사 1회', elective = '화법과 작문', userPrompt = '', userId = '', partKey = '', fastFallback = false } = req.body || {};
   if (String(userId || '').trim().toLowerCase() !== 'jace48') {
     return res.status(403).json({ ok: false, error: 'AI 모의고사 자체제작은 jace48 계정에서만 이용할 수 있습니다.' });
   }
@@ -2193,7 +2193,7 @@ app.post('/api/korean-mock-generate/start', (req, res) => {
   for (const [k, v] of Object.entries(KOREAN_MOCK_JOBS)) {
     if (Date.now() - v.createdAt > 3600000) delete KOREAN_MOCK_JOBS[k];
   }
-  runHighQualityKoreanMockJob(jobId, { title, elective, userPrompt, apiKey, partKey });
+  runHighQualityKoreanMockJob(jobId, { title, elective, userPrompt, apiKey, partKey, fastFallback: Boolean(fastFallback) });
   res.json({ ok: true, jobId });
 });
 
@@ -2495,11 +2495,12 @@ async function discoverAvailableGeminiModels(apiKey) {
 const CACHED_MODELS = { vision: '', chat: '' };
 
 async function callGeminiWithFallback(apiKey, bodyObj, mode = 'vision') {
-  const preferred = mode === 'chat'
-    ? ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash']
+  const preferFast = Boolean(bodyObj && bodyObj._preferFast);
+  const preferred = preferFast
+    ? ['gemini-2.5-flash-lite', 'gemini-2.0-flash', 'gemini-2.5-flash']
     : ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-2.5-flash-lite'];
 
-  const order = CACHED_MODELS[mode]
+  const order = (!preferFast && CACHED_MODELS[mode])
     ? [CACHED_MODELS[mode], ...preferred.filter(m => m !== CACHED_MODELS[mode])]
     : preferred;
 
@@ -2510,16 +2511,17 @@ async function callGeminiWithFallback(apiKey, bodyObj, mode = 'vision') {
   const cleanBaseBody = { ...(bodyObj || {}) };
   delete cleanBaseBody._fastThinking;
   delete cleanBaseBody._skipDiscover;
+  delete cleanBaseBody._preferFast;
 
   const tryModel = async (model) => {
     const controller = new AbortController();
-    const reqTimeout = fastThink ? 50000 : ((cleanBaseBody.generationConfig && cleanBaseBody.generationConfig.maxOutputTokens >= 8192) ? 65000 : 45000);
+    const reqTimeout = fastThink ? (preferFast ? 28000 : 38000) : ((cleanBaseBody.generationConfig && cleanBaseBody.generationConfig.maxOutputTokens >= 8192) ? 65000 : 45000);
     const timer = setTimeout(() => controller.abort(), reqTimeout);
     const reqBody = JSON.parse(JSON.stringify(cleanBaseBody));
     const customTb = cleanBaseBody._thinkBudget;
     delete reqBody._thinkBudget;
     if (fastThink && /2\.5|3\./.test(model)) {
-      reqBody.generationConfig = { ...(reqBody.generationConfig || {}), thinkingConfig: { thinkingBudget: typeof customTb === 'number' ? Math.min(256, customTb) : 256 } };
+      reqBody.generationConfig = { ...(reqBody.generationConfig || {}), thinkingConfig: { thinkingBudget: typeof customTb === 'number' ? Math.min(384, customTb) : 256 } };
     }
     try {
       const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`, {
@@ -2555,8 +2557,9 @@ async function callGeminiWithFallback(apiKey, bodyObj, mode = 'vision') {
   for (const model of order) {
     const ok = await tryModel(model);
     if (ok) return ok;
+    if (CACHED_MODELS[mode] === model) CACHED_MODELS[mode] = '';
     const lastErr = errors[errors.length - 1] || '';
-    await new Promise(r => setTimeout(r, lastErr.includes('429') ? retryWaitMs : 400));
+    await new Promise(r => setTimeout(r, lastErr.includes('429') ? Math.min(2500, retryWaitMs) : 250));
   }
 
   if (!bodyObj?._skipDiscover && Date.now() - startedAt < 75000) {
