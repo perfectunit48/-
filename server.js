@@ -26,7 +26,167 @@ loadDotEnv();
 
 const crypto = require('crypto');
 const app = express();
+app.disable('x-powered-by');
 app.set('trust proxy', 1);
+
+const SESSION_SECRET = (process.env.SESSION_SECRET || '').trim() ||
+  crypto.createHmac('sha256', 'student_mgr_session_v156_salt')
+    .update(String(process.env.SUPABASE_KEY || process.env.GEMINI_API_KEY || __dirname))
+    .digest('hex');
+
+const LOGOUT_EPOCH_CACHE = new Map();
+const RATE_LIMIT_MAP = new Map();
+
+function checkRateLimit(key, maxCount, windowMs) {
+  const now = Date.now();
+  const rec = RATE_LIMIT_MAP.get(key);
+  if (!rec || (now - rec.firstAt) >= windowMs) {
+    RATE_LIMIT_MAP.set(key, { count: 1, firstAt: now });
+    return true;
+  }
+  if (rec.count >= maxCount) return false;
+  rec.count += 1;
+  return true;
+}
+
+function b64urlEncode(bufOrStr) {
+  return Buffer.from(bufOrStr).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+function b64urlDecode(str) {
+  let b64 = String(str || '').replace(/-/g, '+').replace(/_/g, '/');
+  while (b64.length % 4) b64 += '=';
+  return Buffer.from(b64, 'base64').toString('utf8');
+}
+
+function signSessionToken(userId) {
+  const now = Date.now();
+  const payload = b64urlEncode(JSON.stringify({
+    uid: String(userId || '').trim(),
+    iat: now,
+    exp: now + 14 * 24 * 3600 * 1000,
+    jti: crypto.randomBytes(8).toString('hex')
+  }));
+  const sig = b64urlEncode(crypto.createHmac('sha256', SESSION_SECRET).update(payload).digest());
+  return `${payload}.${sig}`;
+}
+
+function parseCookies(req) {
+  const raw = String((req && req.headers && req.headers.cookie) || '');
+  const out = {};
+  raw.split(';').forEach(part => {
+    const idx = part.indexOf('=');
+    if (idx > 0) {
+      const k = part.slice(0, idx).trim();
+      const v = part.slice(idx + 1).trim();
+      if (k) out[k] = decodeURIComponent(v);
+    }
+  });
+  return out;
+}
+
+function verifySessionToken(token) {
+  try {
+    const parts = String(token || '').trim().split('.');
+    if (parts.length !== 2) return null;
+    const [payloadB64, sigB64] = parts;
+    if (!payloadB64 || !sigB64) return null;
+    const expectedSig = b64urlEncode(crypto.createHmac('sha256', SESSION_SECRET).update(payloadB64).digest());
+    const a = Buffer.from(sigB64, 'utf8');
+    const b = Buffer.from(expectedSig, 'utf8');
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+    const data = JSON.parse(b64urlDecode(payloadB64));
+    if (!data || !data.uid || !data.exp || Date.now() > Number(data.exp)) return null;
+    const loAt = LOGOUT_EPOCH_CACHE.get(String(data.uid).toLowerCase()) || 0;
+    if (loAt > 0 && Number(data.iat || 0) <= loAt) return null;
+    return data;
+  } catch (e) {
+    return null;
+  }
+}
+
+function getAuthUser(req) {
+  const authHdr = String((req && req.headers && req.headers.authorization) || '');
+  if (/^Bearer\s+/i.test(authHdr)) {
+    const t = authHdr.replace(/^Bearer\s+/i, '').trim();
+    const v = verifySessionToken(t);
+    if (v) return v;
+  }
+  const cookies = parseCookies(req);
+  if (cookies.sm_session) {
+    const v = verifySessionToken(cookies.sm_session);
+    if (v) return v;
+  }
+  return null;
+}
+
+function setSessionCookie(req, res, token) {
+  const isHttps = req.secure || req.headers['x-forwarded-proto'] === 'https';
+  const parts = [
+    `sm_session=${encodeURIComponent(token)}`,
+    'Path=/',
+    'HttpOnly',
+    'SameSite=Lax',
+    `Max-Age=${14 * 24 * 3600}`
+  ];
+  if (isHttps) parts.push('Secure');
+  res.setHeader('Set-Cookie', parts.join('; '));
+}
+
+function clearSessionCookie(req, res) {
+  const isHttps = req.secure || req.headers['x-forwarded-proto'] === 'https';
+  const parts = ['sm_session=', 'Path=/', 'HttpOnly', 'SameSite=Lax', 'Max-Age=0'];
+  if (isHttps) parts.push('Secure');
+  res.setHeader('Set-Cookie', parts.join('; '));
+}
+
+function requireAuth(req, res) {
+  const u = getAuthUser(req);
+  if (!u) {
+    res.status(401).json({ ok: false, error: '인증이 필요합니다. 다시 로그인해 주세요.' });
+    return null;
+  }
+  return u;
+}
+
+function requireOwnerOrAdmin(req, res, targetUserId) {
+  const u = requireAuth(req, res);
+  if (!u) return null;
+  const target = String(targetUserId || '').trim().toLowerCase();
+  if (!target || target.startsWith('__sys_')) {
+    res.status(403).json({ ok: false, error: '접근이 허용되지 않은 대상입니다.' });
+    return null;
+  }
+  const actor = String(u.uid || '').trim().toLowerCase();
+  if (actor !== target && actor !== 'jace48') {
+    res.status(403).json({ ok: false, error: '본인 계정의 데이터만 접근할 수 있습니다.' });
+    return null;
+  }
+  return u;
+}
+
+function requireAdmin(req, res) {
+  const u = requireAuth(req, res);
+  if (!u) return null;
+  if (String(u.uid || '').trim().toLowerCase() !== 'jace48') {
+    res.status(403).json({ ok: false, error: '관리자 권한이 필요합니다.' });
+    return null;
+  }
+  return u;
+}
+
+function isSafePublicPdfUrl(rawUrl) {
+  try {
+    const u = new URL(String(rawUrl || '').trim());
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return false;
+    const host = u.hostname.toLowerCase();
+    if (!host || host === 'localhost' || host.endsWith('.local') || host === '0.0.0.0' || host === '::1') return false;
+    if (/^(127\.|10\.|192\.168\.|169\.254\.|0\.)/.test(host)) return false;
+    if (/^172\.(1[6-9]|2\d|3[0-1])\./.test(host)) return false;
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
 
 function getClientIp(req) {
   return String(req.headers['cf-connecting-ip'] || req.headers['x-forwarded-for'] || req.ip || 'unknown').split(',')[0].trim();
@@ -76,7 +236,15 @@ if (!fs.existsSync(EXAMS_DIR)) {
   fs.mkdirSync(EXAMS_DIR, { recursive: true });
 }
 
-app.use(cors());
+app.use(cors({
+  origin: (origin, cb) => {
+    if (!origin) return cb(null, true);
+    if (/^https:\/\/student-manager-0rsy\.onrender\.com$/i.test(origin)) return cb(null, true);
+    if (/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin)) return cb(null, true);
+    return cb(null, false);
+  },
+  credentials: true
+}));
 app.use(express.json({ limit: '50mb' }));
 const zlib = require('zlib');
 // 응답 gzip 압축 미들웨어 (페이지 로딩 속도 및 Core Web Vitals 최적화)
@@ -208,27 +376,44 @@ async function dbSaveAccount(userId, accountObj) {
   return true;
 }
 
-// 1. 영구 중앙 DB (Supabase 연동 시 재배포에도 유지) 회원가입 / 로그인 / 상태 동기화
+// 1. 영구 중앙 DB (Supabase 연동 시 재배포에도 유지) 회원가입 / 로그인 / 상태 동기화 (HMAC-SHA256 세션 보호)
 app.post('/api/signup', async (req, res) => {
+  const ip = getClientIp(req);
+  if (!checkRateLimit(`signup::${ip}`, 8, 15 * 60 * 1000)) {
+    return res.status(429).json({ error: '회원가입 요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.' });
+  }
   const { userId, name, pw, state } = req.body || {};
-  if (!userId || !pw) return res.status(400).json({ error: '아이디와 비밀번호가 필요합니다.' });
-  const existing = await dbGetAccount(userId);
+  const cleanId = String(userId || '').trim();
+  if (!cleanId || !pw || String(pw).length < 4) {
+    return res.status(400).json({ error: '아이디와 4자 이상의 비밀번호가 필요합니다.' });
+  }
+  if (/^__sys_/i.test(cleanId) || /^(admin|root|system)$/i.test(cleanId) || !/^[a-zA-Z0-9_.-]{3,32}$/.test(cleanId)) {
+    return res.status(400).json({ error: '아이디는 3~32자 영문, 숫자, _, ., - 만 사용할 수 있습니다.' });
+  }
+  const existing = await dbGetAccount(cleanId);
   if (existing) return res.status(409).json({ error: '이미 있는 아이디입니다. 다른 아이디를 사용하거나 로그인해 주세요.' });
-  await dbSaveAccount(userId, { name: name || userId, pw, state: state || {} });
-  await recordUserSeen(userId, true);
-  res.json({ ok: true, loginAt: Date.now() });
+  const hashedPw = hashPasswordScrypt(pw);
+  await dbSaveAccount(cleanId, { name: String(name || cleanId).slice(0, 40), pw: hashedPw, state: state || {} });
+  await recordUserSeen(cleanId, true);
+  const token = signSessionToken(cleanId);
+  setSessionCookie(req, res, token);
+  res.json({ ok: true, loginAt: Date.now(), token });
 });
 
 app.post('/api/login', async (req, res) => {
   const { userId, pw } = req.body || {};
+  const cleanId = String(userId || '').trim();
+  if (!cleanId || /^__sys_/i.test(cleanId)) {
+    return res.status(400).json({ error: '유효한 아이디를 입력해 주세요.' });
+  }
   const ip = getClientIp(req);
-  const rateKey = `${ip}::${String(userId || '').toLowerCase()}`;
+  const rateKey = `${ip}::${cleanId.toLowerCase()}`;
   const now = Date.now();
   const rec = LOGIN_FAIL_MAP.get(rateKey);
   if (rec && rec.count >= 10 && (now - rec.firstAt) < 15 * 60 * 1000) {
     return res.status(429).json({ error: '로그인 시도 횟수를 초과했습니다. 15분 후 다시 시도해 주세요.' });
   }
-  const acc = await dbGetAccount(userId);
+  const acc = await dbGetAccount(cleanId);
   if (!acc) {
     LOGIN_FAIL_MAP.set(rateKey, { count: (rec && (now - rec.firstAt) < 15 * 60 * 1000 ? rec.count : 0) + 1, firstAt: (rec && (now - rec.firstAt) < 15 * 60 * 1000 ? rec.firstAt : now) });
     return res.status(404).json({ error: '등록되지 않은 아이디입니다.' });
@@ -239,19 +424,27 @@ app.post('/api/login', async (req, res) => {
   }
   LOGIN_FAIL_MAP.delete(rateKey);
   if (acc.pw && !String(acc.pw).startsWith('scrypt$')) {
-    dbSaveAccount(userId, { name: acc.name, pw: hashPasswordScrypt(pw), state: acc.state }).catch(() => {});
+    dbSaveAccount(cleanId, { name: acc.name, pw: hashPasswordScrypt(pw), state: acc.state }).catch(() => {});
   }
-  await recordUserSeen(userId, true);
-  res.json({ ok: true, name: acc.name, state: acc.state, loginAt: Date.now() });
+  await recordUserSeen(cleanId, true);
+  const token = signSessionToken(cleanId);
+  setSessionCookie(req, res, token);
+  res.json({ ok: true, name: acc.name, state: acc.state, loginAt: Date.now(), token });
 });
 
 app.put('/api/state/:userId', async (req, res) => {
   const { userId } = req.params;
+  if (!requireOwnerOrAdmin(req, res, userId)) return;
   const existing = await dbGetAccount(userId);
+  if (!existing) return res.status(404).json({ ok: false, error: '계정을 찾을 수 없습니다.' });
+  let nextPw = existing.pw || '';
+  if (req.body && req.body.pw && req.body.currentPw && verifyPasswordSafe(existing.pw, req.body.currentPw)) {
+    nextPw = hashPasswordScrypt(req.body.pw);
+  }
   const nextAcc = {
-    name: (req.body && req.body.name) || (existing && existing.name) || userId,
-    pw: (req.body && req.body.pw) ? hashPasswordScrypt(req.body.pw) : ((existing && existing.pw) || ''),
-    state: (req.body && req.body.state) || (existing && existing.state) || {}
+    name: (req.body && req.body.name) || existing.name || userId,
+    pw: nextPw,
+    state: (req.body && req.body.state) || existing.state || {}
   };
   await dbSaveAccount(userId, nextAcc);
   res.json({ ok: true });
@@ -259,9 +452,12 @@ app.put('/api/state/:userId', async (req, res) => {
 
 app.post('/api/logout', async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
-  const userId = String((req.body && req.body.userId) || '').trim();
+  const auth = getAuthUser(req);
+  const userId = String((auth && auth.uid) || '').trim();
+  clearSessionCookie(req, res);
   if (!userId) return res.json({ ok: true });
   const now = Date.now();
+  LOGOUT_EPOCH_CACHE.set(userId.toLowerCase(), now);
   try {
     const rec = await dbGetAccount('__sys_logout_epochs__');
     const map = (rec && rec.state && typeof rec.state === 'object') ? { ...rec.state } : {};
@@ -274,17 +470,11 @@ app.post('/api/logout', async (req, res) => {
 app.get('/api/state/:userId', async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   const { userId } = req.params;
-  const loginAt = Number(req.query.loginAt || 0);
+  if (!requireOwnerOrAdmin(req, res, userId)) return;
   const acc = await dbGetAccount(userId);
   if (!acc) return res.status(404).json({ ok: false });
   recordUserSeen(userId, false).catch(() => {});
-  let forceLogout = false;
-  try {
-    const loRec = await dbGetAccount('__sys_logout_epochs__');
-    const loAt = Number((loRec && loRec.state && loRec.state[userId]) || 0);
-    forceLogout = false;
-  } catch (e) {}
-  res.json({ ok: true, name: acc.name, state: acc.state || {}, forceLogout });
+  res.json({ ok: true, name: acc.name, state: acc.state || {}, forceLogout: false });
 });
 
 const ANIME_ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
@@ -1418,6 +1608,9 @@ async function prewarmKoreanExamCache() {
 setTimeout(() => { prewarmKoreanExamCache(); }, 8000);
 
 app.post('/api/korean-parse-answers', async (req, res) => {
+  if (!checkRateLimit(`kpa::${getClientIp(req)}`, 20, 5 * 60 * 1000)) {
+    return res.status(429).json({ ok: false, error: '요청이 너무 많습니다.' });
+  }
   const _reqKey = req.body && req.body.year && req.body.type ? `${req.body.year}_${req.body.type}` : '';
   if (_reqKey && KOREAN_PARSED_ANSWERS_CACHE[_reqKey]) {
     const cached = KOREAN_PARSED_ANSWERS_CACHE[_reqKey];
@@ -2261,20 +2454,18 @@ ${ctxSummary}`;
 
 app.post('/api/korean-mock-generate/start', (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
+  if (!requireAdmin(req, res)) return;
   const apiKey = (process.env.GEMINI_API_KEY || '').trim();
   if (!apiKey) {
     return res.status(503).json({ ok: false, error: 'GEMINI_API_KEY가 설정되어 있지 않습니다.' });
   }
-  const { title = 'AI 자체제작 모의고사 1회', elective = '화법과 작문', userPrompt = '', userId = '', partKey = '', fastFallback = false } = req.body || {};
-  if (String(userId || '').trim().toLowerCase() !== 'jace48') {
-    return res.status(403).json({ ok: false, error: 'AI 모의고사 자체제작은 jace48 계정에서만 이용할 수 있습니다.' });
-  }
+  const { title = 'AI 자체제작 모의고사 1회', elective = '화법과 작문', userPrompt = '', partKey = '', fastFallback = false } = req.body || {};
   const jobId = 'kmock_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8);
   KOREAN_MOCK_JOBS[jobId] = {
     id: jobId,
     status: 'running',
     pct: 3,
-    msg: 'v155 전과목 초경량·6모델 분산 출제 시작...',
+    msg: 'v156 보안 강화·초경량 분산 출제 시작...',
     createdAt: Date.now(),
     updatedAt: Date.now(),
     result: null,
@@ -2290,10 +2481,7 @@ app.post('/api/korean-mock-generate/start', (req, res) => {
 
 app.get('/api/korean-mock-generate/status/:jobId', (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
-  const reqUid = String(req.query.userId || '').trim().toLowerCase();
-  if (reqUid !== 'jace48') {
-    return res.status(403).json({ ok: false, status: 'error', error: '접근 권한이 없습니다.' });
-  }
+  if (!requireAdmin(req, res)) return;
   const job = KOREAN_MOCK_JOBS[req.params.jobId];
   if (!job) {
     return res.status(404).json({ ok: false, error: '출제 작업을 찾을 수 없습니다.' });
@@ -2311,10 +2499,8 @@ app.get('/api/korean-mock-generate/status/:jobId', (req, res) => {
 
 app.post('/api/korean-mock-generate/finalize', async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
-  const { title = 'AI 자체제작 모의고사 1회', elective = '화법과 작문', userId = '', rawPassages = [] } = req.body || {};
-  if (String(userId || '').trim().toLowerCase() !== 'jace48') {
-    return res.status(403).json({ ok: false, error: '접근 권한이 없습니다.' });
-  }
+  if (!requireAdmin(req, res)) return;
+  const { title = 'AI 자체제작 모의고사 1회', elective = '화법과 작문', rawPassages = [] } = req.body || {};
   try {
     const seenGlobal = new Set();
     const passages = (Array.isArray(rawPassages) ? rawPassages : []).filter(p => p && typeof p === 'object').map(p => {
@@ -2399,12 +2585,10 @@ app.post('/api/korean-mock-generate/finalize', async (req, res) => {
 
 app.post('/api/korean-mock-generate', async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
+  if (!requireAdmin(req, res)) return;
   const apiKey = (process.env.GEMINI_API_KEY || '').trim();
   if (!apiKey) return res.status(503).json({ ok: false, error: 'GEMINI_API_KEY가 설정되어 있지 않습니다.' });
-  const { title = 'AI 자체제작 모의고사 1회', elective = '화법과 작문', userPrompt = '', userId = '' } = req.body || {};
-  if (String(userId || '').trim().toLowerCase() !== 'jace48') {
-    return res.status(403).json({ ok: false, error: 'AI 모의고사 자체제작은 jace48 계정에서만 이용할 수 있습니다.' });
-  }
+  const { title = 'AI 자체제작 모의고사 1회', elective = '화법과 작문', userPrompt = '' } = req.body || {};
   const jobId = 'kmock_sync_' + Date.now();
   KOREAN_MOCK_JOBS[jobId] = { id: jobId, status: 'running', pct: 3, msg: '출제 중...', createdAt: Date.now(), updatedAt: Date.now(), result: null, error: '' };
   await runHighQualityKoreanMockJob(jobId, { title, elective, userPrompt, apiKey });
@@ -2416,6 +2600,10 @@ app.post('/api/korean-mock-generate', async (req, res) => {
 
 app.post('/api/korean-explain', async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
+  if (!requireAuth(req, res)) return;
+  if (!checkRateLimit(`kexp::${getClientIp(req)}`, 20, 5 * 60 * 1000)) {
+    return res.status(429).json({ ok: false, error: '요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.' });
+  }
   const apiKey = (process.env.GEMINI_API_KEY || '').trim();
   if (!apiKey) {
     return res.status(503).json({ ok: false, error: '서버에 GEMINI_API_KEY가 설정되어 있지 않습니다.' });
@@ -2496,8 +2684,8 @@ app.get('/api/pdf-proxy', async (req, res) => {
     } catch (e) {}
   }
 
-  if (!targetUrl || !/^https?:\/\//i.test(targetUrl)) {
-    return res.status(400).send('유효한 PDF URL이 필요합니다.');
+  if (!targetUrl || !isSafePublicPdfUrl(targetUrl)) {
+    return res.status(400).send('허용되지 않은 PDF URL입니다.');
   }
 
   const candidateUrls = [targetUrl];
@@ -2555,7 +2743,7 @@ app.get('/api/health', async (req, res) => {
   } else {
     supabaseError = 'SUPABASE_URL 또는 SUPABASE_KEY 미설정';
   }
-  res.json({ ok: true, appVersion: 'v155', hasApiKey, hasSupabase: Boolean(sb), supabaseOk, supabaseError });
+  res.json({ ok: true, appVersion: 'v156', hasApiKey, hasSupabase: Boolean(sb), supabaseOk, supabaseError });
 });
 
 let CACHED_DISCOVERED_MODELS = { ts: 0, list: [] };
@@ -2803,6 +2991,10 @@ async function callGeminiWithFallback(apiKey, bodyObj, mode = 'vision') {
 }
 
 app.post('/api/reflect-photos', async (req, res) => {
+  if (!requireAuth(req, res)) return;
+  if (!checkRateLimit(`reflect::${getClientIp(req)}`, 15, 5 * 60 * 1000)) {
+    return res.status(429).json({ ok: false, reason: '요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.' });
+  }
   const apiKey = (process.env.GEMINI_API_KEY || '').trim();
   const { passageImages = [], guideImages = [], note = '' } = req.body || {};
   if (!apiKey) {
@@ -2847,6 +3039,10 @@ app.post('/api/reflect-photos', async (req, res) => {
 });
 
 app.post('/api/analyze-essay', async (req, res) => {
+  if (!requireAuth(req, res)) return;
+  if (!checkRateLimit(`essay::${getClientIp(req)}`, 20, 5 * 60 * 1000)) {
+    return res.status(429).json({ ok: false, reason: '요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.' });
+  }
   const apiKey = (process.env.GEMINI_API_KEY || '').trim();
   const { studentText = '', feedbackText = '', promptSummary = '' } = req.body || {};
   if (!apiKey) return res.json({ ok: false, reason: 'NO_API_KEY' });
@@ -2889,11 +3085,9 @@ ${feedbackText}`;
 
 // 5. jace48 전용 논술 대화 · 자료 학습(이미지/PDF) · 제시문/문제 제작 AI 채팅
 app.post('/api/essay-studio-chat', async (req, res) => {
+  if (!requireAdmin(req, res)) return;
   const apiKey = (process.env.GEMINI_API_KEY || '').trim();
-  const { userId = '', targetUniv = '연세대', univMeta = '', messages = [], sourceRef = '', attachments = [] } = req.body || {};
-  if (String(userId).trim().toLowerCase() !== 'jace48') {
-    return res.status(403).json({ ok: false, reason: '접근 권한이 없는 계정입니다.' });
-  }
+  const { targetUniv = '연세대', univMeta = '', messages = [], sourceRef = '', attachments = [] } = req.body || {};
   if (!apiKey) {
     return res.json({ ok: false, reason: 'Render Environment Variables에 GEMINI_API_KEY가 설정되지 않았습니다.' });
   }
@@ -3059,8 +3253,8 @@ app.get('/api/notices', async (req, res) => {
 });
 
 app.post('/api/notices', async (req, res) => {
-  const { userId = '', title = '', body = '' } = req.body || {};
-  if (String(userId).trim().toLowerCase() !== 'jace48') return res.status(403).json({ ok: false });
+  if (!requireAdmin(req, res)) return;
+  const { title = '', body = '' } = req.body || {};
   if (!title.trim() || !body.trim()) return res.status(400).json({ ok: false });
   const rec = await dbGetAccount('__sys_notices__');
   const notices = (rec && rec.state && Array.isArray(rec.state.notices)) ? rec.state.notices : [];
@@ -3074,8 +3268,8 @@ app.post('/api/notices', async (req, res) => {
 });
 
 app.put('/api/notices/:id', async (req, res) => {
-  const { userId = '', title = '', body = '' } = req.body || {};
-  if (String(userId).trim().toLowerCase() !== 'jace48') return res.status(403).json({ ok: false });
+  if (!requireAdmin(req, res)) return;
+  const { title = '', body = '' } = req.body || {};
   const rec = await dbGetAccount('__sys_notices__');
   const notices = (rec && rec.state && Array.isArray(rec.state.notices)) ? rec.state.notices : [];
   const target = notices.find(n => n.id === req.params.id);
@@ -3091,8 +3285,7 @@ app.put('/api/notices/:id', async (req, res) => {
 });
 
 app.delete('/api/notices/:id', async (req, res) => {
-  const userId = req.query.userId || (req.body && req.body.userId) || '';
-  if (String(userId).trim().toLowerCase() !== 'jace48') return res.status(403).json({ ok: false });
+  if (!requireAdmin(req, res)) return;
   const rec = await dbGetAccount('__sys_notices__');
   const notices = ((rec && rec.state && Array.isArray(rec.state.notices)) ? rec.state.notices : []).filter(n => n.id !== req.params.id);
   await dbSaveAccount('__sys_notices__', { name: 'SYSTEM_NOTICES', pw: '', state: { notices } });
@@ -3166,8 +3359,8 @@ app.get('/api/system-status', async (req, res) => {
 });
 
 app.post('/api/admin/maintenance', async (req, res) => {
-  const { userId = '', enabled = false } = req.body || {};
-  if (String(userId).trim().toLowerCase() !== 'jace48') return res.status(403).json({ ok: false });
+  if (!requireAdmin(req, res)) return;
+  const { enabled = false } = req.body || {};
   const now = Date.now();
   const nextState = enabled
     ? { status: 'scheduled', startAt: now + 5 * 60 * 1000, endedAt: 0 }
@@ -3177,6 +3370,7 @@ app.post('/api/admin/maintenance', async (req, res) => {
 });
 
 app.post('/api/report-error', async (req, res) => {
+  if (!checkRateLimit(`err::${getClientIp(req)}`, 20, 5 * 60 * 1000)) return res.json({ ok: true });
   const { userId = 'guest', source = '', detail = '', time = '' } = req.body || {};
   if (String(userId).trim().toLowerCase() === 'jace48') return res.json({ ok: true });
   const rec = await dbGetAccount('__sys_errors__');
@@ -3189,8 +3383,7 @@ app.post('/api/report-error', async (req, res) => {
 
 app.get('/api/admin/accounts', async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
-  const userId = String(req.query.userId || '').trim().toLowerCase();
-  if (userId !== 'jace48') return res.status(403).json({ ok: false });
+  if (!requireAdmin(req, res)) return;
   const rows = await dbListAllRows();
   const hbRow = rows.find(r => r.user_id === '__sys_heartbeats__');
   const persistedHb = (hbRow && hbRow.state && typeof hbRow.state === 'object') ? hbRow.state : {};
@@ -3210,15 +3403,13 @@ app.get('/api/admin/accounts', async (req, res) => {
 });
 
 app.delete('/api/admin/accounts/:targetId', async (req, res) => {
-  const userId = String(req.query.userId || (req.body && req.body.userId) || '').trim().toLowerCase();
-  if (userId !== 'jace48') return res.status(403).json({ ok: false });
+  if (!requireAdmin(req, res)) return;
   await dbDeleteAccount(req.params.targetId);
   res.json({ ok: true });
 });
 
 app.get('/api/admin/errors', async (req, res) => {
-  const userId = String(req.query.userId || '').trim().toLowerCase();
-  if (userId !== 'jace48') return res.status(403).json({ ok: false });
+  if (!requireAdmin(req, res)) return;
   const rec = await dbGetAccount('__sys_errors__');
   const errors = (rec && rec.state && Array.isArray(rec.state.errors)) ? rec.state.errors : [];
   res.json({ ok: true, errors });
@@ -3227,6 +3418,9 @@ app.get('/api/admin/errors', async (req, res) => {
 
 // 8. 건의사항 접수 (Gemini API 장난/무의미 판별) & jace48 열람
 app.post('/api/suggestions', async (req, res) => {
+  if (!checkRateLimit(`sug::${getClientIp(req)}`, 6, 15 * 60 * 1000)) {
+    return res.status(429).json({ ok: false, rejected: true, reason: '건의사항 요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.' });
+  }
   const { userId = 'guest', category = '건의', content = '' } = req.body || {};
   const text = String(content || '').trim();
   if (text.length < 5) {
@@ -3269,8 +3463,7 @@ app.post('/api/suggestions', async (req, res) => {
 });
 
 app.get('/api/admin/suggestions', async (req, res) => {
-  const userId = String(req.query.userId || '').trim().toLowerCase();
-  if (userId !== 'jace48') return res.status(403).json({ ok: false });
+  if (!requireAdmin(req, res)) return;
   const rec = await dbGetAccount('__sys_suggestions__');
   const suggestions = (rec && rec.state && Array.isArray(rec.state.suggestions)) ? rec.state.suggestions : [];
   res.json({ ok: true, suggestions });
