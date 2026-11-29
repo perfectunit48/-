@@ -1914,7 +1914,7 @@ ${existingSummary}
 
     if (partKey && PART_DEFS[partKey]) {
       const [pName, pDesc, pRange, sNo, eNo] = PART_DEFS[partKey];
-      const PART_BUDGETS = { p1a1: 128, p1a2: 128, p1b1: 128, p1b2: 128, p2a1: 0, p2a2: 128, p2b1: 0, p2b2: 0, p3a: 128, p3b: 128, p3: 128 };
+      const PART_BUDGETS = { p1a1: 0, p1a2: 64, p1b1: 64, p1b2: 64, p2a1: 0, p2a2: 64, p2b1: 0, p2b2: 0, p3a: 64, p3b: 64, p3: 64 };
       const partBudget = PART_BUDGETS[partKey] || 384;
       updateJob(25, `${pName} 출제 중...`);
       let pRes = await draftAndRefinePart(pName, pDesc, pRange, partBudget);
@@ -2238,7 +2238,7 @@ app.post('/api/korean-mock-generate/start', (req, res) => {
     id: jobId,
     status: 'running',
     pct: 3,
-    msg: 'v143 최신 동기화·고속 출제 엔진 시작...',
+    msg: 'v146 429 방지·안정 완주 엔진 시작...',
     createdAt: Date.now(),
     updatedAt: Date.now(),
     result: null,
@@ -2519,7 +2519,7 @@ app.get('/api/health', async (req, res) => {
   } else {
     supabaseError = 'SUPABASE_URL 또는 SUPABASE_KEY 미설정';
   }
-  res.json({ ok: true, appVersion: 'v143', hasApiKey, hasSupabase: Boolean(sb), supabaseOk, supabaseError });
+  res.json({ ok: true, appVersion: 'v146', hasApiKey, hasSupabase: Boolean(sb), supabaseOk, supabaseError });
 });
 
 let CACHED_DISCOVERED_MODELS = { ts: 0, list: [] };
@@ -2548,9 +2548,9 @@ async function discoverAvailableGeminiModels(apiKey, forceRefresh = false) {
       else if (id.includes('gemini-3.1')) s += 320;
       else if (id.includes('gemini-3')) s += 300;
       else if (id.includes('gemini-2.5')) s += 250;
-      if (id.includes('flash') && !id.includes('lite')) s += 60;
-      if (id.includes('neon') || id.includes('argon') || id.includes('carbon')) s += 50;
-      if (id.includes('pro')) s += 20;
+      if (id.includes('flash') && !id.includes('lite')) s += 120;
+      if (id.includes('neon') || id.includes('argon') || id.includes('carbon')) s += 80;
+      if (id.includes('pro')) s += 10;
       if (id.includes('hydrogen') || id.includes('lite')) s += 15;
       if (id.includes('preview') || id.includes('exp')) s -= 5;
       return s;
@@ -2569,7 +2569,7 @@ const CACHED_MODELS = { vision: '', chat: '' };
 
 let mockOrch = null;
 try { mockOrch = require('./mock_orchestrator.js'); } catch (e) {}
-const adaptiveQueue = mockOrch ? new mockOrch.AdaptiveGeminiQueue(4, 350) : null;
+const adaptiveQueue = mockOrch ? new mockOrch.AdaptiveGeminiQueue(3, 900) : null;
 function enqueueGeminiTask(fn) {
   if (adaptiveQueue) return adaptiveQueue.enqueue(fn);
   return fn();
@@ -2582,7 +2582,7 @@ async function callGeminiWithFallback(apiKey, bodyObj, mode = 'vision') {
     ? ['gemini-2.5-flash-lite', 'gemini-2.0-flash', 'gemini-2.5-flash']
     : ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'];
   const preferred = liveDiscovered.length > 0
-    ? [...new Set([...(preferFast ? [...liveDiscovered].sort((a, b) => (/lite|hydrogen|flash/i.test(b) ? 1 : 0) - (/lite|hydrogen|flash/i.test(a) ? 1 : 0)) : liveDiscovered), ...baseFallback])].slice(0, 6)
+    ? [...new Set(preferFast ? [...liveDiscovered].sort((a, b) => (/lite|hydrogen|flash/i.test(b) ? 1 : 0) - (/lite|hydrogen|flash/i.test(a) ? 1 : 0)) : liveDiscovered)].slice(0, 4)
     : baseFallback;
 
   const order = (!preferFast && CACHED_MODELS[mode] && preferred.includes(CACHED_MODELS[mode]))
@@ -2698,12 +2698,12 @@ async function callGeminiWithFallback(apiKey, bodyObj, mode = 'vision') {
   };
 
   for (const model of order) {
-    if (onModelStatus) onModelStatus(`${model} 응답 대기 중...`);
+    if (onModelStatus && model === order[0]) onModelStatus(`고품질 AI(${model}) 출제 중...`);
     const ok = await tryModel(model);
     if (ok) return ok;
-    if (CACHED_MODELS[mode] === model) CACHED_MODELS[mode] = '';
+    if (CACHED_MODELS[mode] === model && BAD_GEMINI_MODELS.has(model)) CACHED_MODELS[mode] = '';
     const lastErr = errors[errors.length - 1] || '';
-    await new Promise(r => setTimeout(r, lastErr.includes('429') ? Math.min(2500, retryWaitMs) : 250));
+    await new Promise(r => setTimeout(r, lastErr.includes('429') ? Math.max(4500, Math.min(8000, retryWaitMs)) : 300));
   }
 
   if (errors.length > 0 && mockOrch) {
