@@ -10078,5 +10078,55 @@
       });
     })();
   </script>
+<script>
+(function(){
+  var CLIENT_APP_VERSION = 'v143';
+  var reloaded = false;
+  function safeReload() {
+    if (reloaded) return;
+    if (window._korGenInFlight) return;
+    var ae = document.activeElement;
+    if (ae && /^(INPUT|TEXTAREA|SELECT)$/i.test(ae.tagName) && String(ae.value || '').trim().length > 0) return;
+    var key = 'sm_reloaded_' + CLIENT_APP_VERSION;
+    if (sessionStorage.getItem(key)) return;
+    sessionStorage.setItem(key, '1');
+    reloaded = true;
+    window.location.reload();
+  }
+  try {
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.addEventListener('controllerchange', safeReload);
+      navigator.serviceWorker.addEventListener('message', function(ev) {
+        if (ev && ev.data && ev.data.type === 'SW_UPDATED' && ev.data.version && ev.data.version !== CLIENT_APP_VERSION) {
+          safeReload();
+        }
+      });
+      var checkSwUpdate = function() {
+        navigator.serviceWorker.getRegistrations().then(function(regs) {
+          regs.forEach(function(r) { try { r.update(); } catch (e) {} });
+        }).catch(function(){});
+      };
+      window.addEventListener('load', checkSwUpdate);
+      document.addEventListener('visibilitychange', function() {
+        if (document.visibilityState === 'visible') checkSwUpdate();
+      });
+    }
+    var checkServerVer = function() {
+      fetch('/api/health?t=' + Date.now(), { cache: 'no-store' })
+        .then(function(r){ return r.ok ? r.json() : null; })
+        .then(function(d){
+          if (d && d.appVersion && d.appVersion !== CLIENT_APP_VERSION) {
+            if ('caches' in window) {
+              caches.keys().then(function(ks){ return Promise.all(ks.map(function(k){ return caches.delete(k); })); }).finally(safeReload);
+            } else {
+              safeReload();
+            }
+          }
+        }).catch(function(){});
+    };
+    window.addEventListener('load', function(){ setTimeout(checkServerVer, 1200); });
+  } catch (e) {}
+})();
+</script>
 </body>
 </html>

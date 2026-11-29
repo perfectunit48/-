@@ -1,4 +1,4 @@
-const SW_VERSION = 'v141';
+const SW_VERSION = 'v143';
 const CACHE_NAME = 'student-mgr-' + SW_VERSION;
 
 self.addEventListener('install', () => {
@@ -7,9 +7,15 @@ self.addEventListener('install', () => {
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches.keys().then((keys) =>
-      Promise.all(keys.map((k) => caches.delete(k)))
-    ).then(() => self.clients.claim())
+    caches.keys()
+      .then((keys) => Promise.all(keys.map((k) => caches.delete(k))))
+      .then(() => self.clients.claim())
+      .then(() => self.clients.matchAll({ type: 'window' }))
+      .then((clients) => {
+        clients.forEach((c) => {
+          try { c.postMessage({ type: 'SW_UPDATED', version: SW_VERSION }); } catch (e) {}
+        });
+      })
   );
 });
 
