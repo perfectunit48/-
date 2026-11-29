@@ -2238,7 +2238,7 @@ app.post('/api/korean-mock-generate/start', (req, res) => {
     id: jobId,
     status: 'running',
     pct: 3,
-    msg: 'v140 초고속·전면 지침 반영 엔진 시작...',
+    msg: 'v141 텍스트 전용 고속 모델 필터 엔진 시작...',
     createdAt: Date.now(),
     updatedAt: Date.now(),
     result: null,
@@ -2523,32 +2523,36 @@ app.get('/api/health', async (req, res) => {
 });
 
 let CACHED_DISCOVERED_MODELS = { ts: 0, list: [] };
+const BAD_GEMINI_MODELS = new Set();
 async function discoverAvailableGeminiModels(apiKey, forceRefresh = false) {
   if (!forceRefresh && CACHED_DISCOVERED_MODELS.list.length > 0 && (Date.now() - CACHED_DISCOVERED_MODELS.ts < 600000)) {
-    return CACHED_DISCOVERED_MODELS.list;
+    return CACHED_DISCOVERED_MODELS.list.filter(m => !BAD_GEMINI_MODELS.has(m));
   }
   try {
     const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`);
-    if (!r.ok) return CACHED_DISCOVERED_MODELS.list || [];
+    if (!r.ok) return (CACHED_DISCOVERED_MODELS.list || []).filter(m => !BAD_GEMINI_MODELS.has(m));
     const data = await r.json();
     const list = (data.models || [])
       .filter(m =>
         Array.isArray(m.supportedGenerationMethods) &&
         m.supportedGenerationMethods.includes('generateContent') &&
-        !/tts|embedding|imagen|veo|lyria|audio|live|robotics|transcribe|aqa|computer-use|deep-research/i.test(m.name || '')
+        !/tts|embedding|imagen|image|veo|lyria|audio|live|robotics|transcribe|aqa|computer-use|deep-research|nano-banana|customtools|gemma/i.test(m.name || '')
       )
-      .map(m => (m.name || '').replace(/^models\//, ''));
+      .map(m => (m.name || '').replace(/^models\//, ''))
+      .filter(id => !BAD_GEMINI_MODELS.has(id));
     const score = (id) => {
       let s = 0;
       if (id.includes('gemini-4')) s += 400;
       else if (id.includes('gemini-3.8')) s += 380;
       else if (id.includes('gemini-3.5')) s += 350;
+      else if (id.includes('gemini-3.1')) s += 320;
       else if (id.includes('gemini-3')) s += 300;
       else if (id.includes('gemini-2.5')) s += 250;
       if (id.includes('flash') && !id.includes('lite')) s += 60;
       if (id.includes('neon') || id.includes('argon') || id.includes('carbon')) s += 50;
       if (id.includes('pro')) s += 20;
-      if (id.includes('hydrogen') || id.includes('lite')) s += 20;
+      if (id.includes('hydrogen') || id.includes('lite')) s += 15;
+      if (id.includes('preview') || id.includes('exp')) s -= 5;
       return s;
     };
     const sorted = [...new Set(list)].sort((a, b) => score(b) - score(a));
@@ -2557,7 +2561,7 @@ async function discoverAvailableGeminiModels(apiKey, forceRefresh = false) {
     }
     return sorted;
   } catch (e) {
-    return CACHED_DISCOVERED_MODELS.list || [];
+    return (CACHED_DISCOVERED_MODELS.list || []).filter(m => !BAD_GEMINI_MODELS.has(m));
   }
 }
 
@@ -2677,6 +2681,7 @@ async function callGeminiWithFallback(apiKey, bodyObj, mode = 'vision') {
         if (ra > 0) retryWaitMs = Math.min(6000, ra * 1000);
         const errBody = await r.text().catch(() => '');
         console.error(`[Gemini ${model}] HTTP ${r.status}`, errBody.slice(0, 200));
+        if (r.status === 404 || r.status === 400) BAD_GEMINI_MODELS.add(model);
         errors.push(`${model}: HTTP ${r.status}`);
       }
     } catch (err) {
