@@ -8316,7 +8316,7 @@
                   while (true) {
                     await new Promise(r => setTimeout(r, 1000));
                     if (mySeq !== window._korMockSessionSeq) throw new Error('CANCELLED');
-                    if (Date.now() - lastActivityAt > 65000 || Date.now() - partStartedAt > 180000) {
+                    if (Date.now() - lastActivityAt > 110000 || Date.now() - partStartedAt > 240000) {
                       if (attempt < 3) break;
                       throw new Error(`${label} 응답 시간 초과`);
                     }
@@ -8374,16 +8374,11 @@
             const completedMap = {};
             let donePartCount = 0;
             const partQueue = [
-              ['p1a1', '독서 1~3번'],
-              ['p1a2', '독서 4~9번'],
-              ['p1b1', '독서 10~13번'],
-              ['p1b2', '독서 14~17번'],
-              ['p2a1', '현대소설 18~21번'],
-              ['p2a2', '갈래복합 22~26번'],
-              ['p2b1', '고전소설 27~30번'],
-              ['p2b2', '현대시 31~34번'],
-              ['p3a', `${elective} 35~39번`],
-              ['p3b', `${elective} 40~45번`]
+              ['p1', '독서 1~9번'],
+              ['p2', '독서 10~17번'],
+              ['p3_lit1', '문학 18~26번'],
+              ['p4_lit2', '문학 27~34번'],
+              ['p5_elec', `${elective} 35~45번`]
             ];
             const totalParts = partQueue.length;
             const realPartPct = {};
@@ -8423,14 +8418,17 @@
             };
             await Promise.all([runWorker(0), runWorker(350), runWorker(700), runWorker(1050)]);
 
-            setGenProgress(95, '최종 45문항 조판 및 표지 검증 중...');
             const allRaw = [
-              ...(completedMap.p1a1 || []), ...(completedMap.p1a2 || []),
-              ...(completedMap.p1b1 || []), ...(completedMap.p1b2 || []),
-              ...(completedMap.p2a1 || []), ...(completedMap.p2a2 || []),
-              ...(completedMap.p2b1 || []), ...(completedMap.p2b2 || []),
-              ...(completedMap.p3a || []), ...(completedMap.p3b || [])
+              ...(completedMap.p1 || []),
+              ...(completedMap.p2 || []),
+              ...(completedMap.p3_lit1 || []),
+              ...(completedMap.p4_lit2 || []),
+              ...(completedMap.p5_elec || [])
             ];
+            if (allRaw.length === 0) {
+              throw new Error(window._korLastPartErr || 'AI 호출 한도 초과(429)로 생성에 실패했습니다. 1분 후 다시 시도해 주세요.');
+            }
+            setGenProgress(95, '최종 45문항 조판 및 표지 검증 중...');
             for (let fa = 1; fa <= 3; fa++) {
               try {
                 const finRes = await fetch('/api/korean-mock-generate/finalize', {
@@ -10109,7 +10107,7 @@
   </script>
 <script>
 (function(){
-  var CLIENT_APP_VERSION = 'v150';
+  var CLIENT_APP_VERSION = 'v152';
   var reloaded = false;
   function safeReload() {
     if (reloaded) return;
