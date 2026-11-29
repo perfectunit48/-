@@ -2514,6 +2514,35 @@
   <div id="toastContainer" class="fixed bottom-20 md:bottom-5 right-4 left-4 sm:left-auto z-50 space-y-2 pointer-events-none flex flex-col items-end"></div>
 
   <script>
+    (function setupSecureApiFetch() {
+      const origFetch = window.fetch.bind(window);
+      window.getSmAuthToken = function () {
+        try { return localStorage.getItem('sm_auth_token') || ''; } catch (e) { return ''; }
+      };
+      window.setSmAuthToken = function (t) {
+        try {
+          if (t) localStorage.setItem('sm_auth_token', String(t));
+          else localStorage.removeItem('sm_auth_token');
+        } catch (e) {}
+      };
+      window.fetch = function (input, init) {
+        try {
+          const url = typeof input === 'string' ? input : (input && input.url ? input.url : '');
+          if (url && (url.startsWith('/api/') || url.startsWith(location.origin + '/api/'))) {
+            const nextInit = init ? { ...init } : {};
+            const headers = new Headers(nextInit.headers || (typeof input !== 'string' && input && input.headers ? input.headers : undefined) || {});
+            const tok = window.getSmAuthToken();
+            if (tok && !headers.has('Authorization')) {
+              headers.set('Authorization', 'Bearer ' + tok);
+            }
+            nextInit.headers = headers;
+            if (!nextInit.credentials) nextInit.credentials = 'same-origin';
+            return origFetch(input, nextInit);
+          }
+        } catch (e) {}
+        return origFetch(input, init);
+      };
+    })();
     const APP_DEBUG_LOGS = [];
     function recordDebugLog(level, source, detail) {
       const time = new Date().toLocaleTimeString('ko-KR', { hour12: false });
@@ -5439,7 +5468,16 @@
         if (typeof restoreDraftInputs === 'function') restoreDraftInputs();
         if (typeof USE_LOCAL_NODE_SERVER !== 'undefined' && USE_LOCAL_NODE_SERVER) {
           const curLoginAt = safeGetItem(LOGIN_AT_KEY) || '0';
-          fetch(`/api/state/${encodeURIComponent(uid)}?loginAt=${encodeURIComponent(curLoginAt)}`).then(r => r.ok ? r.json() : null).then(d => {
+          fetch(`/api/state/${encodeURIComponent(uid)}?loginAt=${encodeURIComponent(curLoginAt)}`).then(r => {
+            if (r.status === 401 && !window._smReauthPrompted) {
+              window._smReauthPrompted = true;
+              if (typeof window.setSmAuthToken === 'function') window.setSmAuthToken('');
+              if (typeof showToast === 'function') showToast('보안 강화(v156)로 인해 다시 로그인해 주세요.', 'info');
+              if (typeof performGlobalLogoutClient === 'function') performGlobalLogoutClient(false);
+              return null;
+            }
+            return r.ok ? r.json() : null;
+          }).then(d => {
             if (!d) return;
             if (d.forceLogout) {
               performGlobalLogoutClient(true);
@@ -5496,7 +5534,8 @@
             });
             const data = await res.json().catch(() => ({}));
             if (res.ok && data.ok) {
-              accounts[uid] = { name: data.name || uid, pw: remember ? pw : '', remembered: Boolean(remember) };
+              if (data.token && typeof window.setSmAuthToken === 'function') window.setSmAuthToken(data.token);
+              accounts[uid] = { name: data.name || uid, pw: '', remembered: Boolean(remember) };
               saveAccounts(accounts);
               if (data.state && Array.isArray(data.state.students)) {
                 safeSetItem(getUserStorageKey(uid), JSON.stringify(data.state));
@@ -5507,8 +5546,8 @@
               broadcastSameDeviceAuth('login', uid);
               showToast('로그인되었습니다. 서버에 저장된 데이터를 불러왔어요.', 'success');
               return;
-            } else if (res.status === 401) {
-              errEl.textContent = data.error || '비밀번호가 일치하지 않습니다.';
+            } else if (res.status === 401 || res.status === 404 || res.status === 429 || res.status === 400) {
+              errEl.textContent = data.error || '아이디 또는 비밀번호를 확인해 주세요.';
               errEl.classList.remove('hidden');
               return;
             }
@@ -5576,18 +5615,21 @@
               body: JSON.stringify({ userId: uid, name, pw, state: getDefaultState() })
             });
             const data = await res.json().catch(() => ({}));
+            if (res.ok && data.token && typeof window.setSmAuthToken === 'function') {
+              window.setSmAuthToken(data.token);
+            }
             if (res.ok && data.loginAt) {
               safeSetItem(LOGIN_AT_KEY, String(data.loginAt));
             }
-            if (res.status === 409) {
-              errEl.textContent = data.error || '이미 있는 아이디입니다. 다른 아이디를 사용하거나 로그인해 주세요.';
+            if (!res.ok) {
+              errEl.textContent = data.error || '회원가입에 실패했습니다.';
               errEl.classList.remove('hidden');
-              showToast('이미 있는 아이디입니다.', 'warning');
+              showToast(data.error || '회원가입 실패', 'warning');
               return;
             }
           } catch (err) {}
         }
-        accounts[uid] = { name, pw };
+        accounts[uid] = { name, pw: '' };
         saveAccounts(accounts);
         safeRemoveItem(EXPLICIT_LOGOUT_KEY);
         safeSetItem(LOGIN_AT_KEY, String(Date.now()));
@@ -10126,7 +10168,7 @@
   </script>
 <script>
 (function(){
-  var CLIENT_APP_VERSION = 'v155';
+  var CLIENT_APP_VERSION = 'v156';
   var reloaded = false;
   function safeReload() {
     if (reloaded) return;

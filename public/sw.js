@@ -1,4 +1,4 @@
-const SW_VERSION = 'v155';
+const SW_VERSION = 'v156';
 const CACHE_NAME = 'student-mgr-' + SW_VERSION;
 
 self.addEventListener('install', () => {
