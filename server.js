@@ -1773,7 +1773,7 @@ ${userPrompt || '2027학년도 수능 국어와 동등한 최고 난이도·완�
       } else {
         if (r && r.error) partErrors.push(r.error);
         if (r && r.error && /429/.test(r.error)) {
-          await new Promise(res => setTimeout(res, 5000));
+          break; // Already waited 12s & retried inside callGeminiWithFallback; don't double-wait!
         }
         const rFallback = await callGeminiWithFallback(
           apiKey,
@@ -2231,7 +2231,7 @@ app.post('/api/korean-mock-generate/start', (req, res) => {
     id: jobId,
     status: 'running',
     pct: 3,
-    msg: 'v152 5파트 통합·무오류 출제 시작...',
+    msg: 'v153 고속 모델 순환·무중복 대기 출제 시작...',
     createdAt: Date.now(),
     updatedAt: Date.now(),
     result: null,
@@ -2512,7 +2512,7 @@ app.get('/api/health', async (req, res) => {
   } else {
     supabaseError = 'SUPABASE_URL 또는 SUPABASE_KEY 미설정';
   }
-  res.json({ ok: true, appVersion: 'v152', hasApiKey, hasSupabase: Boolean(sb), supabaseOk, supabaseError });
+  res.json({ ok: true, appVersion: 'v153', hasApiKey, hasSupabase: Boolean(sb), supabaseOk, supabaseError });
 });
 
 let CACHED_DISCOVERED_MODELS = { ts: 0, list: [] };
@@ -2696,17 +2696,17 @@ async function callGeminiWithFallback(apiKey, bodyObj, mode = 'vision') {
     if (ok) return ok;
     if (CACHED_MODELS[mode] === model && BAD_GEMINI_MODELS.has(model)) CACHED_MODELS[mode] = '';
     const lastErr = errors[errors.length - 1] || '';
-    await new Promise(r => setTimeout(r, lastErr.includes('429') ? Math.max(6000, Math.min(15000, retryWaitMs)) : 300));
+    await new Promise(r => setTimeout(r, lastErr.includes('429') ? 350 : 300));
   }
 
   const all429 = errors.length > 0 && errors.every(e => e.includes('429'));
   if (all429) {
-    if (onModelStatus) onModelStatus('API 한도 회복 대기 중 (22초 후 자동 재개)...');
-    await new Promise(r => setTimeout(r, 22000));
+    if (onModelStatus) onModelStatus('API 한도 회복 중 (12초 후 자동 재개)...');
+    await new Promise(r => setTimeout(r, 12000));
     for (const model of order.slice(0, 2)) {
       const ok2 = await tryModel(model);
       if (ok2) return ok2;
-      await new Promise(r => setTimeout(r, 3000));
+      await new Promise(r => setTimeout(r, 500));
     }
   }
   if (errors.length > 0 && !all429 && mockOrch) {
