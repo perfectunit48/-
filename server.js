@@ -1773,7 +1773,7 @@ ${userPrompt || '2027학년도 수능 국어와 동등한 최고 난이도·완�
       } else {
         if (r && r.error) partErrors.push(r.error);
         if (r && r.error && /429/.test(r.error)) {
-          await new Promise(res => setTimeout(res, 12000));
+          await new Promise(res => setTimeout(res, 5000));
         }
         const rFallback = await callGeminiWithFallback(
           apiKey,
@@ -1802,7 +1802,7 @@ ${userPrompt || '2027학년도 수능 국어와 동등한 최고 난이도·완�
 2) 영단어 병기 절대 금지(DNA·GDP 등 대문자 약어만 허용). 겹낫표(『...』) 금지·작은따옴표('...')만 사용. 발문/선지/box 내 볼드 금지 및 "<보 기>" 띄어쓰기 금지("<보기>"로만 표기). 비기출 발문("ㄱ과 ㄴ의 문맥적 의미...", 포괄적 원리 묻기) 금지. 지문 속 ㉠~㉤/ⓐ~ⓔ는 본문에 <u>로 실제 표기.
 [시드/요청] ${uniquePromptSeed}
 ${userPrompt || ''}
-JSON: {"passages":[{"range":"[1~3]","header":"[1~3] 다음 글을 읽고 물음에 답하시오.","body":"본문(\\n\\n 문단 구분)","visual":null,"questions":[{"no":1,"stem":"1. 발문","box":"","visual":null,"points":2,"choices":["① ...","② ...","③ ...","④ ...","⑤ ..."],"answer":"③","explain":"근거 2줄"}]}]}`
+JSON: {"passages":[{"range":"[1~3]","header":"[1~3] 다음 글을 읽고 물음에 답하시오.","body":"본문(\\n\\n 문단 구분)","visual":null,"questions":[{"no":1,"stem":"1. 발문","box":"","visual":null,"points":2,"choices":["① ...","② ...","③ ...","④ ...","⑤ ..."],"answer":"③","explain":"핵심 근거 1줄(40자 이내)"}]}]}`
       : (isLitPart
         ? `당신은 KICE 수능 국어 문학 출제위원입니다(1컷 84~91점, [3점] 포함).
 [필수 규칙]
@@ -1812,7 +1812,7 @@ JSON: {"passages":[{"range":"[1~3]","header":"[1~3] 다음 글을 읽고 물음�
 4) 금지 유형: 문학 문맥적 의미(① (가)의 발치:...), 이질적인 것은?, ⓐ~ⓔ 감상노트, 비대칭 비교("(가)의 '그러나'와 (나)의 시상 전개..."). 인라인 밑줄 문장은 ㉠ <u>...</u> 사용([A]는 여러 줄 대괄호 구간만).
 [시드/요청] ${uniquePromptSeed}
 ${userPrompt || ''}
-JSON: {"passages":[{"range":"[18~21]","header":"[18~21] 다음 글을 읽고 물음에 답하시오.","body":"본문(\\n\\n 문단 구분)","visual":null,"questions":[{"no":18,"stem":"18. 발문","box":"","visual":null,"points":2,"choices":["① ...","② ...","③ ...","④ ...","⑤ ..."],"answer":"③","explain":"근거 2줄"}]}]}`
+JSON: {"passages":[{"range":"[18~21]","header":"[18~21] 다음 글을 읽고 물음에 답하시오.","body":"본문(\\n\\n 문단 구분)","visual":null,"questions":[{"no":18,"stem":"18. 발문","box":"","visual":null,"points":2,"choices":["① ...","② ...","③ ...","④ ...","⑤ ..."],"answer":"③","explain":"핵심 근거 1줄(40자 이내)"}]}]}`
         : commonPolicy);
     const draftPrompt = `${leanPolicy}\n\n[이번에 출제할 파트: ${partName}]\n${partDesc}`;
     const draft = await callGeminiJson(draftPrompt, customBudget, fastFallback, /4~9|22~26|35~39|40~45/.test(String(expectedRange || '')));
@@ -1917,8 +1917,8 @@ ${existingSummary}
 
     if (partKey && PART_DEFS[partKey]) {
       const [pName, pDesc, pRange, sNo, eNo] = PART_DEFS[partKey];
-      const PART_BUDGETS = { p1a1: 0, p1a2: 64, p1b1: 64, p1b2: 64, p2a1: 0, p2a2: 64, p2b1: 0, p2b2: 0, p3a: 64, p3b: 64, p3: 64 };
-      const partBudget = PART_BUDGETS[partKey] || 384;
+      const PART_BUDGETS = { p1a1: 0, p1a2: 0, p1b1: 0, p1b2: 0, p2a1: 0, p2a2: 0, p2b1: 0, p2b2: 0, p3a: 0, p3b: 0, p3: 0 };
+      const partBudget = typeof PART_BUDGETS[partKey] === 'number' ? PART_BUDGETS[partKey] : 256;
       updateJob(25, `${pName} 출제 중...`);
       let pRes = await draftAndRefinePart(pName, pDesc, pRange, partBudget);
       updateJob(70, `${pName} 누락 문항 검수 중...`);
@@ -2241,7 +2241,7 @@ app.post('/api/korean-mock-generate/start', (req, res) => {
     id: jobId,
     status: 'running',
     pct: 3,
-    msg: 'v148 네트워크·화면잠금 보호 출제 엔진 시작...',
+    msg: 'v150 진짜 제로-대기 4슬롯 출제 시작...',
     createdAt: Date.now(),
     updatedAt: Date.now(),
     result: null,
@@ -2522,7 +2522,7 @@ app.get('/api/health', async (req, res) => {
   } else {
     supabaseError = 'SUPABASE_URL 또는 SUPABASE_KEY 미설정';
   }
-  res.json({ ok: true, appVersion: 'v148', hasApiKey, hasSupabase: Boolean(sb), supabaseOk, supabaseError });
+  res.json({ ok: true, appVersion: 'v150', hasApiKey, hasSupabase: Boolean(sb), supabaseOk, supabaseError });
 });
 
 let CACHED_DISCOVERED_MODELS = { ts: 0, list: [] };
@@ -2572,7 +2572,7 @@ const CACHED_MODELS = { vision: '', chat: '' };
 
 let mockOrch = null;
 try { mockOrch = require('./mock_orchestrator.js'); } catch (e) {}
-const adaptiveQueue = mockOrch ? new mockOrch.AdaptiveGeminiQueue(2, 1800) : null;
+const adaptiveQueue = mockOrch ? new mockOrch.AdaptiveGeminiQueue(4, 300) : null;
 function enqueueGeminiTask(fn) {
   if (adaptiveQueue) return adaptiveQueue.enqueue(fn);
   return fn();
@@ -2706,7 +2706,7 @@ async function callGeminiWithFallback(apiKey, bodyObj, mode = 'vision') {
     if (ok) return ok;
     if (CACHED_MODELS[mode] === model && BAD_GEMINI_MODELS.has(model)) CACHED_MODELS[mode] = '';
     const lastErr = errors[errors.length - 1] || '';
-    await new Promise(r => setTimeout(r, lastErr.includes('429') ? Math.max(3000, Math.min(5000, retryWaitMs)) : 300));
+    await new Promise(r => setTimeout(r, lastErr.includes('429') ? Math.max(1500, Math.min(2500, retryWaitMs)) : 300));
   }
 
   const all429 = errors.length > 0 && errors.every(e => e.includes('429'));
