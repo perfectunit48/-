@@ -2224,7 +2224,7 @@ app.post('/api/korean-mock-generate/start', (req, res) => {
     id: jobId,
     status: 'running',
     pct: 3,
-    msg: 'v134 안정화 출제 엔진 시작...',
+    msg: 'v137 4슬롯 고속·완전무결 출제 엔진 시작...',
     createdAt: Date.now(),
     updatedAt: Date.now(),
     result: null,
@@ -2336,6 +2336,11 @@ app.post('/api/korean-mock-generate/finalize', async (req, res) => {
       return Object.assign({}, p, { header: rawHdr, body: rawBody, questions: qs });
     }).filter(p => p.questions.length > 0 || (p.body && p.body.length > 50))
       .sort((a, b) => ((a.questions[0] && a.questions[0].no) || 99) - ((b.questions[0] && b.questions[0].no) || 99));
+    const presentNos = new Set();
+    passages.forEach(p => (p.questions || []).forEach(q => presentNos.add(Number(q.no))));
+    if (presentNos.size === 0) {
+      return res.status(502).json({ ok: false, error: 'AI 응답을 받지 못했습니다. (API 한도 초과 또는 일시 장애) 잠시 후 다시 시도해 주세요.' });
+    }
     return res.json({ ok: true, title, elective, passages });
   } catch (e) {
     return res.status(500).json({ ok: false, error: '최종 조판 중 오류: ' + (e.message || '') });
@@ -2537,7 +2542,7 @@ const CACHED_MODELS = { vision: '', chat: '' };
 
 let mockOrch = null;
 try { mockOrch = require('./mock_orchestrator.js'); } catch (e) {}
-const adaptiveQueue = mockOrch ? new mockOrch.AdaptiveGeminiQueue(3, 500) : null;
+const adaptiveQueue = mockOrch ? new mockOrch.AdaptiveGeminiQueue(4, 500) : null;
 function enqueueGeminiTask(fn) {
   if (adaptiveQueue) return adaptiveQueue.enqueue(fn);
   return fn();
@@ -2547,7 +2552,7 @@ async function callGeminiWithFallback(apiKey, bodyObj, mode = 'vision') {
   const preferFast = Boolean(bodyObj && bodyObj._preferFast);
   const preferred = preferFast
     ? ['gemini-2.5-flash-lite', 'gemini-2.0-flash', 'gemini-2.5-flash']
-    : ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-2.5-flash-lite'];
+    : ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'];
 
   const order = (!preferFast && CACHED_MODELS[mode])
     ? [CACHED_MODELS[mode], ...preferred.filter(m => m !== CACHED_MODELS[mode])]
@@ -2573,7 +2578,7 @@ async function callGeminiWithFallback(apiKey, bodyObj, mode = 'vision') {
   const _tryModelExec = async (model) => {
     const controller = new AbortController();
     const reqTimeout = customReqTimeout > 0 ? (preferFast ? 35000 : customReqTimeout) : (fastThink ? (preferFast ? 35000 : 50000) : ((cleanBaseBody.generationConfig && cleanBaseBody.generationConfig.maxOutputTokens >= 8192) ? 65000 : 45000));
-    let timer = setTimeout(() => controller.abort(), onStreamProgress ? 55000 : reqTimeout);
+    let timer = setTimeout(() => controller.abort(), onStreamProgress ? 38000 : reqTimeout);
     const maxCapTimer = onStreamProgress ? setTimeout(() => controller.abort(), Math.max(reqTimeout, 90000)) : null;
     const resetIdleTimer = () => {
       if (!onStreamProgress) return;
@@ -2668,7 +2673,7 @@ async function callGeminiWithFallback(apiKey, bodyObj, mode = 'vision') {
 
   if (errors.length > 0 && mockOrch) {
     try {
-      const pyRes = await mockOrch.runPythonWorker({ apiKey, models: order, bodyObj: cleanBaseBody, timeoutSec: 38 }, 48000);
+      const pyRes = await mockOrch.runPythonWorker({ apiKey, models: order, bodyObj: cleanBaseBody, timeoutSec: 22 }, 25000);
       if (pyRes && pyRes.ok && pyRes.text) {
         return { text: pyRes.text, model: pyRes.model || order[0], error: '' };
       }

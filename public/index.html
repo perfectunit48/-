@@ -8386,8 +8386,15 @@
                 const myIdx = qIdx++;
                 const [pk, lbl] = partQueue[myIdx];
                 window._korUpdateRealPartPct(pk, 10, `${lbl} 출제 요청 중...`);
-                const res = await runSinglePartWithRetry(pk, lbl);
-                completedMap[pk] = res;
+                let res = [];
+                try {
+                  res = await runSinglePartWithRetry(pk, lbl);
+                } catch (partErr) {
+                  if (partErr && partErr.message === 'CANCELLED') throw partErr;
+                  window._korLastPartErr = (partErr && partErr.message) || window._korLastPartErr || '';
+                  res = [];
+                }
+                completedMap[pk] = Array.isArray(res) ? res : [];
                 donePartCount++;
                 window._korUpdateRealPartPct(pk, 100, `${lbl} 완료 (${donePartCount}/${totalParts} 파트)`);
               }
@@ -8418,7 +8425,11 @@
               if (fa < 3) await new Promise(r => setTimeout(r, 1500));
             }
             if (!d || !d.ok || !Array.isArray(d.passages)) {
-              d = { ok: true, title, elective, passages: allRaw };
+              if (allRaw.length > 0) {
+                d = { ok: true, title, elective, passages: allRaw };
+              } else {
+                d = { ok: false, error: (d && d.error) || window._korLastPartErr || '모의고사 생성에 실패했습니다. 잠시 후 다시 시도해 주세요.' };
+              }
             }
             if (d.ok) setGenProgress(100, '45문항 출제 완료!');
             if (d.ok && Array.isArray(d.passages)) {
