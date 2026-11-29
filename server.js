@@ -1734,7 +1734,7 @@ ${userPrompt || '2027학년도 수능 국어와 동등한 최고 난이도·완�
   const callGeminiJson = async (promptText, thinkBudget = 256, useFastModel = fastFallback, isHeavyPart = false) => {
     const cgjStartedAt = Date.now();
     const configs = [
-      { temperature: 0.75, maxOutputTokens: 10240, responseMimeType: 'application/json' },
+      { temperature: 0.75, maxOutputTokens: 16384, responseMimeType: 'application/json' },
       { temperature: 0.68, maxOutputTokens: 8192 }
     ];
     for (const genCfg of configs) {
@@ -1898,26 +1898,16 @@ ${existingSummary}
   - [43~45] 작문 상황 + [초고](1,300자+) + 45번 <보기> 조사 결과는 실제 평가원 화작 기출처럼 [자료 1](설문 표/원형·막대 그래프)과 [자료 2](비교 추이 그래프/도표)를 question.visuals 배열에 별도 자료로 분리해 풍부하게 출제 + 3문항.`;
 
     const PART_DEFS = {
-      p1a1: ['독서 1~3번 (독서 이론)', '공통과목 독서 [1~3] 독서 이론(총 3문항, 1~3번): 3문단 1,250~1,450자, 영단어 병기 금지, 반드시 지문에 ㉠ <u>구절</u>·㉡ <u>구절</u>·㉢ <u>구절</u> 밑줄과 연계 문항 포함, <보기> 1개 필수. 반드시 1~3번만 출제하세요.', '1~3번', 1, 3],
-      p1a2: ['독서 4~9번 (인문·사회)', '공통과목 독서 [4~9] 인문·사회 주제 통합 (가)/(나)(총 6문항, 4~9번): (가) 3문단 1,350자 + (나) 4문단 1,450자 합산 2,750~3,000자, (나) 첫 문장 접속부사 금지, <보기> 2개 필수, 9번은 어휘 문항, [3점] 포함. 반드시 4~9번만 출제하세요.', '4~9번', 4, 9],
-      p1b1: ['독서 10~13번 (과학·기술)', '공통과목 독서 [10~13] 과학·기술(총 4문항, 10~13번): 5문단 1,950~2,150자, 13번은 어휘 바꿔 쓰기 1문항, <보기> 1개 필수, [3점] 포함 — 지문 속 개념 정의와 인과 설명만으로 충분히 풀 수 있게 출제. 반드시 10~13번만 출제하세요.', '10~13번', 10, 13],
-      p1b2: ['독서 14~17번 (법·경제)', '공통과목 독서 [14~17] 법·경제(총 4문항, 14~17번): 4~5문단 1,950~2,150자, <보기> 1개(17번 사례형 6~7문장 320자+ [3점], 어휘 문항 절대 금지). 반드시 14~17번만 출제하세요.', '14~17번', 14, 17],
-      p2a1: ['현대소설 18~21번', '공통과목 문학 [18~21] 현대소설(총 4문항, 18~21번): 2,400~2,800자, 7~10문단, 인물 대화·심리 서술·[A]/[B] 구간 포함. [중복 소재 금지: 채만식 레디메이드 인생, 김승옥 무진기행, 윤흥길 장마 등 자주 쓰인 작품은 피하고 매번 다른 작가·작품을 선정하세요.] 반드시 18~21번만 출제하세요.', '18~21번', 18, 21],
-      p2a2: ['갈래 복합 22~26번', '공통과목 문학 [22~26] 갈래 복합 (가) 시(고전시가 또는 현대시) + (나) 시(현대시 또는 고전시가) + (다) 수필(고전수필 또는 현대수필) 3작품 구성(총 5문항, 22~26번): 특히 (다) 수필은 기존보다 1.5배 이상 긴 1,050~1,350자(4~5문단)의 충실한 산문 분량으로 작성해 전체 합산 2,600자 이상이 되게 하세요. 반드시 (가)·(나)는 시, (다)는 수필로 출제하고 비기출 작품을 선정해 각 작품 끝에 "- 작가명, 「작품명」 -"을 표기하세요. 반드시 22~26번만 출제하세요.', '22~26번', 22, 26],
-      p2b1: ['고전소설 27~30번', '공통과목 문학 [27~30] 고전소설(총 4문항, 27~30번): 2,400~2,800자, 7~10문단, 인물 대화·고전 문체·사건 전개·[중략 줄거리]·[A] 구간·어휘 각주 포함. 반드시 27~30번만 출제하세요.', '27~30번', 27, 30],
-      p2b2: ['현대시 31~34번', '공통과목 문학 [31~34] 현대시 (가)/(나) 2편 전문(총 4문항, 31~34번): passage.header="[31~34] 다음 글을 읽고 물음에 답하시오.", passage.body에 (가), (나) 시 배치 — 절대 문항 <보 기> 안에 시를 넣지 말 것! 반드시 31~34번만 출제하세요.', '31~34번', 31, 34],
-      p3a: elective === '언어와 매체'
-        ? ['언어와 매체 35~39번', '선택과목 언어와 매체 문법 [35~36] 지문(1,200자+) + 2문항(36번 <보기> 자료표 [3점]) 및 37·38·39번 독립 문법·중세국어 문항. 반드시 35~39번(5문항)만 출제하세요.', '35~39번', 35, 39]
-        : ['화법과 작문 35~39번', '선택과목 화법과 작문 [35~37] 학생 발표(1,100자+) + 36번 [자료 1], [자료 2]를 question.visuals 배열에 별도 분리해 출제(3문항) 및 [38~39] 학생 대화/작문 메모 연계 2문항(반드시 35~39번 5문항만 출제).', '35~39번', 35, 39],
-      p3b: elective === '언어와 매체'
-        ? ['언어와 매체 40~45번', '선택과목 언어와 매체 [40~43] 온라인 방송·블로그(passage.visual webpage 필수) 4문항 + [44~45] 메신저 대화방(passage.visual chat 필수) + 발표/기사 웹화면(webpage/chart) 2문항. 반드시 40~45번(6문항)만 출제하세요.', '40~45번', 40, 45]
-        : ['화법과 작문 40~45번', '선택과목 화법과 작문 [40~42] (가) 학생들의 대화(passage.visual:{"type":"chat","title":"학생들의 대화","messages":[...]} 필수) + (나) 초고(1,200자+) 3문항 및 [43~45] 작문 상황·초고(1,300자+) + 45번 <보기> [자료 1], [자료 2]를 question.visuals 배열에 분리해 3문항. 반드시 40~45번(6문항)만 출제하세요.', '40~45번', 40, 45],
-      p3: [`선택과목 ${elective} 35~45번`, p3Spec, '35~45번', 35, 45]
+      p1: ['독서 1~9번', '공통과목 독서 1~9번(총 9문항): [1~3] 독서 이론(3문단 1,250~1,450자, 영단어 금지, ㉠ <u>구절</u>·㉡ <u>구절</u>·㉢ <u>구절</u> 밑줄 필수, <보기> 1개, 어휘 금지) + [4~9] 인문·사회 (가)/(나)((가) 3문단 1,350자([A] 포함) + (나) 4문단 1,450자, (나) 첫 문장 접속부사 금지, <보기> 2개, 9번 다의어 ⓐ, [3점] 포함). 반드시 1~9번(9문항)을 모두 출제하세요.', '1~9번', 1, 9],
+      p2: ['독서 10~17번', '공통과목 독서 10~17번(총 8문항): [10~13] 과학·기술(5문단 1,950~2,150자, <보기> 1개, 13번 ⓐ~ⓔ 바꿔쓰기 1문항, [3점] 포함) + [14~17] 법·경제(4~5문단 1,950~2,150자, <보기> 1개 17번 사례형 6~7문장 320자+ [3점], 어휘 금지). 반드시 10~17번(8문항)을 모두 출제하세요.', '10~17번', 10, 17],
+      p3_lit1: ['문학 18~26번', '공통과목 문학 18~26번(총 9문항): [18~21] 현대소설(2,400~2,800자, 비기출 참신 작품, [A] 구간) + [22~26] 갈래복합 (가) 시 + (나) 시 + (다) 수필(1,050~1,350자 1.5배 분량, 총 2,600자+, 각 작품 끝 "- 작가명, 「작품명」 -"). 반드시 18~26번(9문항)을 모두 출제하세요.', '18~26번', 18, 26],
+      p4_lit2: ['문학 27~34번', '공통과목 문학 27~34번(총 8문항): [27~30] 고전소설(2,400~2,800자, [중략 줄거리]·어휘 각주 포함, 비기출 작품) + [31~34] 현대시 (가)/(나) 2편 전문(passage.body에 (가)·(나) 배치, "- 작가명, 「작품명」 -"). 반드시 27~34번(8문항)을 모두 출제하세요.', '27~34번', 27, 34],
+      p5_elec: [`선택과목 ${elective} 35~45번`, p3Spec, '35~45번', 35, 45]
     };
 
     if (partKey && PART_DEFS[partKey]) {
       const [pName, pDesc, pRange, sNo, eNo] = PART_DEFS[partKey];
-      const PART_BUDGETS = { p1a1: 0, p1a2: 0, p1b1: 0, p1b2: 0, p2a1: 0, p2a2: 0, p2b1: 0, p2b2: 0, p3a: 0, p3b: 0, p3: 0 };
+      const PART_BUDGETS = { p1: 0, p2: 0, p3_lit1: 0, p4_lit2: 0, p5_elec: 0 };
       const partBudget = typeof PART_BUDGETS[partKey] === 'number' ? PART_BUDGETS[partKey] : 256;
       updateJob(25, `${pName} 출제 중...`);
       let pRes = await draftAndRefinePart(pName, pDesc, pRange, partBudget);
@@ -2241,7 +2231,7 @@ app.post('/api/korean-mock-generate/start', (req, res) => {
     id: jobId,
     status: 'running',
     pct: 3,
-    msg: 'v150 진짜 제로-대기 4슬롯 출제 시작...',
+    msg: 'v152 5파트 통합·무오류 출제 시작...',
     createdAt: Date.now(),
     updatedAt: Date.now(),
     result: null,
@@ -2522,7 +2512,7 @@ app.get('/api/health', async (req, res) => {
   } else {
     supabaseError = 'SUPABASE_URL 또는 SUPABASE_KEY 미설정';
   }
-  res.json({ ok: true, appVersion: 'v150', hasApiKey, hasSupabase: Boolean(sb), supabaseOk, supabaseError });
+  res.json({ ok: true, appVersion: 'v152', hasApiKey, hasSupabase: Boolean(sb), supabaseOk, supabaseError });
 });
 
 let CACHED_DISCOVERED_MODELS = { ts: 0, list: [] };
@@ -2572,7 +2562,7 @@ const CACHED_MODELS = { vision: '', chat: '' };
 
 let mockOrch = null;
 try { mockOrch = require('./mock_orchestrator.js'); } catch (e) {}
-const adaptiveQueue = mockOrch ? new mockOrch.AdaptiveGeminiQueue(4, 300) : null;
+const adaptiveQueue = mockOrch ? new mockOrch.AdaptiveGeminiQueue(2, 1200) : null;
 function enqueueGeminiTask(fn) {
   if (adaptiveQueue) return adaptiveQueue.enqueue(fn);
   return fn();
@@ -2706,10 +2696,19 @@ async function callGeminiWithFallback(apiKey, bodyObj, mode = 'vision') {
     if (ok) return ok;
     if (CACHED_MODELS[mode] === model && BAD_GEMINI_MODELS.has(model)) CACHED_MODELS[mode] = '';
     const lastErr = errors[errors.length - 1] || '';
-    await new Promise(r => setTimeout(r, lastErr.includes('429') ? Math.max(1500, Math.min(2500, retryWaitMs)) : 300));
+    await new Promise(r => setTimeout(r, lastErr.includes('429') ? Math.max(6000, Math.min(15000, retryWaitMs)) : 300));
   }
 
   const all429 = errors.length > 0 && errors.every(e => e.includes('429'));
+  if (all429) {
+    if (onModelStatus) onModelStatus('API 한도 회복 대기 중 (22초 후 자동 재개)...');
+    await new Promise(r => setTimeout(r, 22000));
+    for (const model of order.slice(0, 2)) {
+      const ok2 = await tryModel(model);
+      if (ok2) return ok2;
+      await new Promise(r => setTimeout(r, 3000));
+    }
+  }
   if (errors.length > 0 && !all429 && mockOrch) {
     try {
       const pyRes = await mockOrch.runPythonWorker({ apiKey, models: order, bodyObj: cleanBaseBody, timeoutSec: 22 }, 25000);
