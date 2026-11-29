@@ -1843,7 +1843,7 @@ ${userPrompt || '2027학년도 수능 국어와 동등한 최고 난이도·완�
 ${existingSummary}
 
 출력 JSON 형식: {"passages":[{"range":"[해당 범위]","header":"...","body":"","questions":[{"no":${missing[0]},"stem":"${missing[0]}. 발문","box":"","points":2,"choices":["① ...","② ...","③ ...","④ ...","⑤ ..."],"answer":"③","explain":"..."}]}]}`;
-      const filled = await callGeminiJson(fillPrompt);
+      const filled = await callGeminiJson(fillPrompt, 0, true, false);
       if (filled.length > 0) {
         filled.forEach(fp => {
           const fqs = Array.isArray(fp.questions) ? fp.questions.filter(q => missing.includes(Number(q.no || 0))) : [];
@@ -2224,7 +2224,7 @@ app.post('/api/korean-mock-generate/start', (req, res) => {
     id: jobId,
     status: 'running',
     pct: 3,
-    msg: 'v137 4슬롯 고속·완전무결 출제 엔진 시작...',
+    msg: 'v139 최신 라이브 모델 자동 감지 출제 엔진 시작...',
     createdAt: Date.now(),
     updatedAt: Date.now(),
     result: null,
@@ -2508,16 +2508,20 @@ app.get('/api/health', async (req, res) => {
   res.json({ ok: true, hasApiKey, hasSupabase: Boolean(sb), supabaseOk, supabaseError });
 });
 
-async function discoverAvailableGeminiModels(apiKey) {
+let CACHED_DISCOVERED_MODELS = { ts: 0, list: [] };
+async function discoverAvailableGeminiModels(apiKey, forceRefresh = false) {
+  if (!forceRefresh && CACHED_DISCOVERED_MODELS.list.length > 0 && (Date.now() - CACHED_DISCOVERED_MODELS.ts < 600000)) {
+    return CACHED_DISCOVERED_MODELS.list;
+  }
   try {
     const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`);
-    if (!r.ok) return [];
+    if (!r.ok) return CACHED_DISCOVERED_MODELS.list || [];
     const data = await r.json();
     const list = (data.models || [])
       .filter(m =>
         Array.isArray(m.supportedGenerationMethods) &&
         m.supportedGenerationMethods.includes('generateContent') &&
-        !/tts|embedding|imagen|veo|lyria|audio|live|robotics|transcribe|aqa/i.test(m.name || '')
+        !/tts|embedding|imagen|veo|lyria|audio|live|robotics|transcribe|aqa|computer-use|deep-research/i.test(m.name || '')
       )
       .map(m => (m.name || '').replace(/^models\//, ''));
     const score = (id) => {
@@ -2527,14 +2531,19 @@ async function discoverAvailableGeminiModels(apiKey) {
       else if (id.includes('gemini-3.5')) s += 350;
       else if (id.includes('gemini-3')) s += 300;
       else if (id.includes('gemini-2.5')) s += 250;
-      if (id.includes('pro') || id.includes('carbon') || id.includes('neon')) s += 40;
-      if (id.includes('flash') && !id.includes('lite')) s += 25;
-      if (id.includes('hydrogen')) s += 20;
+      if (id.includes('flash') && !id.includes('lite')) s += 45;
+      if (id.includes('neon') || id.includes('argon') || id.includes('carbon')) s += 40;
+      if (id.includes('pro')) s += 35;
+      if (id.includes('hydrogen') || id.includes('lite')) s += 20;
       return s;
     };
-    return [...new Set(list)].sort((a, b) => score(b) - score(a));
+    const sorted = [...new Set(list)].sort((a, b) => score(b) - score(a));
+    if (sorted.length > 0) {
+      CACHED_DISCOVERED_MODELS = { ts: Date.now(), list: sorted };
+    }
+    return sorted;
   } catch (e) {
-    return [];
+    return CACHED_DISCOVERED_MODELS.list || [];
   }
 }
 
@@ -2550,11 +2559,15 @@ function enqueueGeminiTask(fn) {
 
 async function callGeminiWithFallback(apiKey, bodyObj, mode = 'vision') {
   const preferFast = Boolean(bodyObj && bodyObj._preferFast);
-  const preferred = preferFast
+  let liveDiscovered = await discoverAvailableGeminiModels(apiKey, false);
+  const baseFallback = preferFast
     ? ['gemini-2.5-flash-lite', 'gemini-2.0-flash', 'gemini-2.5-flash']
     : ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'];
+  const preferred = liveDiscovered.length > 0
+    ? [...new Set([...(preferFast ? [...liveDiscovered].sort((a, b) => (/lite|hydrogen|flash/i.test(b) ? 1 : 0) - (/lite|hydrogen|flash/i.test(a) ? 1 : 0)) : liveDiscovered), ...baseFallback])].slice(0, 6)
+    : baseFallback;
 
-  const order = (!preferFast && CACHED_MODELS[mode])
+  const order = (!preferFast && CACHED_MODELS[mode] && preferred.includes(CACHED_MODELS[mode]))
     ? [CACHED_MODELS[mode], ...preferred.filter(m => m !== CACHED_MODELS[mode])]
     : preferred;
 
@@ -2578,7 +2591,7 @@ async function callGeminiWithFallback(apiKey, bodyObj, mode = 'vision') {
   const _tryModelExec = async (model) => {
     const controller = new AbortController();
     const reqTimeout = customReqTimeout > 0 ? (preferFast ? 35000 : customReqTimeout) : (fastThink ? (preferFast ? 35000 : 50000) : ((cleanBaseBody.generationConfig && cleanBaseBody.generationConfig.maxOutputTokens >= 8192) ? 65000 : 45000));
-    let timer = setTimeout(() => controller.abort(), onStreamProgress ? 38000 : reqTimeout);
+    let timer = setTimeout(() => controller.abort(), onStreamProgress ? 25000 : reqTimeout);
     const maxCapTimer = onStreamProgress ? setTimeout(() => controller.abort(), Math.max(reqTimeout, 90000)) : null;
     const resetIdleTimer = () => {
       if (!onStreamProgress) return;
@@ -2591,6 +2604,7 @@ async function callGeminiWithFallback(apiKey, bodyObj, mode = 'vision') {
     if (fastThink && /2\.5|3\./.test(model)) {
       reqBody.generationConfig = { ...(reqBody.generationConfig || {}), thinkingConfig: { thinkingBudget: typeof customTb === 'number' ? Math.min(384, customTb) : 256 } };
     }
+    let text = '';
     try {
       const useSseNow = Boolean(onStreamProgress && !cleanBaseBody._forceNonSse);
       const endpoint = useSseNow ? 'streamGenerateContent?alt=sse&' : 'generateContent?';
@@ -2601,7 +2615,6 @@ async function callGeminiWithFallback(apiKey, bodyObj, mode = 'vision') {
         signal: controller.signal
       });
       if (r.ok) {
-        let text = '';
         if (useSseNow && r.body && typeof r.body.getReader === 'function') {
           const reader = r.body.getReader();
           const decoder = new TextDecoder('utf-8');
@@ -2653,6 +2666,9 @@ async function callGeminiWithFallback(apiKey, bodyObj, mode = 'vision') {
         errors.push(`${model}: HTTP ${r.status}`);
       }
     } catch (err) {
+      if (text && text.length > 450 && /"questions"\s*:/.test(text)) {
+        return { text, model, error: '' };
+      }
       console.error(`[Gemini ${model}] Error:`, err.message);
       errors.push(`${model}: ${err.name === 'AbortError' ? '시간 초과' : err.message}`);
     } finally {
@@ -2679,8 +2695,9 @@ async function callGeminiWithFallback(apiKey, bodyObj, mode = 'vision') {
       }
     } catch (e) {}
   }
-  if (!bodyObj?._skipDiscover && Date.now() - startedAt < 75000) {
-    const discovered = await discoverAvailableGeminiModels(apiKey);
+  const has404 = errors.some(e => e.includes('404'));
+  if ((!bodyObj?._skipDiscover || has404) && Date.now() - startedAt < 85000) {
+    const discovered = await discoverAvailableGeminiModels(apiKey, has404);
     const extraModels = discovered.filter(m => !order.includes(m) && !/image|tts|audio|embedding/i.test(m)).slice(0, 3);
     for (const model of extraModels) {
       if (Date.now() - startedAt > 90000) break;
