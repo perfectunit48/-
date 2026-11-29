@@ -2238,7 +2238,7 @@ app.post('/api/korean-mock-generate/start', (req, res) => {
     id: jobId,
     status: 'running',
     pct: 3,
-    msg: 'v141 텍스트 전용 고속 모델 필터 엔진 시작...',
+    msg: 'v143 최신 동기화·고속 출제 엔진 시작...',
     createdAt: Date.now(),
     updatedAt: Date.now(),
     result: null,
@@ -2519,7 +2519,7 @@ app.get('/api/health', async (req, res) => {
   } else {
     supabaseError = 'SUPABASE_URL 또는 SUPABASE_KEY 미설정';
   }
-  res.json({ ok: true, hasApiKey, hasSupabase: Boolean(sb), supabaseOk, supabaseError });
+  res.json({ ok: true, appVersion: 'v143', hasApiKey, hasSupabase: Boolean(sb), supabaseOk, supabaseError });
 });
 
 let CACHED_DISCOVERED_MODELS = { ts: 0, list: [] };
