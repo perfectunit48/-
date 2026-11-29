@@ -166,15 +166,17 @@
     .kice-page {
       width: 100%;
       max-width: 794px;
-      margin: 0 auto 22px auto;
+      margin: 0 auto 24px auto;
       background: #fff;
       padding: 18px 16px;
-      border: 1px solid #cbd5e1;
-      box-shadow: 0 2px 10px rgba(15, 23, 42, 0.06);
+      border: 1px solid #94a3b8;
+      border-radius: 3px;
+      box-shadow: 0 10px 28px rgba(15, 23, 42, 0.10), 0 2px 6px rgba(15, 23, 42, 0.05);
       box-sizing: border-box;
       display: flex;
       flex-direction: column;
       justify-content: space-between;
+      -webkit-font-smoothing: antialiased;
     }
     .kice-cols { flex: 1; display: grid; grid-template-columns: 1fr; gap: 14px; align-content: start; }
     .kice-col-left, .kice-col-right { min-width: 0; }
@@ -7295,7 +7297,7 @@
           saveDraftInputs();
           if (typeof saveState === 'function') saveState();
         } catch (e) {}
-      }, 15000);
+      }, 7000);
 
       let maintenanceOn = false;
       let maintenanceStatus = 'idle';
@@ -8328,7 +8330,7 @@
                       return pData.data.passages;
                     }
                     if (pData.status === 'error') {
-                      if (attempt < 4) { await new Promise(r => setTimeout(r, 3000)); break; }
+                      if (attempt < 4) { const is429 = /429/.test(String(pData.error || '')); await new Promise(r => setTimeout(r, is429 ? 10000 : 3000)); break; }
                       throw new Error(pData.error || `${label} 생성 오류`);
                     }
                     if (!pRes.ok) {
@@ -8445,6 +8447,18 @@
               resWrap.classList.remove('hidden');
               document.getElementById('korGenResultHeaderTitle').textContent = `${d.title} (${d.elective} · 총 ${d.passages.reduce((a, p) => a + (p.questions ? p.questions.length : 0), 0)}문항)`;
               paperEl.innerHTML = buildKicePaperHtml(d);
+              try {
+                const availW = Math.max(280, paperEl.clientWidth - 28);
+                const pages = paperEl.querySelectorAll('.kice-page');
+                pages.forEach(pg => {
+                  const pw = pg.offsetWidth || 794;
+                  if (availW < pw && window.innerWidth >= 640) {
+                    pg.style.zoom = (availW / pw).toFixed(3);
+                  } else {
+                    pg.style.zoom = '';
+                  }
+                });
+              } catch (ze) {}
 
               const allQs = d.passages.flatMap(p => p.questions || []).sort((a, b) => Number(a.no) - Number(b.no));
               ansEl.innerHTML = `<h4 class="text-sm font-bold text-slate-900">정답 및 간단 해설</h4>
@@ -8454,6 +8468,7 @@
               showToast(`${d.title} 생성이 완료되었습니다!`, 'success');
             } else {
               if (stEl) stEl.textContent = d.error || '생성에 실패했습니다.';
+              if (pLbl) pLbl.textContent = d.error || '생성에 실패했습니다.';
               showToast(d.error || '모의고사 생성 실패', 'error');
             }
           } catch (e) {
@@ -9567,10 +9582,11 @@
           const aUrl = (data && data.answerPdfUrl) || '';
           const ebsiUrl = (data && data.ebsiUrl) || 'https://www.ebsi.co.kr/ebs/xip/xipc/previousPaperList.ebs?targetCd=D300';
 
-          let btns = '';
-          if (qUrl) btns += `<a href="${escapeHtml(qUrl)}" target="_blank" rel="noopener" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">문제 PDF 열기</a>`;
-          if (aUrl) btns += `<a href="${escapeHtml(aUrl)}" target="_blank" rel="noopener" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold">정답·해설 PDF 열기</a>`;
-          btns += `<a href="${escapeHtml(ebsiUrl)}" target="_blank" rel="noopener" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold">EBSi 기출 자료실</a>`;
+          let btns = '<div class="grid grid-cols-3 gap-1.5 w-full sm:w-auto sm:flex sm:flex-wrap sm:gap-2">';
+          if (qUrl) btns += `<a href="${escapeHtml(qUrl)}" target="_blank" rel="noopener" class="inline-flex items-center justify-center px-1.5 sm:px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] sm:text-xs font-bold whitespace-nowrap text-center">문제 PDF 열기</a>`;
+          if (aUrl) btns += `<a href="${escapeHtml(aUrl)}" target="_blank" rel="noopener" class="inline-flex items-center justify-center px-1.5 sm:px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] sm:text-xs font-bold whitespace-nowrap text-center">정답·해설 PDF 열기</a>`;
+          btns += `<a href="${escapeHtml(ebsiUrl)}" target="_blank" rel="noopener" class="inline-flex items-center justify-center px-1.5 sm:px-3 py-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-[11px] sm:text-xs font-semibold whitespace-nowrap text-center">EBSi 기출 자료실</a>`;
+          btns += '</div>';
           actionsEl.innerHTML = btns;
 
           if (qUrl && typeof USE_LOCAL_NODE_SERVER !== 'undefined' && USE_LOCAL_NODE_SERVER) {
@@ -9595,7 +9611,7 @@
                 vEl.setAttribute('data-proxy-url', fbProxy);
                 vEl.dataset.mounted = '';
                 const stSpan = vEl.querySelector('.pdfjs-status');
-                if (stSpan) stSpan.textContent = '15초 초과: 서버 저장/대체 PDF로 전환 중...';
+                if (stSpan) stSpan.textContent = '서버 저장/대체 PDF로 빠르게 전환 중...';
                 mountPdfJsViewers();
                 preloadKoreanQuestionPdfText(fbProxy);
               }
@@ -9620,7 +9636,7 @@
                   }
                 } catch (e) {}
                 resolve(null);
-              }, 10000);
+              }, 5500);
             });
             if (!parsed && aUrl) {
               const aProxy = `/api/pdf-proxy?url=${encodeURIComponent(aUrl)}&year=${encodeURIComponent(year)}&type=${encodeURIComponent(type)}&kind=a`;
@@ -10080,7 +10096,7 @@
   </script>
 <script>
 (function(){
-  var CLIENT_APP_VERSION = 'v143';
+  var CLIENT_APP_VERSION = 'v146';
   var reloaded = false;
   function safeReload() {
     if (reloaded) return;
