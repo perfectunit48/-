@@ -1730,8 +1730,41 @@ ${userPrompt || '2027학년도 수능 국어와 동등한 최고 난이도·완�
     }
   };
 
+  const hydratePassagesLocally = (list) => {
+    const CIRC = ['①', '②', '③', '④', '⑤'];
+    const TARGET_3PT = new Set([6, 8, 12, 16, 21, 25, 30, 34, 39, 44]);
+    return (Array.isArray(list) ? list : []).map(p => {
+      if (!p || typeof p !== 'object') return p;
+      const rng = String(p.range || '').trim();
+      const bracketRng = rng ? (rng.startsWith('[') ? rng : `[${rng}]`) : '';
+      const header = String(p.header || '').trim() || (bracketRng ? `${bracketRng} 다음 글을 읽고 물음에 답하시오.` : '다음 글을 읽고 물음에 답하시오.');
+      const visual = p.visual || null;
+      const questions = (Array.isArray(p.questions) ? p.questions : []).map(q => {
+        if (!q || typeof q !== 'object') return q;
+        const no = Number(q.no || 0);
+        const rawChoices = Array.isArray(q.choices) ? q.choices : [];
+        const choices = rawChoices.map((c, idx) => {
+          const cs = String(c || '').trim();
+          if (/^[①②③④⑤]/.test(cs)) return cs;
+          return `${CIRC[idx] || (idx + 1)} ${cs}`;
+        });
+        const pts = (Number(q.points) === 2 || Number(q.points) === 3) ? Number(q.points) : (TARGET_3PT.has(no) ? 3 : 2);
+        return {
+          ...q,
+          no,
+          box: typeof q.box === 'string' ? q.box : (q.box ? String(q.box) : ''),
+          visual: q.visual || null,
+          points: pts,
+          choices,
+          explain: String(q.explain || '').trim() || `정답: ${q.answer || ''}`
+        };
+      });
+      return { ...p, header, visual, questions };
+    });
+  };
+
   const partErrors = [];
-  const callGeminiJson = async (promptText, thinkBudget = 256, useFastModel = fastFallback, isHeavyPart = false) => {
+  const callGeminiJson = async (promptText, thinkBudget = 256, useFastModel = fastFallback, isHeavyPart = false, shardIndex = -1) => {
     const cgjStartedAt = Date.now();
     const configs = [
       { temperature: 0.75, maxOutputTokens: 16384, responseMimeType: 'application/json' },
@@ -1745,6 +1778,7 @@ ${userPrompt || '2027학년도 수능 국어와 동등한 최고 난이도·완�
           _fastThinking: true,
           _skipDiscover: true,
           _preferFast: Boolean(useFastModel),
+          _shardIndex: shardIndex,
           _reqTimeoutMs: isHeavyPart ? 65000 : 55000,
           _thinkBudget: thinkBudget,
           _onStreamProgress: (charLen) => {
@@ -1792,7 +1826,7 @@ ${userPrompt || '2027학년도 수능 국어와 동등한 최고 난이도·완�
   };
 
   // Pass 1: Draft + Pass 2: KICE Review Committee Refinement (self-critique, expand short texts, fix dual-answers, verify visuals & modern formatting)
-  const draftAndRefinePart = async (partName, partDesc, expectedRange, customBudget = 384) => {
+  const draftAndRefinePart = async (partName, partDesc, expectedRange, customBudget = 384, shardIndex = -1) => {
     const isReadPart = /^독서/.test(partName);
     const isLitPart = /소설|갈래|현대시/.test(partName);
     const leanPolicy = isReadPart
@@ -1802,7 +1836,7 @@ ${userPrompt || '2027학년도 수능 국어와 동등한 최고 난이도·완�
 2) 영단어 병기 절대 금지(DNA·GDP 등 대문자 약어만 허용). 겹낫표(『...』) 금지·작은따옴표('...')만 사용. 발문/선지/box 내 볼드 금지 및 "<보 기>" 띄어쓰기 금지("<보기>"로만 표기). 비기출 발문("ㄱ과 ㄴ의 문맥적 의미...", 포괄적 원리 묻기) 금지. 지문 속 ㉠~㉤/ⓐ~ⓔ는 본문에 <u>로 실제 표기.
 [시드/요청] ${uniquePromptSeed}
 ${userPrompt || ''}
-JSON: {"passages":[{"range":"[1~3]","header":"[1~3] 다음 글을 읽고 물음에 답하시오.","body":"본문(\\n\\n 문단 구분)","visual":null,"questions":[{"no":1,"stem":"1. 발문","box":"","visual":null,"points":2,"choices":["① ...","② ...","③ ...","④ ...","⑤ ..."],"answer":"③","explain":"핵심 근거 1줄(40자 이내)"}]}]}`
+JSON(header·visual:null·points·①~⑤번호 생략 가능—서버 자동 조립): {"passages":[{"range":"[1~3]","body":"본문(\\n\\n 문단 구분)","questions":[{"no":1,"stem":"1. 발문","box":"","choices":["선지1","선지2","선지3","선지4","선지5"],"answer":"③","explain":"핵심 근거(15자)"}]}]}`
       : (isLitPart
         ? `당신은 KICE 수능 국어 문학 출제위원입니다(1컷 84~91점, [3점] 포함).
 [필수 규칙]
@@ -1812,10 +1846,16 @@ JSON: {"passages":[{"range":"[1~3]","header":"[1~3] 다음 글을 읽고 물음�
 4) 금지 유형: 문학 문맥적 의미(① (가)의 발치:...), 이질적인 것은?, ⓐ~ⓔ 감상노트, 비대칭 비교("(가)의 '그러나'와 (나)의 시상 전개..."). 인라인 밑줄 문장은 ㉠ <u>...</u> 사용([A]는 여러 줄 대괄호 구간만).
 [시드/요청] ${uniquePromptSeed}
 ${userPrompt || ''}
-JSON: {"passages":[{"range":"[18~21]","header":"[18~21] 다음 글을 읽고 물음에 답하시오.","body":"본문(\\n\\n 문단 구분)","visual":null,"questions":[{"no":18,"stem":"18. 발문","box":"","visual":null,"points":2,"choices":["① ...","② ...","③ ...","④ ...","⑤ ..."],"answer":"③","explain":"핵심 근거 1줄(40자 이내)"}]}]}`
-        : commonPolicy);
+JSON(header·visual:null·points·①~⑤번호 생략 가능—서버 자동 조립): {"passages":[{"range":"[18~21]","body":"본문(\\n\\n 문단 구분)","questions":[{"no":18,"stem":"18. 발문","box":"","choices":["선지1","선지2","선지3","선지4","선지5"],"answer":"③","explain":"핵심 근거(15자)"}]}]}`
+        : `당신은 KICE 수능 국어 선택과목(${elective}) 출제위원입니다(1컷 84~91점, [3점] 포함).
+[필수 규칙]
+1) 선택과목 35~45번(총 11문항)을 1문항도 빠짐없이 출제하세요.
+2) 발문·<보기>·선지 내 볼드 금지·작은따옴표('...')만 사용(겹낫표·"<보 기>" 띄어쓰기 금지, "<보기>"로만 표기). 표·그래프 아래 '출처:' 금지.
+3) 자료 2개 이상([자료 1], [자료 2])은 반드시 question.visuals 배열에 분리하고, 단일 자료는 visual(chart|diagram|table|chat|webpage)에 넣으세요. [40~45] 매체/화작 (가)/(나)는 passage.body에도 내용을 충실히 채우세요.
+[추가 요청] ${userPrompt || '2027학년도 수능 수준'}
+JSON(header·visual:null·points·①~⑤번호 생략 가능—서버 자동 조립): {"passages":[{"range":"[35~37]","body":"본문(\\n\\n 문단 구분)","questions":[{"no":35,"stem":"35. 발문","box":"","choices":["선지1","선지2","선지3","선지4","선지5"],"answer":"③","explain":"핵심 근거(15자)"}]}]}`);
     const draftPrompt = `${leanPolicy}\n\n[이번에 출제할 파트: ${partName}]\n${partDesc}`;
-    const draft = await callGeminiJson(draftPrompt, customBudget, fastFallback, /4~9|22~26|35~39|40~45/.test(String(expectedRange || '')));
+    const draft = await callGeminiJson(draftPrompt, customBudget, fastFallback, /4~9|22~26|35~39|40~45/.test(String(expectedRange || '')), shardIndex);
     return Array.isArray(draft) ? draft : [];
   };
 
@@ -1908,9 +1948,11 @@ ${existingSummary}
     if (partKey && PART_DEFS[partKey]) {
       const [pName, pDesc, pRange, sNo, eNo] = PART_DEFS[partKey];
       const PART_BUDGETS = { p1: 0, p2: 0, p3_lit1: 0, p4_lit2: 0, p5_elec: 0 };
+      const PART_SHARDS = { p1: 0, p2: 1, p3_lit1: 2, p4_lit2: 3, p5_elec: 4 };
       const partBudget = typeof PART_BUDGETS[partKey] === 'number' ? PART_BUDGETS[partKey] : 256;
+      const partShard = typeof PART_SHARDS[partKey] === 'number' ? PART_SHARDS[partKey] : -1;
       updateJob(25, `${pName} 출제 중...`);
-      let pRes = await draftAndRefinePart(pName, pDesc, pRange, partBudget);
+      let pRes = await draftAndRefinePart(pName, pDesc, pRange, partBudget, partShard);
       updateJob(70, `${pName} 누락 문항 검수 중...`);
       pRes = await ensureRangeComplete(pName, pRes, sNo, eNo, pDesc);
       if (!Array.isArray(pRes) || pRes.length === 0) {
@@ -1919,6 +1961,7 @@ ${existingSummary}
         job.error = `${pName} 생성 실패 (${detail || 'AI 응답 오류'})`;
         return;
       }
+      pRes = hydratePassagesLocally(pRes);
       job.status = 'done';
       job.pct = 100;
       job.msg = `${pName} 완료`;
@@ -2231,7 +2274,7 @@ app.post('/api/korean-mock-generate/start', (req, res) => {
     id: jobId,
     status: 'running',
     pct: 3,
-    msg: 'v153 고속 모델 순환·무중복 대기 출제 시작...',
+    msg: 'v155 전과목 초경량·6모델 분산 출제 시작...',
     createdAt: Date.now(),
     updatedAt: Date.now(),
     result: null,
@@ -2512,7 +2555,7 @@ app.get('/api/health', async (req, res) => {
   } else {
     supabaseError = 'SUPABASE_URL 또는 SUPABASE_KEY 미설정';
   }
-  res.json({ ok: true, appVersion: 'v153', hasApiKey, hasSupabase: Boolean(sb), supabaseOk, supabaseError });
+  res.json({ ok: true, appVersion: 'v155', hasApiKey, hasSupabase: Boolean(sb), supabaseOk, supabaseError });
 });
 
 let CACHED_DISCOVERED_MODELS = { ts: 0, list: [] };
@@ -2559,6 +2602,7 @@ async function discoverAvailableGeminiModels(apiKey, forceRefresh = false) {
 }
 
 const CACHED_MODELS = { vision: '', chat: '' };
+const MODEL_COOLDOWN_UNTIL = {};
 
 let mockOrch = null;
 try { mockOrch = require('./mock_orchestrator.js'); } catch (e) {}
@@ -2574,13 +2618,23 @@ async function callGeminiWithFallback(apiKey, bodyObj, mode = 'vision') {
   const baseFallback = preferFast
     ? ['gemini-2.5-flash-lite', 'gemini-2.0-flash', 'gemini-2.5-flash']
     : ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'];
+  const shardIdx = (bodyObj && typeof bodyObj._shardIndex === 'number') ? bodyObj._shardIndex : -1;
   const preferred = liveDiscovered.length > 0
-    ? [...new Set(preferFast ? [...liveDiscovered].sort((a, b) => (/lite|hydrogen|flash/i.test(b) ? 1 : 0) - (/lite|hydrogen|flash/i.test(a) ? 1 : 0)) : liveDiscovered)].slice(0, 4)
+    ? [...new Set(preferFast ? [...liveDiscovered].sort((a, b) => (/lite|hydrogen|flash/i.test(b) ? 1 : 0) - (/lite|hydrogen|flash/i.test(a) ? 1 : 0)) : liveDiscovered)].slice(0, 6)
     : baseFallback;
 
-  const order = (!preferFast && CACHED_MODELS[mode] && preferred.includes(CACHED_MODELS[mode]))
-    ? [CACHED_MODELS[mode], ...preferred.filter(m => m !== CACHED_MODELS[mode])]
-    : preferred;
+  let rotated = preferred;
+  if (shardIdx >= 0 && preferred.length > 1) {
+    const off = shardIdx % preferred.length;
+    rotated = [...preferred.slice(off), ...preferred.slice(0, off)];
+  }
+  const nowMs = Date.now();
+  const baseOrder = (shardIdx < 0 && !preferFast && CACHED_MODELS[mode] && rotated.includes(CACHED_MODELS[mode]))
+    ? [CACHED_MODELS[mode], ...rotated.filter(m => m !== CACHED_MODELS[mode])]
+    : rotated;
+  const readyModels = baseOrder.filter(m => !(MODEL_COOLDOWN_UNTIL[m] > nowMs));
+  const coolingModels = baseOrder.filter(m => (MODEL_COOLDOWN_UNTIL[m] > nowMs)).sort((a, b) => (MODEL_COOLDOWN_UNTIL[a] || 0) - (MODEL_COOLDOWN_UNTIL[b] || 0));
+  const order = [...readyModels, ...coolingModels];
 
   const errors = [];
   const startedAt = Date.now();
@@ -2590,6 +2644,7 @@ async function callGeminiWithFallback(apiKey, bodyObj, mode = 'vision') {
   delete cleanBaseBody._fastThinking;
   delete cleanBaseBody._skipDiscover;
   delete cleanBaseBody._preferFast;
+  delete cleanBaseBody._shardIndex;
   const customReqTimeout = Number(bodyObj && bodyObj._reqTimeoutMs || 0);
   delete cleanBaseBody._reqTimeoutMs;
   const onStreamProgress = typeof (bodyObj && bodyObj._onStreamProgress) === 'function' ? bodyObj._onStreamProgress : null;
@@ -2675,6 +2730,7 @@ async function callGeminiWithFallback(apiKey, bodyObj, mode = 'vision') {
         const errBody = await r.text().catch(() => '');
         console.error(`[Gemini ${model}] HTTP ${r.status}`, errBody.slice(0, 200));
         if (r.status === 404 || r.status === 400) BAD_GEMINI_MODELS.add(model);
+        if (r.status === 429) MODEL_COOLDOWN_UNTIL[model] = Date.now() + 18000;
         errors.push(`${model}: HTTP ${r.status}`);
       }
     } catch (err) {
@@ -2701,9 +2757,12 @@ async function callGeminiWithFallback(apiKey, bodyObj, mode = 'vision') {
 
   const all429 = errors.length > 0 && errors.every(e => e.includes('429'));
   if (all429) {
-    if (onModelStatus) onModelStatus('API 한도 회복 중 (12초 후 자동 재개)...');
-    await new Promise(r => setTimeout(r, 12000));
-    for (const model of order.slice(0, 2)) {
+    const minLeft = Math.min(...order.map(m => Math.max(0, (MODEL_COOLDOWN_UNTIL[m] || 0) - Date.now())));
+    const waitMs = Math.max(3000, Math.min(12000, minLeft + 400));
+    if (onModelStatus) onModelStatus(`API 한도 회복 중 (${Math.ceil(waitMs / 1000)}초 후 자동 재개)...`);
+    await new Promise(r => setTimeout(r, waitMs));
+    const sortedCool = [...order].sort((a, b) => (MODEL_COOLDOWN_UNTIL[a] || 0) - (MODEL_COOLDOWN_UNTIL[b] || 0));
+    for (const model of sortedCool.slice(0, 2)) {
       const ok2 = await tryModel(model);
       if (ok2) return ok2;
       await new Promise(r => setTimeout(r, 500));
@@ -2730,11 +2789,14 @@ async function callGeminiWithFallback(apiKey, bodyObj, mode = 'vision') {
     }
   }
 
-  // Final 429 cooldown retry on stable flash model if within budget
+  // Final 429 cooldown retry on earliest-ready live model if within budget
   if (errors.some(e => e.includes('429')) && (Date.now() - startedAt < 92000)) {
-    await new Promise(r => setTimeout(r, 3500));
-    const retryOk = await tryModel('gemini-2.5-flash');
-    if (retryOk) return retryOk;
+    const bestLive = [...order].filter(m => !BAD_GEMINI_MODELS.has(m)).sort((a, b) => (MODEL_COOLDOWN_UNTIL[a] || 0) - (MODEL_COOLDOWN_UNTIL[b] || 0))[0];
+    if (bestLive) {
+      await new Promise(r => setTimeout(r, 3500));
+      const retryOk = await tryModel(bestLive);
+      if (retryOk) return retryOk;
+    }
   }
 
   return { text: '', model: '', error: errors.join(' / ') };
