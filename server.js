@@ -1793,9 +1793,23 @@ ${userPrompt || '2027학년도 수능 국어와 동등한 최고 난이도·완�
     const isReadPart = /^독서/.test(partName);
     const isLitPart = /소설|갈래|현대시/.test(partName);
     const leanPolicy = isReadPart
-      ? `당신은 KICE 수능 국어 독서 출제위원입니다. 목표 난이도는 1컷 84~91점([3점] 포함), 영단어 병기 금지(DNA·GDP 등 대문자 약어만 허용), 겹낫표(『...』) 금지·작은따옴표('...')만 사용, 발문·선지 내 볼드 금지 및 <보기> 띄어쓰기 금지. <보기>가 있는 지문은 <보 기>가 아닌 <보기>로 쓰고, 어휘 문항(9·13번)은 box:""로 두고 다의어(ⓐ) 또는 바꿔쓰기(ⓐ~ⓔ) 정통 형식으로만 출제하세요. 비기출 발문("ㄱ과 ㄴ의 문맥적 의미...", 포괄적 원리 묻기) 금지. 지문 속 ㉠~㉤/ⓐ~ⓔ는 반드시 본문에 <u>로 실제 표기하세요.\n[시드/요청] ${uniquePromptSeed}\n${userPrompt || ''}\nJSON 형식: {"passages":[{"range":"[1~3]","header":"[1~3] 다음 글을 읽고 물음에 답하시오.","body":"본문(\\n\\n 문단 구분)","visual":null,"questions":[{"no":1,"stem":"1. 발문","box":"","visual":null,"points":2,"choices":["① ...","② ...","③ ...","④ ...","⑤ ..."],"answer":"③","explain":"핵심 근거 2줄"}]}]}`
+      ? `당신은 KICE 수능 국어 독서 출제위원입니다(1컷 84~91점, [3점] 포함).
+[필수 규칙]
+1) 분량·문단(실제 기출과 동일): [1~3] 1,250~1,450자 3문단(2·3문단에 ㉠ <u>구절</u>·㉡ <u>구절</u>·㉢ <u>구절</u> 밑줄 필수, <보기> 1개, 어휘 금지) / [4~9] (가) 3문단 1,350자([A] 포함)+(나) 4문단 1,450자=2,800자+(나) 첫 문장 접속부사 금지+<보기> 2개+9번 다의어(ⓐ 지문 1곳 표기, 선지 ①~⑤ <u>단어</u>, box:"") / [10~13] 5문단 1,950~2,150자+<보기> 1개+13번 바꿔쓰기(ⓐ~ⓔ, 선지 "① ⓐ: 한자어(漢字)", [학습 활동] 금지) / [14~17] 4~5문단 1,950~2,150자+<보기> 1개(17번 사례형 6~7문장 320자+ [3점], 어휘 금지).
+2) 영단어 병기 절대 금지(DNA·GDP 등 대문자 약어만 허용). 겹낫표(『...』) 금지·작은따옴표('...')만 사용. 발문/선지/box 내 볼드 금지 및 "<보 기>" 띄어쓰기 금지("<보기>"로만 표기). 비기출 발문("ㄱ과 ㄴ의 문맥적 의미...", 포괄적 원리 묻기) 금지. 지문 속 ㉠~㉤/ⓐ~ⓔ는 본문에 <u>로 실제 표기.
+[시드/요청] ${uniquePromptSeed}
+${userPrompt || ''}
+JSON: {"passages":[{"range":"[1~3]","header":"[1~3] 다음 글을 읽고 물음에 답하시오.","body":"본문(\\n\\n 문단 구분)","visual":null,"questions":[{"no":1,"stem":"1. 발문","box":"","visual":null,"points":2,"choices":["① ...","② ...","③ ...","④ ...","⑤ ..."],"answer":"③","explain":"근거 2줄"}]}]}`
       : (isLitPart
-        ? `당신은 KICE 수능 국어 문학 출제위원입니다. 비기출 참신 작품(레디메이드 인생·무진기행·장마·메밀꽃 필 무렵·춘향전 등 기출 대표작 제외)을 선정하고, 모든 개별 작품 끝에 "- 작가명, 「작품명」 -"을 표기하세요. 지문 핵심 시어·구절 4~8개는 <b>...</b>로 진하게, 발문·<보기>·선지 안에서는 작은따옴표('...')만 쓰고 볼드·겹낫표(『...』)·슬래시(/)·문맥적 의미(① (가)의 발치) 신유형·비대칭 비교 발문을 금지하세요. 인라인 밑줄 문장은 ㉠ <u>...</u> 사용.\n[시드/요청] ${uniquePromptSeed}\n${userPrompt || ''}\nJSON 형식: {"passages":[{"range":"[18~21]","header":"[18~21] 다음 글을 읽고 물음에 답하시오.","body":"본문(\\n\\n 문단 구분)","visual":null,"questions":[{"no":18,"stem":"18. 발문","box":"","visual":null,"points":2,"choices":["① ...","② ...","③ ...","④ ...","⑤ ..."],"answer":"③","explain":"핵심 근거 2줄"}]}]}`
+        ? `당신은 KICE 수능 국어 문학 출제위원입니다(1컷 84~91점, [3점] 포함).
+[필수 규칙]
+1) 비기출 참신 작품만 선정(레디메이드 인생·무진기행·장마·메밀꽃 필 무렵·봄봄·동백꽃·소나기·운수 좋은 날·날개·광장·난장이가 쏘아올린 작은 공·서시·별 헤는 밤·진달래꽃·사미인곡·속미인곡·관동별곡·춘향전·심청전·흥부전·홍길동전·구운몽·유충렬전 금지). 모든 개별 작품 끝에 "- 작가명, 「작품명」 -" 필수.
+2) [22~26] (가) 시+(나) 시+(다) 수필 3작품, 특히 (다) 수필은 1,050~1,350자(4~5문단) 1.5배 분량으로 총 2,600자+ 작성. [18~21]·[27~30] 2,400~2,800자.
+3) 지문 핵심 시어·구절 4~8개는 <b>...</b> 진하게. 발문·<보기>·선지 내 볼드 금지·작은따옴표('...')만 사용(겹낫표·슬래시(/)·"<보 기>" 띄어쓰기 금지).
+4) 금지 유형: 문학 문맥적 의미(① (가)의 발치:...), 이질적인 것은?, ⓐ~ⓔ 감상노트, 비대칭 비교("(가)의 '그러나'와 (나)의 시상 전개..."). 인라인 밑줄 문장은 ㉠ <u>...</u> 사용([A]는 여러 줄 대괄호 구간만).
+[시드/요청] ${uniquePromptSeed}
+${userPrompt || ''}
+JSON: {"passages":[{"range":"[18~21]","header":"[18~21] 다음 글을 읽고 물음에 답하시오.","body":"본문(\\n\\n 문단 구분)","visual":null,"questions":[{"no":18,"stem":"18. 발문","box":"","visual":null,"points":2,"choices":["① ...","② ...","③ ...","④ ...","⑤ ..."],"answer":"③","explain":"근거 2줄"}]}]}`
         : commonPolicy);
     const draftPrompt = `${leanPolicy}\n\n[이번에 출제할 파트: ${partName}]\n${partDesc}`;
     const draft = await callGeminiJson(draftPrompt, customBudget, fastFallback, /4~9|22~26|35~39|40~45/.test(String(expectedRange || '')));
@@ -2224,7 +2238,7 @@ app.post('/api/korean-mock-generate/start', (req, res) => {
     id: jobId,
     status: 'running',
     pct: 3,
-    msg: 'v139 최신 라이브 모델 자동 감지 출제 엔진 시작...',
+    msg: 'v140 초고속·전면 지침 반영 엔진 시작...',
     createdAt: Date.now(),
     updatedAt: Date.now(),
     result: null,
@@ -2531,9 +2545,9 @@ async function discoverAvailableGeminiModels(apiKey, forceRefresh = false) {
       else if (id.includes('gemini-3.5')) s += 350;
       else if (id.includes('gemini-3')) s += 300;
       else if (id.includes('gemini-2.5')) s += 250;
-      if (id.includes('flash') && !id.includes('lite')) s += 45;
-      if (id.includes('neon') || id.includes('argon') || id.includes('carbon')) s += 40;
-      if (id.includes('pro')) s += 35;
+      if (id.includes('flash') && !id.includes('lite')) s += 60;
+      if (id.includes('neon') || id.includes('argon') || id.includes('carbon')) s += 50;
+      if (id.includes('pro')) s += 20;
       if (id.includes('hydrogen') || id.includes('lite')) s += 20;
       return s;
     };
@@ -2551,7 +2565,7 @@ const CACHED_MODELS = { vision: '', chat: '' };
 
 let mockOrch = null;
 try { mockOrch = require('./mock_orchestrator.js'); } catch (e) {}
-const adaptiveQueue = mockOrch ? new mockOrch.AdaptiveGeminiQueue(4, 500) : null;
+const adaptiveQueue = mockOrch ? new mockOrch.AdaptiveGeminiQueue(4, 350) : null;
 function enqueueGeminiTask(fn) {
   if (adaptiveQueue) return adaptiveQueue.enqueue(fn);
   return fn();

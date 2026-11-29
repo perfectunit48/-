@@ -8407,7 +8407,7 @@
                 window._korUpdateRealPartPct(pk, 100, `${lbl} 완료 (${donePartCount}/${totalParts} 파트)`);
               }
             };
-            await Promise.all([runWorker(0), runWorker(600), runWorker(1200), runWorker(1800)]);
+            await Promise.all([runWorker(0), runWorker(350), runWorker(700), runWorker(1050)]);
 
             setGenProgress(95, '최종 45문항 조판 및 표지 검증 중...');
             const allRaw = [
