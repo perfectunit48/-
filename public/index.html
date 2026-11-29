@@ -8333,7 +8333,7 @@
                       return pData.data.passages;
                     }
                     if (pData.status === 'error') {
-                      if (attempt < 3) { const is429 = /429/.test(String(pData.error || '')); await new Promise(r => setTimeout(r, is429 ? 10000 : 3000)); break; }
+                      if (attempt < 3) { const is429 = /429/.test(String(pData.error || '')); await new Promise(r => setTimeout(r, is429 ? 4000 : 2500)); break; }
                       throw new Error(pData.error || `${label} 생성 오류`);
                     }
                     if (!pRes.ok) {
@@ -8391,7 +8391,7 @@
               realPartPct[pk] = Math.max(Number(realPartPct[pk] || 0), Math.min(100, Number(pct || 0)));
               updateRealProgress(msgText);
             };
-            setGenProgress(1, `고속 4슬롯 병렬 출제 중 (0/${totalParts} 파트 완료)...`);
+            setGenProgress(1, `고속 3슬롯 분산 모델 출제 중 (0/${totalParts} 파트 완료)...`);
             let qIdx = 0;
             const runWorker = async (workerDelayMs) => {
               if (workerDelayMs) await new Promise(r => setTimeout(r, workerDelayMs));
@@ -8416,7 +8416,26 @@
                 }
               }
             };
-            await Promise.all([runWorker(0), runWorker(350), runWorker(700), runWorker(1050)]);
+            await Promise.all([runWorker(0), runWorker(400), runWorker(800)]);
+
+            const failedParts = partQueue.filter(([pk]) => !Array.isArray(completedMap[pk]) || completedMap[pk].length === 0);
+            if (failedParts.length > 0 && failedParts.length < totalParts) {
+              setGenProgress(88, `미완료 ${failedParts.length}개 파트 한도 회복 후 자동 재출제 중...`);
+              await new Promise(r => setTimeout(r, 6000));
+              for (const [pk, lbl] of failedParts) {
+                if (mySeq !== window._korMockSessionSeq) throw new Error('CANCELLED');
+                try {
+                  const recRes = await runSinglePartWithRetry(pk, lbl);
+                  if (Array.isArray(recRes) && recRes.length > 0) {
+                    completedMap[pk] = recRes;
+                    donePartCount++;
+                    window._korUpdateRealPartPct(pk, 100, `${lbl} 자동 복구 완료 (${donePartCount}/${totalParts} 파트)`);
+                  }
+                } catch (recErr) {
+                  if (recErr && recErr.message === 'CANCELLED') throw recErr;
+                }
+              }
+            }
 
             const allRaw = [
               ...(completedMap.p1 || []),
@@ -10107,7 +10126,7 @@
   </script>
 <script>
 (function(){
-  var CLIENT_APP_VERSION = 'v153';
+  var CLIENT_APP_VERSION = 'v155';
   var reloaded = false;
   function safeReload() {
     if (reloaded) return;
