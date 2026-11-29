@@ -1772,6 +1772,9 @@ ${userPrompt || '2027학년도 수능 국어와 동등한 최고 난이도·완�
         partErrors.push('JSON 파싱 실패');
       } else {
         if (r && r.error) partErrors.push(r.error);
+        if (r && r.error && /429/.test(r.error)) {
+          await new Promise(res => setTimeout(res, 12000));
+        }
         const rFallback = await callGeminiWithFallback(
           apiKey,
           { _fastThinking: true, _skipDiscover: true, _forceNonSse: true, _preferFast: true, _reqTimeoutMs: 42000, _thinkBudget: 0, contents: [{ parts: [{ text: promptText }] }], generationConfig: { temperature: 0.7, maxOutputTokens: 8192, responseMimeType: 'application/json' } },
@@ -2238,7 +2241,7 @@ app.post('/api/korean-mock-generate/start', (req, res) => {
     id: jobId,
     status: 'running',
     pct: 3,
-    msg: 'v146 429 방지·안정 완주 엔진 시작...',
+    msg: 'v148 네트워크·화면잠금 보호 출제 엔진 시작...',
     createdAt: Date.now(),
     updatedAt: Date.now(),
     result: null,
@@ -2519,7 +2522,7 @@ app.get('/api/health', async (req, res) => {
   } else {
     supabaseError = 'SUPABASE_URL 또는 SUPABASE_KEY 미설정';
   }
-  res.json({ ok: true, appVersion: 'v146', hasApiKey, hasSupabase: Boolean(sb), supabaseOk, supabaseError });
+  res.json({ ok: true, appVersion: 'v148', hasApiKey, hasSupabase: Boolean(sb), supabaseOk, supabaseError });
 });
 
 let CACHED_DISCOVERED_MODELS = { ts: 0, list: [] };
@@ -2569,7 +2572,7 @@ const CACHED_MODELS = { vision: '', chat: '' };
 
 let mockOrch = null;
 try { mockOrch = require('./mock_orchestrator.js'); } catch (e) {}
-const adaptiveQueue = mockOrch ? new mockOrch.AdaptiveGeminiQueue(3, 900) : null;
+const adaptiveQueue = mockOrch ? new mockOrch.AdaptiveGeminiQueue(2, 1800) : null;
 function enqueueGeminiTask(fn) {
   if (adaptiveQueue) return adaptiveQueue.enqueue(fn);
   return fn();
@@ -2703,10 +2706,11 @@ async function callGeminiWithFallback(apiKey, bodyObj, mode = 'vision') {
     if (ok) return ok;
     if (CACHED_MODELS[mode] === model && BAD_GEMINI_MODELS.has(model)) CACHED_MODELS[mode] = '';
     const lastErr = errors[errors.length - 1] || '';
-    await new Promise(r => setTimeout(r, lastErr.includes('429') ? Math.max(4500, Math.min(8000, retryWaitMs)) : 300));
+    await new Promise(r => setTimeout(r, lastErr.includes('429') ? Math.max(3000, Math.min(5000, retryWaitMs)) : 300));
   }
 
-  if (errors.length > 0 && mockOrch) {
+  const all429 = errors.length > 0 && errors.every(e => e.includes('429'));
+  if (errors.length > 0 && !all429 && mockOrch) {
     try {
       const pyRes = await mockOrch.runPythonWorker({ apiKey, models: order, bodyObj: cleanBaseBody, timeoutSec: 22 }, 25000);
       if (pyRes && pyRes.ok && pyRes.text) {
