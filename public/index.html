@@ -7615,7 +7615,7 @@
           const bq = (b && b.questions && b.questions[0] && Number(b.questions[0].no)) || Number((String(b && (b.range || b.header) || '').match(/(\d+)/) || [])[1] || 99);
           return aq - bq;
         });
-        const serifFont = "'Noto Serif KR','Batang','바탕','Nanum Myeongjo',serif";
+        const serifFont = "'HCR Batang','함초롬바탕','Noto Serif KR','Batang','바탕','Nanum Myeongjo',serif";
         const sansFont = "'Noto Sans KR','Malgun Gothic','Apple SD Gothic Neo',sans-serif";
 
         const autoUnderlineMarkers = (htmlStr) => {
@@ -7689,7 +7689,7 @@
               if (isMine) {
                 return `<div style="display:flex;justify-content:flex-end;align-items:flex-end;gap:4px;margin-bottom:6px;">
                   ${m.time ? `<span style="font-size:8.5px;color:#475569;flex-shrink:0;">${esc(m.time)}</span>` : ''}
-                  <div style="max-width:78%;border:1px solid #d4b800;border-radius:10px 2px 10px 10px;padding:4.5px 8px;background:#fef08a;font-size:10.4px;line-height:1.42;color:#111;word-break:normal;overflow-wrap:break-word;">${esc(m.text || '')}</div>
+                  <div style="max-width:78%;border:1px solid #d4b800;border-radius:10px 2px 10px 10px;padding:6px 10px;background:#fef08a;font-size:10.6px;line-height:1.48;color:#111;word-break:normal;overflow-wrap:break-word;">${esc(m.text || '')}</div>
                 </div>`;
               }
               return `<div style="display:flex;align-items:flex-start;gap:5px;margin-bottom:6px;">
@@ -7697,7 +7697,7 @@
                 <div style="max-width:78%;">
                   <div style="font-weight:700;font-size:9.5px;color:#1e293b;margin-bottom:1px;">${esc(sName)}</div>
                   <div style="display:flex;align-items:flex-end;gap:4px;">
-                    <div style="border:1px solid #94a3b8;border-radius:2px 10px 10px 10px;padding:4.5px 8px;background:#ffffff;font-size:10.4px;line-height:1.42;color:#111;word-break:normal;overflow-wrap:break-word;">${esc(m.text || '')}</div>
+                    <div style="border:1px solid #94a3b8;border-radius:2px 10px 10px 10px;padding:6px 10px;background:#ffffff;font-size:10.6px;line-height:1.48;color:#111;word-break:normal;overflow-wrap:break-word;">${esc(m.text || '')}</div>
                     ${m.time ? `<span style="font-size:8.5px;color:#475569;flex-shrink:0;">${esc(m.time)}</span>` : ''}
                   </div>
                 </div>
@@ -7714,7 +7714,7 @@
 
           if (vis.type === 'webpage') {
             const cmts = Array.isArray(vis.comments) && vis.comments.length
-              ? `<div style="border-top:1px dashed #94a3b8;margin-top:5px;padding-top:4px;font-size:10px;color:#334155;">${vis.comments.map(c => `<div>• ${esc(c)}</div>`).join('')}</div>`
+              ? `<div style="border-top:1px dashed #94a3b8;margin-top:5px;padding-top:4px;font-size:10px;color:#334155;">${vis.comments.map(c => `<div style="display:flex;gap:4px;margin-top:2px;"><span>•</span><span>${esc(String(c || '').replace(/^\s*[•\-*]\s*/, ''))}</span></div>`).join('')}</div>`
               : '';
             return `<div style="margin:7px 0;border:1.2px solid #111;background:#fff;break-inside:avoid;font-family:${sansFont};">
               <div style="background:#f1f5f9;border-bottom:1px solid #111;padding:3px 8px;font-size:10px;font-weight:700;display:flex;justify-content:space-between;">
@@ -7929,25 +7929,25 @@
           const maxChoiceLen = Math.max(0, ...choicesArr.map(c => String(c || '').trim().length));
           let chHtml = '';
           if (choicesArr.length === 5 && maxChoiceLen <= 11 && choicesArr.every(c => !/\n/.test(c))) {
-            chHtml = `<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2px 6px;margin-top:3px;font-family:${serifFont};font-size:11.4px;line-height:1.52;">` +
+            chHtml = `<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2px 6px;margin-top:3px;font-family:${serifFont};font-size:11.7px;line-height:1.56;">` +
               choicesArr.map(c => `<div style="white-space:nowrap;">${fmtInline(c)}</div>`).join('') +
               `</div>`;
           } else if (choicesArr.length === 5 && maxChoiceLen <= 18 && choicesArr.every(c => !/\n/.test(c))) {
-            chHtml = `<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px 8px;margin-top:3px;font-family:${serifFont};font-size:11.4px;line-height:1.52;">` +
+            chHtml = `<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px 8px;margin-top:3px;font-family:${serifFont};font-size:11.7px;line-height:1.56;">` +
               choicesArr.map(c => `<div>${fmtInline(c)}</div>`).join('') +
               `</div>`;
           } else {
             chHtml = `<div style="margin-top:4px;">` + choicesArr.map(c => {
               const cm = String(c || '').trim().match(/^([①②③④⑤])\s*([\s\S]*)$/);
               if (cm) {
-                return `<div style="display:flex;align-items:flex-start;gap:4px;font-family:${serifFont};line-height:1.54;margin-top:2px;font-size:11.4px;"><span style="width:1.15em;flex-shrink:0;">${cm[1]}</span><span style="flex:1;text-align:justify;word-break:normal;overflow-wrap:break-word;">${fmtInline(cm[2])}</span></div>`;
+                return `<div style="display:flex;align-items:flex-start;gap:4px;font-family:${serifFont};line-height:1.56;margin-top:2px;font-size:11.7px;"><span style="width:1.15em;flex-shrink:0;">${cm[1]}</span><span style="flex:1;text-align:justify;word-break:normal;overflow-wrap:break-word;">${fmtInline(cm[2])}</span></div>`;
               }
-              return `<div style="font-family:${serifFont};padding-left:1.35em;text-indent:-1.35em;line-height:1.54;margin-top:2px;font-size:11.4px;text-align:justify;">${fmtInline(c)}</div>`;
+              return `<div style="font-family:${serifFont};padding-left:1.35em;text-indent:-1.35em;line-height:1.56;margin-top:2px;font-size:11.7px;text-align:justify;">${fmtInline(c)}</div>`;
             }).join('') + `</div>`;
           }
 
-          return `<div style="margin-top:16px;break-inside:avoid;">
-            <div style="font-family:${serifFont};font-weight:500;font-size:11.4px;line-height:1.52;text-align:justify;word-break:normal;overflow-wrap:break-word;">${fmtInline(stemTxt)}${pts}</div>
+          return `<div style="margin-top:14px;break-inside:avoid;page-break-inside:avoid;">
+            <div style="font-family:${serifFont};font-weight:500;font-size:11.7px;line-height:1.56;text-align:justify;word-break:normal;overflow-wrap:break-word;">${fmtInline(stemTxt)}${pts}</div>
             ${standaloneVisHtml}
             ${boxHtml}
             ${chHtml}
@@ -8126,7 +8126,7 @@
           u.h = Math.max(16, d.getBoundingClientRect().height);
           u.topTrim = u.isGapTarget ? 18 : (u.isPassageStart ? 22 : 0);
           // If a single question is very tall (> 430px), split into [stem+box] and [choices] so columns never leave huge blank gaps
-          if (u.isGapTarget && u.qObj && u.h > 280) {
+          if (u.isGapTarget && u.qObj && u.h > 920) {
             const qNoC = Object.assign({}, u.qObj, { choices: [] });
             const topPart = renderQuestionHtml(qNoC);
             const chOnlyM = u.html.match(/(<div style="margin-top:(?:3|4)px;">[\s\S]*<\/div>)\s*<\/div>\s*$/);
@@ -8213,7 +8213,7 @@
 
           let headerHtml = '';
           if (isFirst || pgObj.isElectiveStart) {
-            const areaTitle = pgObj.isElectiveStart ? `국어 영역(${esc(data.elective)})` : '국어 영역';
+            const areaTitle = (pgObj.isElectiveStart || pgObj.isElective) ? `국어 영역(${esc(data.elective)})` : '국어 영역';
             headerHtml = `<div style="margin-bottom:4px;font-family:${sansFont};">
               <div style="display:grid;grid-template-columns:1fr auto 1fr;align-items:center;margin-bottom:3px;">
                 <span></span>
@@ -10168,7 +10168,7 @@
   </script>
 <script>
 (function(){
-  var CLIENT_APP_VERSION = 'v164';
+  var CLIENT_APP_VERSION = 'v165';
   var reloaded = false;
   function safeReload() {
     if (reloaded) return;
