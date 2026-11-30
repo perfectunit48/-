@@ -7596,7 +7596,9 @@
           const norm = String(v || '')
             .replace(/『([^』\n]{1,40})』/g, "'$1'")
             .replace(/<\s*보\s+기\s*>/g, '<보기>')
-            .replace(/\[\s*보\s+기\s*\]/g, '<보기>');
+            .replace(/\[\s*보\s+기\s*\]/g, '<보기>')
+            .replace(/\$\s*\[([A-D])\]\s*\\lfloor\s*\$/gi, '[$1]')
+            .replace(/\$([^$\n]{1,30})\$/g, (_, m) => m.replace(/\^\{\\circ\}/g, '°').replace(/_\{([^}]+)\}/g, '_$1'));
           const base = esc(norm)
             .replace(/&lt;u&gt;([\s\S]*?)&lt;\/u&gt;/gi, '<span style="text-decoration:underline;text-underline-offset:3px;">$1</span>');
           if (isPassage) {
@@ -7846,6 +7848,15 @@
             </div>`;
           }
 
+          if (vis.type === 'svg' && typeof vis.svg === 'string' && vis.svg.trim()) {
+            const safeSvg = vis.svg.replace(/<\s*script[\s\S]*?<\/\s*script>/gi, '').replace(/\son[a-z]+\s*=\s*(['"]).*?\1/gi, '');
+            return `<div style="position:relative;overflow:hidden;margin:7px 0;border:1px solid #111;padding:6px 8px;background:#fff;break-inside:avoid;page-break-inside:avoid;">
+              ${titleHtml}
+              <div style="position:relative;width:100%;overflow:hidden;">${safeSvg}</div>
+              ${capHtml}
+            </div>`;
+          }
+
           if (vis.type === 'diagram' && Array.isArray(vis.nodes) && vis.nodes.length) {
             const nodes = vis.nodes.slice(0, 4);
             const flowHtml = nodes.map((nd, i) => {
@@ -7967,7 +7978,7 @@
             }).join('') + `</div>`;
           }
 
-          return `<div style="margin-top:14px;break-inside:avoid;page-break-inside:avoid;">
+          return `<div style="margin-top:12px;break-inside:avoid;page-break-inside:avoid;">
             <div style="font-family:${serifFont};font-weight:500;font-size:11.7px;line-height:1.56;text-align:justify;word-break:normal;overflow-wrap:break-word;">${fmtInline(stemTxt)}${pts}</div>
             ${standaloneVisHtml}
             ${boxHtml}
@@ -10186,7 +10197,7 @@
   </script>
 <script>
 (function(){
-  var CLIENT_APP_VERSION = 'v166';
+  var CLIENT_APP_VERSION = 'v167';
   var reloaded = false;
   function safeReload() {
     if (reloaded) return;
