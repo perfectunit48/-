@@ -2465,7 +2465,7 @@ app.post('/api/korean-mock-generate/start', (req, res) => {
     id: jobId,
     status: 'running',
     pct: 3,
-    msg: 'v159 Gemini+OpenRouter+GitHub 3중 하이브리드 시작...',
+    msg: 'v160 초고속 전환·Gemini 자동복귀 하이브리드 시작...',
     createdAt: Date.now(),
     updatedAt: Date.now(),
     result: null,
@@ -2829,7 +2829,7 @@ app.get('/api/health', async (req, res) => {
   }
   const hasOpenRouter = Boolean((process.env.OPENROUTER_API_KEY || '').trim());
   const hasGitHubModels = Boolean((process.env.GITHUB_MODELS_TOKEN || process.env.GITHUB_TOKEN || '').trim());
-  res.json({ ok: true, appVersion: 'v159', hasApiKey, hasOpenRouter, hasGitHubModels, hasSupabase: Boolean(sb), supabaseOk, supabaseError });
+  res.json({ ok: true, appVersion: 'v160', hasApiKey, hasOpenRouter, hasGitHubModels, hasSupabase: Boolean(sb), supabaseOk, supabaseError });
 });
 
 let CACHED_DISCOVERED_MODELS = { ts: 0, list: [] };
@@ -2877,6 +2877,7 @@ async function discoverAvailableGeminiModels(apiKey, forceRefresh = false) {
 
 const CACHED_MODELS = { vision: '', chat: '' };
 const MODEL_COOLDOWN_UNTIL = {};
+let GEMINI_GLOBAL_COOLDOWN_UNTIL = 0;
 
 async function callOpenRouterChat(promptOrMessages, opts = {}) {
   const orKey = (process.env.OPENROUTER_API_KEY || '').trim();
@@ -2893,7 +2894,7 @@ async function callOpenRouterChat(promptOrMessages, opts = {}) {
   const messages = Array.isArray(promptOrMessages)
     ? promptOrMessages
     : [{ role: 'user', content: String(promptOrMessages || '') }];
-  const timeoutMs = Number(opts.timeoutMs || 40000);
+  const timeoutMs = Number(opts.timeoutMs || 25000);
   const errors = [];
   for (const model of [...new Set(candidates)]) {
     const ctrl = new AbortController();
@@ -3176,56 +3177,73 @@ async function callGeminiWithFallback(apiKey, bodyObj, mode = 'vision') {
     return null;
   };
 
-  for (const model of order) {
-    if (onModelStatus && model === order[0]) onModelStatus(`고품질 AI(${model}) 출제 중...`);
-    const ok = await tryModel(model);
-    if (ok) return ok;
-    if (CACHED_MODELS[mode] === model && BAD_GEMINI_MODELS.has(model)) CACHED_MODELS[mode] = '';
-    const lastErr = errors[errors.length - 1] || '';
-    await new Promise(r => setTimeout(r, lastErr.includes('429') ? 350 : 300));
+  const hasAuxEngine = Boolean((process.env.OPENROUTER_API_KEY || process.env.GITHUB_MODELS_TOKEN || process.env.GITHUB_TOKEN || '').trim());
+  const hasBinaryInput = Array.isArray(cleanBaseBody.contents) && cleanBaseBody.contents.some(c => Array.isArray(c.parts) && c.parts.some(pt => pt && pt.inline_data));
+  const skipGeminiNow = hasAuxEngine && !hasBinaryInput && Date.now() < GEMINI_GLOBAL_COOLDOWN_UNTIL;
+
+  if (!skipGeminiNow) {
+    const tryOrder = (hasAuxEngine && !hasBinaryInput) ? order.slice(0, 2) : order;
+    for (const model of tryOrder) {
+      if (onModelStatus && model === tryOrder[0]) onModelStatus(`주 엔진(Gemini ${model}) 출제 중...`);
+      const ok = await tryModel(model);
+      if (ok) {
+        GEMINI_GLOBAL_COOLDOWN_UNTIL = 0;
+        return ok;
+      }
+      if (CACHED_MODELS[mode] === model && BAD_GEMINI_MODELS.has(model)) CACHED_MODELS[mode] = '';
+      const lastErr = errors[errors.length - 1] || '';
+      await new Promise(r => setTimeout(r, (hasAuxEngine && lastErr.includes('429')) ? 150 : 300));
+    }
+  } else {
+    errors.push('Gemini 45초 회복 대기 중(즉시 보조 전환)');
   }
 
   const all429 = errors.length > 0 && errors.every(e => e.includes('429'));
-  if (all429) {
-    const minLeft = Math.min(...order.map(m => Math.max(0, (MODEL_COOLDOWN_UNTIL[m] || 0) - Date.now())));
-    const waitMs = Math.max(3000, Math.min(12000, minLeft + 400));
-    if (onModelStatus) onModelStatus(`API 한도 회복 중 (${Math.ceil(waitMs / 1000)}초 후 자동 재개)...`);
-    await new Promise(r => setTimeout(r, waitMs));
-    const sortedCool = [...order].sort((a, b) => (MODEL_COOLDOWN_UNTIL[a] || 0) - (MODEL_COOLDOWN_UNTIL[b] || 0));
-    for (const model of sortedCool.slice(0, 2)) {
-      const ok2 = await tryModel(model);
-      if (ok2) return ok2;
-      await new Promise(r => setTimeout(r, 500));
-    }
-  }
-  if (errors.length > 0 && !all429 && mockOrch) {
-    try {
-      const pyRes = await mockOrch.runPythonWorker({ apiKey, models: order, bodyObj: cleanBaseBody, timeoutSec: 22 }, 25000);
-      if (pyRes && pyRes.ok && pyRes.text) {
-        return { text: pyRes.text, model: pyRes.model || order[0], error: '' };
+  if (all429 && hasAuxEngine && !hasBinaryInput) {
+    // Immediately enter 45s Gemini cooldown and jump straight to OpenRouter/GitHub Models without 12s sleep!
+    // After 45s, the next request automatically tries primary Gemini again.
+    GEMINI_GLOBAL_COOLDOWN_UNTIL = Date.now() + 45000;
+  } else {
+    if (all429) {
+      const minLeft = Math.min(...order.map(m => Math.max(0, (MODEL_COOLDOWN_UNTIL[m] || 0) - Date.now())));
+      const waitMs = Math.max(3000, Math.min(12000, minLeft + 400));
+      if (onModelStatus) onModelStatus(`API 한도 회복 중 (${Math.ceil(waitMs / 1000)}초 후 자동 재개)...`);
+      await new Promise(r => setTimeout(r, waitMs));
+      const sortedCool = [...order].sort((a, b) => (MODEL_COOLDOWN_UNTIL[a] || 0) - (MODEL_COOLDOWN_UNTIL[b] || 0));
+      for (const model of sortedCool.slice(0, 2)) {
+        const ok2 = await tryModel(model);
+        if (ok2) { GEMINI_GLOBAL_COOLDOWN_UNTIL = 0; return ok2; }
+        await new Promise(r => setTimeout(r, 500));
       }
-    } catch (e) {}
-  }
-  const has404 = errors.some(e => e.includes('404'));
-  if ((!bodyObj?._skipDiscover || has404) && Date.now() - startedAt < 85000) {
-    const discovered = await discoverAvailableGeminiModels(apiKey, has404);
-    const extraModels = discovered.filter(m => !order.includes(m) && !/image|tts|audio|embedding/i.test(m)).slice(0, 3);
-    for (const model of extraModels) {
-      if (Date.now() - startedAt > 90000) break;
-      const ok = await tryModel(model);
-      if (ok) return ok;
-      const lastErr = errors[errors.length - 1] || '';
-      await new Promise(r => setTimeout(r, lastErr.includes('429') ? 1500 : 300));
     }
-  }
-
-  // Final 429 cooldown retry on earliest-ready live model if within budget
-  if (errors.some(e => e.includes('429')) && (Date.now() - startedAt < 92000)) {
-    const bestLive = [...order].filter(m => !BAD_GEMINI_MODELS.has(m)).sort((a, b) => (MODEL_COOLDOWN_UNTIL[a] || 0) - (MODEL_COOLDOWN_UNTIL[b] || 0))[0];
-    if (bestLive) {
-      await new Promise(r => setTimeout(r, 3500));
-      const retryOk = await tryModel(bestLive);
-      if (retryOk) return retryOk;
+    if (errors.length > 0 && !all429 && mockOrch) {
+      try {
+        const pyRes = await mockOrch.runPythonWorker({ apiKey, models: order, bodyObj: cleanBaseBody, timeoutSec: 22 }, 25000);
+        if (pyRes && pyRes.ok && pyRes.text) {
+          GEMINI_GLOBAL_COOLDOWN_UNTIL = 0;
+          return { text: pyRes.text, model: pyRes.model || order[0], error: '' };
+        }
+      } catch (e) {}
+    }
+    const has404 = errors.some(e => e.includes('404'));
+    if ((!bodyObj?._skipDiscover || has404) && Date.now() - startedAt < 85000) {
+      const discovered = await discoverAvailableGeminiModels(apiKey, has404);
+      const extraModels = discovered.filter(m => !order.includes(m) && !/image|tts|audio|embedding/i.test(m)).slice(0, 3);
+      for (const model of extraModels) {
+        if (Date.now() - startedAt > 90000) break;
+        const ok = await tryModel(model);
+        if (ok) { GEMINI_GLOBAL_COOLDOWN_UNTIL = 0; return ok; }
+        const lastErr = errors[errors.length - 1] || '';
+        await new Promise(r => setTimeout(r, lastErr.includes('429') ? 1500 : 300));
+      }
+    }
+    if (!hasAuxEngine && errors.some(e => e.includes('429')) && (Date.now() - startedAt < 92000)) {
+      const bestLive = [...order].filter(m => !BAD_GEMINI_MODELS.has(m)).sort((a, b) => (MODEL_COOLDOWN_UNTIL[a] || 0) - (MODEL_COOLDOWN_UNTIL[b] || 0))[0];
+      if (bestLive) {
+        await new Promise(r => setTimeout(r, 3500));
+        const retryOk = await tryModel(bestLive);
+        if (retryOk) { GEMINI_GLOBAL_COOLDOWN_UNTIL = 0; return retryOk; }
+      }
     }
   }
 
