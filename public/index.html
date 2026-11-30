@@ -7655,11 +7655,32 @@
           return `<p style="text-indent:1em;margin:0;padding:0 0 5px 0;text-align:justify;word-break:normal;overflow-wrap:break-word;">${inl2}</p>`;
         };
 
-        const fmtBody = (raw) => String(raw || '')
-          .split(/\n+/)
-          .map(pr => fmtParagraph(pr, false))
-          .filter(Boolean)
-          .join('');
+        const fmtBody = (raw) => {
+          const text = String(raw || '');
+          const lines = text.split(/\n/);
+          const out = [];
+          let i = 0;
+          while (i < lines.length) {
+            const ln = lines[i].trim();
+            if (ln.includes('|') && i + 1 < lines.length && /^\|?[\s:\-|]+\|?$/.test(lines[i + 1].trim()) && lines[i + 1].includes('-')) {
+              const splitRow = (r) => r.replace(/^\|/, '').replace(/\|$/, '').split('|').map(c => c.trim());
+              const headers = splitRow(ln);
+              i += 2;
+              const rows = [];
+              while (i < lines.length && lines[i].trim().includes('|')) {
+                rows.push(splitRow(lines[i].trim()));
+                i++;
+              }
+              const ths = headers.map(hd => `<th style="border:1px solid #000;background:#f1f5f9;padding:3px 5px;font-weight:700;text-align:center;">${fmtInline(hd)}</th>`).join('');
+              const trs = rows.map(rw => `<tr>${rw.map(cl => `<td style="border:1px solid #000;padding:3px 5px;text-align:center;">${fmtInline(cl)}</td>`).join('')}</tr>`).join('');
+              out.push(`<table style="width:100%;border-collapse:collapse;border:1px solid #000;margin:6px 0;font-family:${sansFont};font-size:10.3px;"><thead><tr>${ths}</tr></thead><tbody>${trs}</tbody></table>`);
+              continue;
+            }
+            if (ln) out.push(fmtParagraph(ln, false));
+            i++;
+          }
+          return out.join('');
+        };
 
         const renderKiceVisual = (vis) => {
           if (!vis || typeof vis !== 'object' || !vis.type) return '';
@@ -8064,8 +8085,8 @@
               const isFirstP = pi === 0;
               const isLastP = (pi === mergedParas.length - 1) && !hasPVis;
               const bTop = isFirstP ? 'border-top:1px solid #111;padding-top:6px;' : 'padding-top:0;';
-              const bBot = isLastP ? 'border-bottom:1px solid #111;padding-bottom:6px;margin-bottom:24px;' : 'padding-bottom:0;';
-              const boxStyle = `display:flow-root;border-left:1px solid #111;border-right:1px solid #111;padding-left:8px;padding-right:8px;background:#fff;${bTop}${bBot}font-family:${serifFont};font-size:11.2px;line-height:1.78;text-align:justify;`;
+              const bBot = isLastP ? 'border-bottom:1px solid #111;padding-bottom:6px;margin-bottom:14px;' : 'padding-bottom:0;';
+              const boxStyle = `display:flow-root;border-left:1px solid #111;border-right:1px solid #111;padding-left:8px;padding-right:8px;background:#fff;${bTop}${bBot}font-family:${serifFont};font-size:11.5px;line-height:1.58;letter-spacing:-0.025em;text-align:justify;`;
               const lblHtml = pObj.label ? fmtParagraph(pObj.label, true) : '';
               let innerHtml = fmtParagraph(pr, true);
               if (pObj.cont) innerHtml = innerHtml.replace('text-indent:1em;', 'text-indent:0;');
@@ -8086,7 +8107,7 @@
               units.push({ isElective, html: `<div style="${visBoxStyle}">${renderKiceVisual(pv)}</div>` });
             });
           }
-          const qs = Array.isArray(p.questions) ? p.questions : [];
+          const qs = (Array.isArray(p.questions) ? [...p.questions] : []).sort((a, b) => Number(a && a.no || 0) - Number(b && b.no || 0));
           qs.forEach((q, qIdx) => {
             const qFullHtml = renderQuestionHtml(q);
             units.push({ isElective: Number(q.no || firstQ) >= 35, isGapTarget: true, qObj: q, html: qFullHtml });
@@ -8220,7 +8241,7 @@
                 <span style="font-size:13.5px;font-weight:800;letter-spacing:-0.02em;">${esc((data.title || "2027학년도 대학수학능력시험 모의고사").trim())}${/문제지$/.test((data.title || "").trim()) ? "" : " 문제지"}</span>
                 <span style="text-align:right;font-size:21px;font-weight:900;line-height:1;">${displayCornerNo}</span>
               </div>
-              <div style="display:grid;grid-template-columns:1fr auto 1fr;align-items:center;padding-bottom:7px;border-bottom:1.5px solid #000;">
+              <div style="display:grid;grid-template-columns:1fr auto 1fr;align-items:center;padding-bottom:7px;border-bottom:3px double #000;">
                 <div><span style="display:inline-block;border:1.2px solid #000;border-radius:999px;padding:2px 15px;font-size:12.5px;font-weight:800;">제 1 교시</span></div>
                 <div style="font-size:${pgObj.isElectiveStart ? '21px' : '26px'};font-weight:900;letter-spacing:${pgObj.isElectiveStart ? '0.08em' : '0.35em'};padding-left:${pgObj.isElectiveStart ? '0.08em' : '0.35em'};text-align:center;">${areaTitle}</div>
                 <div style="text-align:right;"><span style="display:inline-block;background:#000;color:#fff;padding:3px 12px;font-size:14px;font-weight:900;">홀수형</span></div>
@@ -8272,10 +8293,7 @@
               }
             });
             flushP();
-            const shouldSpread = blocks.length >= 2 && colH >= maxH * 0.68 && spare <= 155;
-            const wrapStyle = shouldSpread
-              ? 'height:100%;display:flex;flex-direction:column;justify-content:space-between;'
-              : 'display:flex;flex-direction:column;justify-content:flex-start;';
+            const wrapStyle = 'display:flex;flex-direction:column;justify-content:flex-start;';
             return `<div style="${wrapStyle}">${blocks.map(b => `<div>${b.html}</div>`).join('')}</div>`;
           };
           const col1Html = justifyColHtml(pgObj.col1, isFirst || pgObj.isElectiveStart);
@@ -10168,7 +10186,7 @@
   </script>
 <script>
 (function(){
-  var CLIENT_APP_VERSION = 'v165';
+  var CLIENT_APP_VERSION = 'v166';
   var reloaded = false;
   function safeReload() {
     if (reloaded) return;
