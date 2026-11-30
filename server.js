@@ -2026,17 +2026,17 @@ ${userPrompt || '2027학년도 수능 국어와 동등한 최고 난이도·완�
       ? `당신은 KICE 수능 국어 독서 출제위원입니다(1컷 84~91점, [3점] 포함).
 [필수 규칙]
 1) 분량·문단(실제 기출과 동일): [1~3] 1,250~1,450자 3문단(2·3문단에 ㉠ <u>구절</u>·㉡ <u>구절</u>·㉢ <u>구절</u> 밑줄 필수, <보기> 1개, 어휘 금지) / [4~9] (가) 3문단 1,350자([A] 포함)+(나) 4문단 1,450자=2,800자+(나) 첫 문장 접속부사 금지+<보기> 2개+9번 다의어(ⓐ 지문 1곳 표기, 선지 ①~⑤ <u>단어</u>, box:"") / [10~13] 5문단 1,950~2,150자+<보기> 1개+13번 바꿔쓰기(ⓐ~ⓔ, 선지 "① ⓐ: 한자어(漢字)", [학습 활동] 금지) / [14~17] 4~5문단 1,950~2,150자+<보기> 1개(17번 사례형 6~7문장 320자+ [3점], 어휘 금지).
-2) 영단어 병기 절대 금지(DNA·GDP 등 대문자 약어만 허용). 겹낫표(『...』) 금지·작은따옴표('...')만 사용. 발문/선지/box 내 볼드 금지 및 "<보 기>" 띄어쓰기 금지("<보기>"로만 표기). 비기출 발문("ㄱ과 ㄴ의 문맥적 의미...", 포괄적 원리 묻기) 금지. 지문 속 ㉠~㉤/ⓐ~ⓔ는 본문에 <u>로 실제 표기.
+2) 영단어 병기 절대 금지(DNA·GDP 등 대문자 약어만 허용). '무조건/완전히/오직/항상/절대' 같은 극단적 오답 표현 금지(인과 역전·조건 누락·주체 치환 등 정교한 함정 출제). 13번 ⓐ~ⓔ는 본문에 각 1회만 표기하고 선지는 본문 단어 그대로 쓰지 말고 다른 한자어/유의어(① ⓐ: 소요(所要)된다)로 제시. 겹낫표(『...』) 금지·작은따옴표('...')만 사용. 발문/선지/box 내 볼드 금지 및 "<보 기>" 띄어쓰기 금지("<보기>"로만 표기). 비기출 발문("ㄱ과 ㄴ의 문맥적 의미...", 포괄적 원리 묻기) 금지. 지문 속 ㉠~㉤/ⓐ~ⓔ는 본문에 <u>로 실제 표기.
 [시드/요청] ${uniquePromptSeed}
 ${userPrompt || ''}
 JSON(header·visual:null·points·①~⑤번호 생략 가능—서버 자동 조립): {"passages":[{"range":"[1~3]","body":"본문(\\n\\n 문단 구분)","questions":[{"no":1,"stem":"1. 발문","box":"","choices":["선지1","선지2","선지3","선지4","선지5"],"answer":"③","explain":"핵심 근거(15자)"}]}]}`
       : (isLitPart
         ? `당신은 KICE 수능 국어 문학 출제위원입니다(1컷 84~91점, [3점] 포함).
 [필수 규칙]
-1) 비기출 참신 작품만 선정(레디메이드 인생·무진기행·장마·메밀꽃 필 무렵·봄봄·동백꽃·소나기·운수 좋은 날·날개·광장·난장이가 쏘아올린 작은 공·서시·별 헤는 밤·진달래꽃·사미인곡·속미인곡·관동별곡·춘향전·심청전·흥부전·홍길동전·구운몽·유충렬전 금지). 모든 개별 작품 끝에 "- 작가명, 「작품명」 -" 필수.
+1) 반드시 한국 문학사에 실존하는 실제 작품·실제 작가·정확한 문학사적 사실만 사용(AI 창작 가짜 시/소설·유파 오기 절대 금지), 단 수능·평가원 기출 빈출작(레디메이드 인생·무진기행·장마·메밀꽃 필 무렵·봄봄·동백꽃·소나기·운수 좋은 날·날개·광장·난장이가 쏘아올린 작은 공·서시·별 헤는 밤·진달래꽃·사미인곡·속미인곡·관동별곡·춘향전·심청전·흥부전·홍길동전·구운몽·유충렬전 금지). 모든 개별 작품 끝에 "- 작가명, 「작품명」 -" 필수.
 2) [22~26] (가) 시+(나) 시+(다) 수필 3작품, 특히 (다) 수필은 1,050~1,350자(4~5문단) 1.5배 분량으로 총 2,600자+ 작성. [18~21]·[27~30] 2,400~2,800자.
 3) 지문 핵심 시어·구절 4~8개는 <b>...</b> 진하게. 발문·<보기>·선지 내 볼드 금지·작은따옴표('...')만 사용(겹낫표·슬래시(/)·"<보 기>" 띄어쓰기 금지).
-4) 금지 유형: 문학 문맥적 의미(① (가)의 발치:...), 이질적인 것은?, ⓐ~ⓔ 감상노트, 비대칭 비교("(가)의 '그러나'와 (나)의 시상 전개..."). 인라인 밑줄 문장은 ㉠ <u>...</u> 사용([A]는 여러 줄 대괄호 구간만).
+4) '무조건/완전히/오직/절대' 같은 뻔한 극단적 오답 금지. 금지 유형: 문학 문맥적 의미(① (가)의 발치:...), 이질적인 것은?, ⓐ~ⓔ 감상노트, 비대칭 비교("(가)의 '그러나'와 (나)의 시상 전개..."). 인라인 밑줄 문장은 ㉠ <u>...</u> 사용([A]는 여러 줄 대괄호 구간만).
 [시드/요청] ${uniquePromptSeed}
 ${userPrompt || ''}
 JSON(header·visual:null·points·①~⑤번호 생략 가능—서버 자동 조립): {"passages":[{"range":"[18~21]","body":"본문(\\n\\n 문단 구분)","questions":[{"no":18,"stem":"18. 발문","box":"","choices":["선지1","선지2","선지3","선지4","선지5"],"answer":"③","explain":"핵심 근거(15자)"}]}]}`
@@ -2465,7 +2465,7 @@ app.post('/api/korean-mock-generate/start', (req, res) => {
     id: jobId,
     status: 'running',
     pct: 3,
-    msg: 'v156 보안 강화·초경량 분산 출제 시작...',
+    msg: 'v159 Gemini+OpenRouter+GitHub 3중 하이브리드 시작...',
     createdAt: Date.now(),
     updatedAt: Date.now(),
     result: null,
@@ -2572,6 +2572,90 @@ app.post('/api/korean-mock-generate/finalize', async (req, res) => {
       return Object.assign({}, p, { header: rawHdr, body: rawBody, questions: qs });
     }).filter(p => p.questions.length > 0 || (p.body && p.body.length > 50))
       .sort((a, b) => ((a.questions[0] && a.questions[0].no) || 99) - ((b.questions[0] && b.questions[0].no) || 99));
+    // Deduplicate ⓐ~ⓔ in 바꿔 쓰기 passages & fix bold-only ⓐ target word
+    passages.forEach(p => {
+      const qs = p.questions || [];
+      const qSub = qs.find(qq => /바꿔\s*쓰기/.test(String(qq && qq.stem || '')));
+      if (qSub && p.body) {
+        const seenSym = new Set();
+        p.body = p.body.replace(/([ⓐ-ⓔ])/g, (m, sym) => {
+          if (seenSym.has(sym)) return '';
+          seenSym.add(sym);
+          return sym;
+        });
+      }
+      const qCtx = qs.find(qq => /문맥상\s*ⓐ/.test(String(qq && qq.stem || '')) && !/바꿔\s*쓰기/.test(String(qq && qq.stem || '')));
+      if (qCtx && p.body && !p.body.includes('ⓐ')) {
+        const bm = p.body.match(/<b>([가-힣]{2,6})<\/b>/);
+        if (bm) {
+          p.body = p.body.replace(bm[0], `ⓐ<u>${bm[1]}</u>`);
+        }
+      }
+    });
+
+    // Rebalance answer distribution (①~⑤) across all non-fixed-order questions
+    const CIRC_ANS = ['①', '②', '③', '④', '⑤'];
+    const allQsForBal = passages.flatMap(p => p.questions || []);
+    const ansCounts = [0, 0, 0, 0, 0];
+    allQsForBal.forEach(q => {
+      const idx = CIRC_ANS.indexOf(String(q.answer || '').trim());
+      if (idx >= 0) ansCounts[idx]++;
+    });
+    let prevAnsIdx = -1, streak = 0;
+    allQsForBal.forEach(q => {
+      const stemStr = String(q.stem || '');
+      const isFixedOrder = /바꿔\s*쓰기/.test(stemStr) || (Array.isArray(q.choices) && q.choices.every((c, i) => new RegExp(['ⓐ','ⓑ','ⓒ','ⓓ','ⓔ'][i]).test(String(c))));
+      const curIdx = CIRC_ANS.indexOf(String(q.answer || '').trim());
+      if (curIdx < 0 || !Array.isArray(q.choices) || q.choices.length !== 5) return;
+      if (!isFixedOrder) {
+        const avg = Math.max(1, Math.floor(allQsForBal.length / 5));
+        const tooMany = ansCounts[curIdx] > avg + 1;
+        const tooStreak = (curIdx === prevAnsIdx && streak >= 2);
+        if (tooMany || tooStreak) {
+          let targetIdx = ansCounts.indexOf(Math.min(...ansCounts));
+          if (targetIdx === prevAnsIdx && streak >= 2) {
+            targetIdx = (targetIdx + 1) % 5;
+          }
+          if (targetIdx !== curIdx) {
+            const stripNum = (txt) => String(txt || '').replace(/^\s*[①②③④⑤]\s*/, '').trim();
+            const cA = stripNum(q.choices[curIdx]);
+            const cB = stripNum(q.choices[targetIdx]);
+            q.choices[curIdx] = `${CIRC_ANS[curIdx]} ${cB}`;
+            q.choices[targetIdx] = `${CIRC_ANS[targetIdx]} ${cA}`;
+            q.answer = CIRC_ANS[targetIdx];
+            if (q.explain) {
+              q.explain = String(q.explain).replace(new RegExp(CIRC_ANS[curIdx], 'g'), CIRC_ANS[targetIdx]);
+            }
+            ansCounts[curIdx]--;
+            ansCounts[targetIdx]++;
+          }
+        }
+      }
+      const finalIdx = CIRC_ANS.indexOf(String(q.answer || '').trim());
+      if (finalIdx === prevAnsIdx) streak++;
+      else { prevAnsIdx = finalIdx; streak = 1; }
+    });
+
+    // Normalize points (35*2 + 10*3 = 100)
+    if (allQsForBal.length === 45) {
+      const targetThree = new Set([6, 8, 12, 16, 21, 25, 30, 34, 39, 44]);
+      let threeList = allQsForBal.filter(q => Number(q.points) === 3);
+      if (threeList.length > 10) {
+        let excess = threeList.length - 10;
+        for (const q of threeList) { if (excess <= 0) break; if (!targetThree.has(q.no)) { q.points = 2; excess--; } }
+        threeList = allQsForBal.filter(q => Number(q.points) === 3);
+        while (threeList.length > 10) threeList.pop().points = 2;
+      } else if (threeList.length < 10) {
+        for (const q of allQsForBal) { if (threeList.length >= 10) break; if (Number(q.points) !== 3 && targetThree.has(q.no)) { q.points = 3; threeList.push(q); } }
+        for (const q of allQsForBal) { if (threeList.length >= 10) break; if (Number(q.points) !== 3) { q.points = 3; threeList.push(q); } }
+      }
+      allQsForBal.forEach(q => { if (Number(q.points) !== 3) q.points = 2; });
+    }
+
+    if ((process.env.GITHUB_MODELS_TOKEN || process.env.GITHUB_TOKEN || process.env.OPENROUTER_API_KEY || '').trim()) {
+      await reviewMockQualityWithAux(passages);
+    }
+
     const presentNos = new Set();
     passages.forEach(p => (p.questions || []).forEach(q => presentNos.add(Number(q.no))));
     if (presentNos.size === 0) {
@@ -2743,7 +2827,9 @@ app.get('/api/health', async (req, res) => {
   } else {
     supabaseError = 'SUPABASE_URL 또는 SUPABASE_KEY 미설정';
   }
-  res.json({ ok: true, appVersion: 'v156', hasApiKey, hasSupabase: Boolean(sb), supabaseOk, supabaseError });
+  const hasOpenRouter = Boolean((process.env.OPENROUTER_API_KEY || '').trim());
+  const hasGitHubModels = Boolean((process.env.GITHUB_MODELS_TOKEN || process.env.GITHUB_TOKEN || '').trim());
+  res.json({ ok: true, appVersion: 'v159', hasApiKey, hasOpenRouter, hasGitHubModels, hasSupabase: Boolean(sb), supabaseOk, supabaseError });
 });
 
 let CACHED_DISCOVERED_MODELS = { ts: 0, list: [] };
@@ -2791,6 +2877,162 @@ async function discoverAvailableGeminiModels(apiKey, forceRefresh = false) {
 
 const CACHED_MODELS = { vision: '', chat: '' };
 const MODEL_COOLDOWN_UNTIL = {};
+
+async function callOpenRouterChat(promptOrMessages, opts = {}) {
+  const orKey = (process.env.OPENROUTER_API_KEY || '').trim();
+  if (!orKey) return { text: '', model: '', error: 'NO_OPENROUTER_KEY' };
+  const customModel = (process.env.OPENROUTER_MODEL || '').trim();
+  const candidates = [
+    ...(customModel ? [customModel] : []),
+    'google/gemini-2.0-flash-exp:free',
+    'qwen/qwen-2.5-72b-instruct:free',
+    'meta-llama/llama-3.3-70b-instruct:free',
+    'deepseek/deepseek-chat-v3-0324:free',
+    'openrouter/free'
+  ];
+  const messages = Array.isArray(promptOrMessages)
+    ? promptOrMessages
+    : [{ role: 'user', content: String(promptOrMessages || '') }];
+  const timeoutMs = Number(opts.timeoutMs || 40000);
+  const errors = [];
+  for (const model of [...new Set(candidates)]) {
+    const ctrl = new AbortController();
+    const tid = setTimeout(() => ctrl.abort(), timeoutMs);
+    try {
+      const body = {
+        model,
+        messages,
+        temperature: typeof opts.temperature === 'number' ? opts.temperature : 0.45,
+        max_tokens: Number(opts.maxTokens || 8192)
+      };
+      if (opts.jsonMode) body.response_format = { type: 'json_object' };
+      const r = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${orKey}`,
+          'HTTP-Referer': 'https://student-manager-0rsy.onrender.com',
+          'X-Title': 'Student Manager'
+        },
+        body: JSON.stringify(body),
+        signal: ctrl.signal
+      });
+      if (r.ok) {
+        const d = await r.json().catch(() => null);
+        const txt = d && d.choices && d.choices[0] && d.choices[0].message && d.choices[0].message.content;
+        if (txt && String(txt).trim()) {
+          return { text: String(txt).trim(), model: 'openrouter:' + model, error: '' };
+        }
+        errors.push(`${model}: 빈 응답`);
+      } else {
+        errors.push(`${model}: HTTP ${r.status}`);
+      }
+    } catch (e) {
+      errors.push(`${model}: ${e.name === 'AbortError' ? '시간 초과' : e.message}`);
+    } finally {
+      clearTimeout(tid);
+    }
+  }
+  return { text: '', model: '', error: errors.join(' / ') };
+}
+
+async function callGitHubModelsChat(promptOrMessages, opts = {}) {
+  const ghToken = (process.env.GITHUB_MODELS_TOKEN || process.env.GITHUB_TOKEN || '').trim();
+  if (!ghToken) return { text: '', model: '', error: 'NO_GITHUB_TOKEN' };
+  const customModel = (process.env.GITHUB_MODEL || '').trim();
+  const candidates = [
+    ...(customModel ? [customModel] : []),
+    'openai/gpt-4.1-mini',
+    'openai/gpt-4o-mini',
+    'deepseek/DeepSeek-V3-0324',
+    'meta/Llama-3.3-70B-Instruct'
+  ];
+  const messages = Array.isArray(promptOrMessages)
+    ? promptOrMessages
+    : [{ role: 'user', content: String(promptOrMessages || '') }];
+  const timeoutMs = Number(opts.timeoutMs || 35000);
+  const errors = [];
+  for (const model of [...new Set(candidates)]) {
+    const ctrl = new AbortController();
+    const tid = setTimeout(() => ctrl.abort(), timeoutMs);
+    try {
+      const body = {
+        model,
+        messages,
+        temperature: typeof opts.temperature === 'number' ? opts.temperature : 0.4,
+        max_tokens: Math.min(4096, Number(opts.maxTokens || 4096))
+      };
+      if (opts.jsonMode) body.response_format = { type: 'json_object' };
+      const r = await fetch('https://models.github.ai/inference/chat/completions', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${ghToken}`,
+          'Accept': 'application/vnd.github+json',
+          'X-GitHub-Api-Version': '2022-11-28'
+        },
+        body: JSON.stringify(body),
+        signal: ctrl.signal
+      });
+      if (r.ok) {
+        const d = await r.json().catch(() => null);
+        const txt = d && d.choices && d.choices[0] && d.choices[0].message && d.choices[0].message.content;
+        if (txt && String(txt).trim()) {
+          return { text: String(txt).trim(), model: 'github:' + model, error: '' };
+        }
+        errors.push(`${model}: 빈 응답`);
+      } else {
+        errors.push(`${model}: HTTP ${r.status}`);
+      }
+    } catch (e) {
+      errors.push(`${model}: ${e.name === 'AbortError' ? '시간 초과' : e.message}`);
+    } finally {
+      clearTimeout(tid);
+    }
+  }
+  return { text: '', model: '', error: errors.join(' / ') };
+}
+
+async function reviewMockQualityWithAux(passages) {
+  const ghToken = (process.env.GITHUB_MODELS_TOKEN || process.env.GITHUB_TOKEN || '').trim();
+  const orKey = (process.env.OPENROUTER_API_KEY || '').trim();
+  if ((!ghToken && !orKey) || !Array.isArray(passages) || passages.length === 0) return passages;
+  try {
+    const compact = passages.map(p => ({
+      range: p.range,
+      questions: (p.questions || []).map(q => ({ no: q.no, stem: q.stem, box: (q.box || '').slice(0, 300), choices: q.choices, answer: q.answer }))
+    }));
+    const prompt = `당신은 수능 국어 검토위원입니다. 아래 문항 JSON을 빠르게 검토해 명백한 오류가 있는 문항만 수정 목록으로 반환하세요.
+검토 항목:
+1) 어휘 바꿔쓰기 문항(ⓐ~ⓔ)에서 선지가 본문 단어를 그대로 반복한 경우 → 적절한 한자어/유의어로 교체
+2) 문학 <보기>의 문학사 유파·시대·작가 사실관계가 명백히 틀린 경우 → 정확한 사실로 수정
+3) 선지에 '무조건', '완전히', '오직', '절대' 같은 극단적 오답 표현이 있는 경우 → 자연스러운 평가원식 표현으로 다듬기
+문제가 없으면 {"fixes":[]} 만 반환하세요.
+반환 JSON 형식: {"fixes":[{"no":13,"box":"수정할 경우만","choices":["① ...","② ...","③ ...","④ ...","⑤ ..."]}]}
+대상 JSON:
+${JSON.stringify(compact).slice(0, 12000)}`;
+    let res = ghToken ? await callGitHubModelsChat(prompt, { jsonMode: true, temperature: 0.2, maxTokens: 2048, timeoutMs: 12000 }) : null;
+    if ((!res || !res.text) && orKey) {
+      res = await callOpenRouterChat(prompt, { jsonMode: true, temperature: 0.2, maxTokens: 2048, timeoutMs: 12000 });
+    }
+    if (!res || !res.text) return passages;
+    const cleaned = res.text.replace(/```json\s*/gi, '').replace(/```/g, '').trim();
+    const parsed = JSON.parse(cleaned.match(/\{[\s\S]*\}/)?.[0] || cleaned);
+    const fixes = Array.isArray(parsed && parsed.fixes) ? parsed.fixes : [];
+    if (fixes.length === 0) return passages;
+    const fixMap = new Map();
+    fixes.forEach(fx => { if (fx && Number(fx.no)) fixMap.set(Number(fx.no), fx); });
+    passages.forEach(p => {
+      (p.questions || []).forEach(q => {
+        const fx = fixMap.get(Number(q.no));
+        if (!fx) return;
+        if (typeof fx.box === 'string' && fx.box.trim().length > 10) q.box = fx.box.trim();
+        if (Array.isArray(fx.choices) && fx.choices.length === 5) q.choices = fx.choices.map(c => String(c || '').trim());
+      });
+    });
+  } catch (e) {}
+  return passages;
+}
 
 let mockOrch = null;
 try { mockOrch = require('./mock_orchestrator.js'); } catch (e) {}
@@ -2985,6 +3227,65 @@ async function callGeminiWithFallback(apiKey, bodyObj, mode = 'vision') {
       const retryOk = await tryModel(bestLive);
       if (retryOk) return retryOk;
     }
+  }
+
+  // Emergency OpenRouter fallback when all Gemini models fail/429 (text-only prompts)
+  const orKeyFallback = (process.env.OPENROUTER_API_KEY || '').trim();
+  if (orKeyFallback) {
+    try {
+      const contents = Array.isArray(cleanBaseBody.contents) ? cleanBaseBody.contents : [];
+      const hasBinary = contents.some(c => Array.isArray(c.parts) && c.parts.some(pt => pt && pt.inline_data));
+      if (!hasBinary && contents.length > 0) {
+        if (onModelStatus) onModelStatus('Gemini 한도 초과 → OpenRouter 보조 엔진으로 자동 전환 중...');
+        const orMsgs = [];
+        const sysTxt = cleanBaseBody.systemInstruction?.parts?.map(p => p.text || '').join('\n').trim();
+        if (sysTxt) orMsgs.push({ role: 'system', content: sysTxt });
+        contents.forEach(c => {
+          const txt = (c.parts || []).map(p => p.text || '').join('\n').trim();
+          if (txt) orMsgs.push({ role: c.role === 'model' ? 'assistant' : 'user', content: txt });
+        });
+        const isJson = Boolean(cleanBaseBody.generationConfig && cleanBaseBody.generationConfig.responseMimeType === 'application/json');
+        const orRes = await callOpenRouterChat(orMsgs, {
+          jsonMode: isJson,
+          temperature: cleanBaseBody.generationConfig?.temperature ?? 0.5,
+          maxTokens: cleanBaseBody.generationConfig?.maxOutputTokens || 8192,
+          timeoutMs: 45000
+        });
+        if (orRes && orRes.text) return orRes;
+        if (orRes && orRes.error) errors.push('OpenRouter: ' + orRes.error);
+      }
+    } catch (e) {}
+  }
+
+  // 3rd-tier emergency fallback: GitHub Models (for short/medium text tasks within 8K input / 4K output caps)
+  const ghTokenFallback = (process.env.GITHUB_MODELS_TOKEN || process.env.GITHUB_TOKEN || '').trim();
+  if (ghTokenFallback) {
+    try {
+      const contents = Array.isArray(cleanBaseBody.contents) ? cleanBaseBody.contents : [];
+      const hasBinary = contents.some(c => Array.isArray(c.parts) && c.parts.some(pt => pt && pt.inline_data));
+      if (!hasBinary && contents.length > 0) {
+        const ghMsgs = [];
+        const sysTxt = cleanBaseBody.systemInstruction?.parts?.map(p => p.text || '').join('\n').trim();
+        if (sysTxt) ghMsgs.push({ role: 'system', content: sysTxt });
+        contents.forEach(c => {
+          const txt = (c.parts || []).map(p => p.text || '').join('\n').trim();
+          if (txt) ghMsgs.push({ role: c.role === 'model' ? 'assistant' : 'user', content: txt });
+        });
+        const totalChars = ghMsgs.reduce((acc, m) => acc + (m.content ? m.content.length : 0), 0);
+        if (totalChars > 0 && totalChars <= 18000) {
+          if (onModelStatus) onModelStatus('보조 엔진(GitHub Models)으로 자동 복구 중...');
+          const isJson = Boolean(cleanBaseBody.generationConfig && cleanBaseBody.generationConfig.responseMimeType === 'application/json');
+          const ghRes = await callGitHubModelsChat(ghMsgs, {
+            jsonMode: isJson,
+            temperature: cleanBaseBody.generationConfig?.temperature ?? 0.45,
+            maxTokens: Math.min(4096, Number(cleanBaseBody.generationConfig?.maxOutputTokens || 4096)),
+            timeoutMs: 35000
+          });
+          if (ghRes && ghRes.text) return ghRes;
+          if (ghRes && ghRes.error) errors.push('GitHubModels: ' + ghRes.error);
+        }
+      }
+    } catch (e) {}
   }
 
   return { text: '', model: '', error: errors.join(' / ') };
