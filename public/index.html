@@ -6729,7 +6729,23 @@
           if (!body || !body.innerHTML) return;
           const w = window.open('', '_blank');
           if (!w) return;
-          w.document.write(`<!DOCTYPE html><html lang="ko"><head><meta charset="UTF-8"><title>${escapeHtml(currentEssayPaperObj ? currentEssayPaperObj.title : '인문논술 시험지')}</title><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;700;800&family=Noto+Serif+KR:wght@400;600;700&display=swap" /><style>*{box-sizing:border-box;} html,body{margin:0;padding:0;background:#fff;-webkit-print-color-adjust:exact;print-color-adjust:exact;} .yonsei-page{border:none !important;box-shadow:none !important;margin:0 auto !important;} @media print { @page { size: A4 portrait; margin: 0; } }</style></head><body>${body.innerHTML}<script>(function(){var printed=false;function fitPages(){try{document.querySelectorAll('.kice-page').forEach(function(pg){var ch=pg.clientHeight;var sh=pg.scrollHeight;if(ch>0&&sh>ch+1){var ratio=Math.max(0.86,(ch-2)/sh);pg.style.zoom=ratio.toFixed(4);}});}catch(e){}}function go(){if(printed)return;printed=true;fitPages();setTimeout(function(){window.print();},120);}if(document.fonts&&document.fonts.ready){document.fonts.ready.then(function(){setTimeout(go,300);});}setTimeout(go,2200);})();<\/script></body></html>`);
+          w.document.write(`<!DOCTYPE html><html lang="ko"><head><meta charset="UTF-8"><title>${escapeHtml(currentEssayPaperObj ? currentEssayPaperObj.title : '인문논술 시험지')}</title><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;700;800&family=Noto+Serif+KR:wght@400;600;700&display=swap" /><style>*{box-sizing:border-box;} html,body{margin:0;padding:0;background:#fff;-webkit-print-color-adjust:exact;print-color-adjust:exact;} .yonsei-page{border:none !important;box-shadow:none !important;margin:0 auto !important;} @media print { @page { size: A4 portrait; margin: 0; } }</style></head><body>${body.innerHTML}<script>(function(){var printed=false;function fitPages(){try{document.querySelectorAll('.kice-page').forEach(function(pg){var ch=pg.clientHeight;var sh=pg.scrollHeight;if(ch>0&&sh>ch+1){var ratio=Math.max(0.86,(ch-2)/sh);pg.style.zoom=ratio.toFixed(4);}});}catch(e){}}function go(){if(printed)return;printed=true;fitPages();setTimeout(function(){window.print();},120);}if(document.fonts&&document.fonts.ready){document.fonts.ready.then(function(){setTimeout(go,300);});}setTimeout(go,2200);})();<\/script>  <div id="essayPaperModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/60 backdrop-blur-xs p-3 sm:p-6">
+    <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-4xl max-h-[92vh] flex flex-col overflow-hidden">
+      <div class="px-4 sm:px-5 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 bg-slate-50">
+        <div>
+          <h3 id="essayPaperModalTitle" class="text-sm sm:text-base font-extrabold text-slate-900">연세대 양식 인문논술 시험지</h3>
+          <p class="text-[11px] text-slate-500">2025학년도 연세대학교 수시모집 인문계열 시험지 틀을 그대로 반영했습니다.</p>
+        </div>
+        <div class="flex items-center gap-2">
+          <button id="essayPaperCopyRichBtn" type="button" class="px-3 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-bold transition">시험지 서식 복사</button>
+          <button id="essayPaperPrintBtn" type="button" class="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition">인쇄 · PDF 저장</button>
+          <button id="closeEssayPaperModalBtn" type="button" class="px-2.5 py-1.5 rounded-xl border border-slate-200 hover:bg-slate-100 text-xs font-bold text-slate-600">닫기</button>
+        </div>
+      </div>
+      <div id="essayPaperModalBody" class="flex-1 overflow-y-auto p-3 sm:p-6 bg-slate-100"></div>
+    </div>
+  </div>
+</body></html>`);
           w.document.close();
         });
       }
@@ -8099,7 +8115,7 @@
 
         // Measure exact rendered heights in an offscreen 89.5mm column to guarantee identical A4 pagination on screen and PDF
         const measurer = document.createElement('div');
-        measurer.style.cssText = 'position:fixed;left:-99999px;top:0;width:89.5mm;visibility:hidden;pointer-events:none;box-sizing:border-box;';
+        measurer.style.cssText = "position:fixed;left:-99999px;top:0;width:89.5mm;visibility:hidden;pointer-events:none;box-sizing:border-box;font-family:'Noto Serif KR','Batang','바탕','Nanum Myeongjo',serif;";
         document.body.appendChild(measurer);
         const expandedUnits = [];
         units.forEach(u => {
@@ -8110,7 +8126,7 @@
           u.h = Math.max(16, d.getBoundingClientRect().height);
           u.topTrim = u.isGapTarget ? 18 : (u.isPassageStart ? 22 : 0);
           // If a single question is very tall (> 430px), split into [stem+box] and [choices] so columns never leave huge blank gaps
-          if (u.isGapTarget && u.qObj && u.h > 430) {
+          if (u.isGapTarget && u.qObj && u.h > 280) {
             const qNoC = Object.assign({}, u.qObj, { choices: [] });
             const topPart = renderQuestionHtml(qNoC);
             const chOnlyM = u.html.match(/(<div style="margin-top:(?:3|4)px;">[\s\S]*<\/div>)\s*<\/div>\s*$/);
@@ -8138,7 +8154,7 @@
         let curIsElec = false;
         let hasElecStarted = false;
 
-        const getColLimit = (isTopHeaderPage) => (isTopHeaderPage ? 956 : 992);
+        const getColLimit = (isTopHeaderPage) => (isTopHeaderPage ? 972 : 1010);
 
         for (const u of units) {
           if (u.isElective && !hasElecStarted && (col1Units.length > 0 || col2Units.length > 0)) {
@@ -8574,23 +8590,7 @@
           if (!paperEl || !paperEl.innerHTML) return;
           const w = window.open('', '_blank');
           if (!w) return;
-          w.document.write(`<!DOCTYPE html><html lang="ko"><head><meta charset="UTF-8"><title>${escapeHtml(lastGeneratedKorMock ? lastGeneratedKorMock.title : '국어 모의고사')}</title><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;700;800;900&family=Noto+Serif+KR:wght@400;500;600;700;900&display=swap" /><style>*{box-sizing:border-box;} html,body{margin:0;padding:0;background:#fff;-webkit-print-color-adjust:exact;print-color-adjust:exact;font-family:'Noto Serif KR','Batang','바탕','Nanum Myeongjo',serif;} .kice-page{width:210mm;height:296.5mm;min-height:296.5mm;max-height:296.5mm;overflow:hidden;margin:0 auto;padding:7mm 10mm 9.5mm 10mm;background:#fff;display:flex;flex-direction:column;justify-content:space-between;page-break-after:always;break-after:page;} .kice-page:last-child{page-break-after:auto;break-after:auto;} .kice-cols{flex:1;display:grid;grid-template-columns:1fr 1fr;gap:0;align-items:stretch;align-content:stretch;} .kice-col-left{min-width:0;padding-right:3.5mm;border-right:0.75pt solid #111;} .kice-col-right{min-width:0;padding-left:3.5mm;} @media print { @page { size: A4 portrait; margin: 0; } }</style></head><body class="bg-white">${paperEl.innerHTML}<script>(function(){var printed=false;function go(){if(printed)return;printed=true;window.print();}if(document.fonts&&document.fonts.ready){document.fonts.ready.then(function(){setTimeout(go,250);});}setTimeout(go,2200);})();<\/script>  <div id="essayPaperModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/60 backdrop-blur-xs p-3 sm:p-6">
-    <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-4xl max-h-[92vh] flex flex-col overflow-hidden">
-      <div class="px-4 sm:px-5 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 bg-slate-50">
-        <div>
-          <h3 id="essayPaperModalTitle" class="text-sm sm:text-base font-extrabold text-slate-900">연세대 양식 인문논술 시험지</h3>
-          <p class="text-[11px] text-slate-500">2025학년도 연세대학교 수시모집 인문계열 시험지 틀을 그대로 반영했습니다.</p>
-        </div>
-        <div class="flex items-center gap-2">
-          <button id="essayPaperCopyRichBtn" type="button" class="px-3 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-bold transition">시험지 서식 복사</button>
-          <button id="essayPaperPrintBtn" type="button" class="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition">인쇄 · PDF 저장</button>
-          <button id="closeEssayPaperModalBtn" type="button" class="px-2.5 py-1.5 rounded-xl border border-slate-200 hover:bg-slate-100 text-xs font-bold text-slate-600">닫기</button>
-        </div>
-      </div>
-      <div id="essayPaperModalBody" class="flex-1 overflow-y-auto p-3 sm:p-6 bg-slate-100"></div>
-    </div>
-  </div>
-</body></html>`);
+          w.document.write(`<!DOCTYPE html><html lang="ko"><head><meta charset="UTF-8"><title>${escapeHtml(lastGeneratedKorMock ? lastGeneratedKorMock.title : '국어 모의고사')}</title><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;700;800;900&family=Noto+Serif+KR:wght@400;500;600;700;900&display=swap" /><style>*{box-sizing:border-box;} html,body{margin:0;padding:0;background:#fff;-webkit-print-color-adjust:exact;print-color-adjust:exact;font-family:'Noto Serif KR','Batang','바탕','Nanum Myeongjo',serif;} .kice-page{width:210mm;height:296.5mm;min-height:296.5mm;max-height:296.5mm;overflow:hidden;margin:0 auto;padding:7mm 10mm 9.5mm 10mm;background:#fff;display:flex;flex-direction:column;justify-content:space-between;page-break-after:always;break-after:page;} .kice-page:last-child{page-break-after:auto;break-after:auto;} .kice-cols{flex:1;display:grid;grid-template-columns:1fr 1fr;gap:0;align-items:stretch;align-content:stretch;} .kice-col-left{min-width:0;padding-right:3.5mm;border-right:0.75pt solid #111;} .kice-col-right{min-width:0;padding-left:3.5mm;} @media print { @page { size: A4 portrait; margin: 0; } }</style></head><body class="bg-white">${paperEl.innerHTML}<script>(function(){var printed=false;function fitPages(){try{document.querySelectorAll('.kice-page').forEach(function(pg){var ch=pg.clientHeight;var sh=pg.scrollHeight;if(ch>0&&sh>ch+1){var ratio=Math.max(0.88,(ch-2)/sh);pg.style.zoom=ratio.toFixed(4);}});}catch(e){}}function go(){if(printed)return;printed=true;fitPages();setTimeout(function(){window.print();},120);}if(document.fonts&&document.fonts.ready){document.fonts.ready.then(function(){setTimeout(go,250);});}setTimeout(go,2200);})();<\/script></body></html>`);
           w.document.close();
         });
       }
@@ -10168,7 +10168,7 @@
   </script>
 <script>
 (function(){
-  var CLIENT_APP_VERSION = 'v156';
+  var CLIENT_APP_VERSION = 'v159';
   var reloaded = false;
   function safeReload() {
     if (reloaded) return;
