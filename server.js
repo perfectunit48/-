@@ -2465,7 +2465,7 @@ app.post('/api/korean-mock-generate/start', (req, res) => {
     id: jobId,
     status: 'running',
     pct: 3,
-    msg: 'v160 초고속 전환·Gemini 자동복귀 하이브리드 시작...',
+    msg: 'v161 라이브 무료모델 자동탐색·하이브리드 시작...',
     createdAt: Date.now(),
     updatedAt: Date.now(),
     result: null,
@@ -2829,7 +2829,7 @@ app.get('/api/health', async (req, res) => {
   }
   const hasOpenRouter = Boolean((process.env.OPENROUTER_API_KEY || '').trim());
   const hasGitHubModels = Boolean((process.env.GITHUB_MODELS_TOKEN || process.env.GITHUB_TOKEN || '').trim());
-  res.json({ ok: true, appVersion: 'v160', hasApiKey, hasOpenRouter, hasGitHubModels, hasSupabase: Boolean(sb), supabaseOk, supabaseError });
+  res.json({ ok: true, appVersion: 'v161', hasApiKey, hasOpenRouter, hasGitHubModels, hasSupabase: Boolean(sb), supabaseOk, supabaseError });
 });
 
 let CACHED_DISCOVERED_MODELS = { ts: 0, list: [] };
@@ -2879,16 +2879,46 @@ const CACHED_MODELS = { vision: '', chat: '' };
 const MODEL_COOLDOWN_UNTIL = {};
 let GEMINI_GLOBAL_COOLDOWN_UNTIL = 0;
 
+let CACHED_OR_FREE_MODELS = { ts: 0, list: [] };
+async function discoverOpenRouterFreeModels(orKey) {
+  if (CACHED_OR_FREE_MODELS.list.length > 0 && (Date.now() - CACHED_OR_FREE_MODELS.ts < 600000)) {
+    return CACHED_OR_FREE_MODELS.list;
+  }
+  try {
+    const r = await fetch('https://openrouter.ai/api/v1/models', {
+      headers: { 'Authorization': `Bearer ${orKey}` }
+    });
+    if (r.ok) {
+      const d = await r.json().catch(() => null);
+      const freeList = (d && Array.isArray(d.data) ? d.data : [])
+        .filter(m => m && m.id && m.pricing && String(m.pricing.prompt) === '0' && String(m.pricing.completion) === '0' && !/image|vision|audio|tts|embed/i.test(m.id))
+        .sort((a, b) => {
+          const score = (x) => {
+            let sc = Number(x.context_length || 0) >= 32000 ? 50 : 0;
+            if (/gemini|qwen|deepseek|llama-3\.3|mistral|gpt/i.test(x.id)) sc += 100;
+            return sc;
+          };
+          return score(b) - score(a);
+        })
+        .map(m => m.id)
+        .slice(0, 6);
+      if (freeList.length > 0) {
+        CACHED_OR_FREE_MODELS = { ts: Date.now(), list: freeList };
+        return freeList;
+      }
+    }
+  } catch (e) {}
+  return CACHED_OR_FREE_MODELS.list || [];
+}
+
 async function callOpenRouterChat(promptOrMessages, opts = {}) {
   const orKey = (process.env.OPENROUTER_API_KEY || '').trim();
   if (!orKey) return { text: '', model: '', error: 'NO_OPENROUTER_KEY' };
   const customModel = (process.env.OPENROUTER_MODEL || '').trim();
+  const discoveredFree = await discoverOpenRouterFreeModels(orKey);
   const candidates = [
     ...(customModel ? [customModel] : []),
-    'google/gemini-2.0-flash-exp:free',
-    'qwen/qwen-2.5-72b-instruct:free',
-    'meta-llama/llama-3.3-70b-instruct:free',
-    'deepseek/deepseek-chat-v3-0324:free',
+    ...discoveredFree,
     'openrouter/free'
   ];
   const messages = Array.isArray(promptOrMessages)
@@ -2963,7 +2993,7 @@ async function callGitHubModelsChat(promptOrMessages, opts = {}) {
         temperature: typeof opts.temperature === 'number' ? opts.temperature : 0.4,
         max_tokens: Math.min(4096, Number(opts.maxTokens || 4096))
       };
-      if (opts.jsonMode) body.response_format = { type: 'json_object' };
+      if (opts.jsonMode && model.startsWith('openai/')) body.response_format = { type: 'json_object' };
       const r = await fetch('https://models.github.ai/inference/chat/completions', {
         method: 'POST',
         headers: {
@@ -2977,11 +3007,18 @@ async function callGitHubModelsChat(promptOrMessages, opts = {}) {
       });
       if (r.ok) {
         const d = await r.json().catch(() => null);
-        const txt = d && d.choices && d.choices[0] && d.choices[0].message && d.choices[0].message.content;
+        const msg = d && d.choices && d.choices[0] && d.choices[0].message;
+        let txt = '';
+        if (msg) {
+          if (typeof msg.content === 'string') txt = msg.content;
+          else if (Array.isArray(msg.content)) txt = msg.content.map(c => (c && c.text) || '').join('');
+          if (!txt && typeof msg.reasoning_content === 'string') txt = msg.reasoning_content;
+        }
         if (txt && String(txt).trim()) {
           return { text: String(txt).trim(), model: 'github:' + model, error: '' };
         }
-        errors.push(`${model}: 빈 응답`);
+        const reason = (d && d.error && d.error.message) || (d && d.choices && d.choices[0] && d.choices[0].finish_reason) || '빈 응답';
+        errors.push(`${model}: ${reason}`);
       } else {
         errors.push(`${model}: HTTP ${r.status}`);
       }
