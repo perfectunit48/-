@@ -246,6 +246,22 @@ app.use(cors({
   credentials: true
 }));
 app.use(express.json({ limit: '50mb' }));
+app.use((req, res, next) => {
+  if (req.body && typeof req.body === 'object') {
+    const hasBadKey = (obj, depth = 0) => {
+      if (!obj || typeof obj !== 'object' || depth > 10) return false;
+      for (const k of Object.keys(obj)) {
+        if (k === '__proto__' || k === 'constructor' || k === 'prototype') return true;
+        if (hasBadKey(obj[k], depth + 1)) return true;
+      }
+      return false;
+    };
+    if (hasBadKey(req.body)) {
+      return res.status(400).json({ ok: false, error: '허용되지 않은 요청 키가 포함되어 있습니다.' });
+    }
+  }
+  next();
+});
 const zlib = require('zlib');
 // 응답 gzip 압축 미들웨어 (페이지 로딩 속도 및 Core Web Vitals 최적화)
 app.use((req, res, next) => {
@@ -2146,6 +2162,16 @@ ${existingSummary}
       const partShard = typeof PART_SHARDS[partKey] === 'number' ? PART_SHARDS[partKey] : -1;
       updateJob(25, `${pName} 출제 중...`);
       let pRes = await draftAndRefinePart(pName, pDesc, pRange, partBudget, partShard);
+      if (partKey === 'p5_elec' && (!Array.isArray(pRes) || pRes.length === 0)) {
+        updateJob(50, `${pName} 2분할 경량 모드로 자동 재출제 중 (35~39번 / 40~45번)...`);
+        const subA = `${elective} 35~39번(5문항만 출제): 35~37번 세트 + 38~39번 세트. 반드시 35~39번만 출력.`;
+        const subB = `${elective} 40~45번(6문항만 출제): 40~43번 매체/작문 세트(visual 포함) + 44~45번 세트. 반드시 40~45번만 출력.`;
+        const [resA, resB] = await Promise.all([
+          draftAndRefinePart(`${elective} 35~39번`, subA, '35~39번', 0, 1),
+          draftAndRefinePart(`${elective} 40~45번`, subB, '40~45번', 0, 2)
+        ]);
+        pRes = [...(Array.isArray(resA) ? resA : []), ...(Array.isArray(resB) ? resB : [])];
+      }
       updateJob(70, `${pName} 누락 문항 검수 중...`);
       pRes = await ensureRangeComplete(pName, pRes, sNo, eNo, pDesc);
       if (!Array.isArray(pRes) || pRes.length === 0) {
@@ -2465,7 +2491,7 @@ app.post('/api/korean-mock-generate/start', (req, res) => {
     id: jobId,
     status: 'running',
     pct: 3,
-    msg: 'v161 라이브 무료모델 자동탐색·하이브리드 시작...',
+    msg: 'v163 Python QA·보안감사 통합 출제 시작...',
     createdAt: Date.now(),
     updatedAt: Date.now(),
     result: null,
@@ -2661,7 +2687,21 @@ app.post('/api/korean-mock-generate/finalize', async (req, res) => {
     if (presentNos.size === 0) {
       return res.status(502).json({ ok: false, error: 'AI 응답을 받지 못했습니다. (API 한도 초과 또는 일시 장애) 잠시 후 다시 시도해 주세요.' });
     }
-    return res.json({ ok: true, title, elective, passages });
+    let qaReport = null;
+    if (mockOrch && mockOrch.hasPython3 && mockOrch.hasPython3()) {
+      try {
+        const { spawnSync } = require('child_process');
+        const pyAudit = spawnSync('python3', [path.join(__dirname, 'mock_engine.py')], {
+          input: JSON.stringify({ mode: 'audit', passages }),
+          encoding: 'utf8',
+          timeout: 2500
+        });
+        if (pyAudit && pyAudit.status === 0 && pyAudit.stdout) {
+          qaReport = JSON.parse(pyAudit.stdout.trim());
+        }
+      } catch (e) {}
+    }
+    return res.json({ ok: true, title, elective, passages, qaReport });
   } catch (e) {
     return res.status(500).json({ ok: false, error: '최종 조판 중 오류: ' + (e.message || '') });
   }
@@ -2829,7 +2869,7 @@ app.get('/api/health', async (req, res) => {
   }
   const hasOpenRouter = Boolean((process.env.OPENROUTER_API_KEY || '').trim());
   const hasGitHubModels = Boolean((process.env.GITHUB_MODELS_TOKEN || process.env.GITHUB_TOKEN || '').trim());
-  res.json({ ok: true, appVersion: 'v161', hasApiKey, hasOpenRouter, hasGitHubModels, hasSupabase: Boolean(sb), supabaseOk, supabaseError });
+  res.json({ ok: true, appVersion: 'v163', hasApiKey, hasOpenRouter, hasGitHubModels, hasSupabase: Boolean(sb), supabaseOk, supabaseError });
 });
 
 let CACHED_DISCOVERED_MODELS = { ts: 0, list: [] };
@@ -2880,6 +2920,7 @@ const MODEL_COOLDOWN_UNTIL = {};
 let GEMINI_GLOBAL_COOLDOWN_UNTIL = 0;
 
 let CACHED_OR_FREE_MODELS = { ts: 0, list: [] };
+let OPENROUTER_COOLDOWN_UNTIL = 0;
 async function discoverOpenRouterFreeModels(orKey) {
   if (CACHED_OR_FREE_MODELS.list.length > 0 && (Date.now() - CACHED_OR_FREE_MODELS.ts < 600000)) {
     return CACHED_OR_FREE_MODELS.list;
@@ -2914,6 +2955,9 @@ async function discoverOpenRouterFreeModels(orKey) {
 async function callOpenRouterChat(promptOrMessages, opts = {}) {
   const orKey = (process.env.OPENROUTER_API_KEY || '').trim();
   if (!orKey) return { text: '', model: '', error: 'NO_OPENROUTER_KEY' };
+  if (Date.now() < OPENROUTER_COOLDOWN_UNTIL) {
+    return { text: '', model: '', error: 'OpenRouter 15초 쿨다운 중(즉시 다음 엔진 전환)' };
+  }
   const customModel = (process.env.OPENROUTER_MODEL || '').trim();
   const discoveredFree = await discoverOpenRouterFreeModels(orKey);
   const candidates = [
@@ -2957,6 +3001,14 @@ async function callOpenRouterChat(promptOrMessages, opts = {}) {
         errors.push(`${model}: 빈 응답`);
       } else {
         errors.push(`${model}: HTTP ${r.status}`);
+        if (r.status === 429) {
+          // OpenRouter free tier shares account-wide RPM; stop hammering 6 more free models
+          const cnt429 = errors.filter(e => e.includes('429')).length;
+          if (cnt429 >= 2) {
+            OPENROUTER_COOLDOWN_UNTIL = Date.now() + 15000;
+            break;
+          }
+        }
       }
     } catch (e) {
       errors.push(`${model}: ${e.name === 'AbortError' ? '시간 초과' : e.message}`);
@@ -3000,6 +3052,7 @@ async function callGitHubModelsChat(promptOrMessages, opts = {}) {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${ghToken}`,
           'Accept': 'application/vnd.github+json',
+          'User-Agent': 'StudentManager/1.0',
           'X-GitHub-Api-Version': '2022-11-28'
         },
         body: JSON.stringify(body),
@@ -3762,6 +3815,23 @@ app.delete('/api/admin/accounts/:targetId', async (req, res) => {
   if (!requireAdmin(req, res)) return;
   await dbDeleteAccount(req.params.targetId);
   res.json({ ok: true });
+});
+
+app.get('/api/admin/security-audit', async (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  try {
+    const { spawnSync } = require('child_process');
+    const r = spawnSync('python3', [path.join(__dirname, 'security_audit.py'), '--audit-server'], {
+      encoding: 'utf8',
+      timeout: 3000
+    });
+    if (r && r.status === 0 && r.stdout) {
+      return res.json({ ok: true, audit: JSON.parse(r.stdout.trim()) });
+    }
+    return res.status(500).json({ ok: false, error: (r && r.stderr) || 'Python audit failed' });
+  } catch (e) {
+    return res.status(500).json({ ok: false, error: e.message });
+  }
 });
 
 app.get('/api/admin/errors', async (req, res) => {

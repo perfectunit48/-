@@ -114,11 +114,89 @@ def run_task(task: dict) -> dict:
     }
 
 
+
+
+EXTREME_DISTRACTORS = ("무조건", "완전히", "오직", "전혀", "절대로")
+
+
+def audit_korean_mock_quality(passages: list) -> dict:
+    warnings = []
+    present_nos = set()
+    ans_dist = {"①": 0, "②": 0, "③": 0, "④": 0, "⑤": 0}
+    for p in passages or []:
+        body = str(p.get("body") or "")
+        qs = p.get("questions") or []
+        for q in qs:
+            no = int(q.get("no") or 0)
+            if 1 <= no <= 45:
+                present_nos.add(no)
+            stem = str(q.get("stem") or "")
+            box = str(q.get("box") or "")
+            choices = q.get("choices") or []
+            ans = str(q.get("answer") or "").strip()
+            if ans in ans_dist:
+                ans_dist[ans] += 1
+            for mk in ("㉠", "㉡", "㉢", "㉣", "㉤"):
+                if mk in stem and mk not in body and mk not in box:
+                    warnings.append(f"{no}번: 지문/보기에 {mk} 누락")
+            for idx, ch in enumerate(choices):
+                ch_s = str(ch or "")
+                for ex in EXTREME_DISTRACTORS:
+                    if ex in ch_s and ans != ["①", "②", "③", "④", "⑤"][idx]:
+                        warnings.append(f"{no}번 선지{idx+1}: 극단어('{ex}') 포함")
+            if len(choices) == 5 and ans in ("①", "②", "③", "④", "⑤"):
+                a_idx = ["①", "②", "③", "④", "⑤"].index(ans)
+                lens = [len(str(c)) for c in choices]
+                avg_other = (sum(lens) - lens[a_idx]) / 4.0
+                if avg_other > 10 and lens[a_idx] > avg_other * 1.85:
+                    warnings.append(f"{no}번: 정답 선지가 오답 대비 과도하게 김")
+    missing = [n for n in range(1, 46) if n not in present_nos]
+    if missing:
+        warnings.append(f"누락 문항: {missing}")
+    score = max(0, 100 - len(warnings) * 4 - len(missing) * 3)
+    return {
+        "ok": True,
+        "score": score,
+        "totalQuestions": len(present_nos),
+        "missing": missing,
+        "answerDistribution": ans_dist,
+        "warnings": warnings[:20],
+    }
+
+
+def analyze_student_weaknesses(scores: list) -> dict:
+    lit_hit = lit_tot = read_hit = read_tot = sel_hit = sel_tot = 0
+    for s in scores or []:
+        lit_hit += int(s.get("litHit") or 0)
+        lit_tot += int(s.get("litTot") or 0)
+        read_hit += int(s.get("readHit") or 0)
+        read_tot += int(s.get("readTot") or 0)
+        sel_hit += int(s.get("selHit") or 0)
+        sel_tot += int(s.get("selTot") or 0)
+    rates = {}
+    if read_tot > 0:
+        rates["독서"] = round(read_hit / read_tot * 100, 1)
+    if lit_tot > 0:
+        rates["문학"] = round(lit_hit / lit_tot * 100, 1)
+    if sel_tot > 0:
+        rates["선택과목"] = round(sel_hit / sel_tot * 100, 1)
+    weakest = min(rates, key=rates.get) if rates else ""
+    focus_prompt = f"{weakest} 영역 정답률({rates[weakest]}%)이 가장 낮으므로 해당 영역 고난도 추론·선지 함정을 강화해 출제" if weakest else ""
+    return {"ok": True, "rates": rates, "weakest": weakest, "focusPrompt": focus_prompt}
+
 def main():
     try:
         payload = json.loads(sys.stdin.read() or "{}")
     except Exception as e:
         print(json.dumps({"ok": False, "error": f"Invalid stdin JSON: {e}"}))
+        return
+
+    mode = payload.get("mode", "")
+    if mode == "audit":
+        print(json.dumps(audit_korean_mock_quality(payload.get("passages") or []), ensure_ascii=False))
+        return
+    if mode == "weakness":
+        print(json.dumps(analyze_student_weaknesses(payload.get("scores") or []), ensure_ascii=False))
         return
 
     # Support either single-call mode or batch parallel mode
