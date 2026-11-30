@@ -1833,15 +1833,9 @@ async function runHighQualityKoreanMockJob(jobId, { title, elective, userPrompt,
   const [wModPoem] = pickFresh(['생명파·자연 서정 현대시 2편', '모더니즘·도시 감각 현대시 2편', '민중·역사 성찰 현대시 2편', '전통 정서·존재 탐구 현대시 2편'], 1);
 
   const uniquePromptSeed = `출제 고유 시드: ${Date.now()}-${Math.floor(Math.random()*100000)}
-이번 회차 배정 제재(반드시 아래 새 제재로 집필하며, 진부한 반도체 EUV/FinFET 등 이전 소재를 반복하지 말고 같은 주제라도 완전히 새로운 사례·논지·문항으로 구성하세요):
-- 독서 이론: ${tTheory}
-- 인문·사회(가/나): ${tHum}
-- 과학·기술: ${tSci}
-- 법·경제: ${tLaw}
-- 현대소설: ${wModNov}
-- 갈래복합: ${wGal}
-- 고전소설: ${wClsNov}
-- 현대시(가/나): ${wModPoem}`;
+[V4.1 제재 완전 개방 및 재탕 금지 원칙]
+- 고정 예시나 이전 회차 단골 소재(초인지 독서, 칸트/매킨타이어 윤리, 능동 소음 제어, 중고차 역선택, 달밤, 소대성전, 남신의주 유동 박시봉방, 나그네, 어부사시사, 슬견설, 음운변동 보옵시고, 반도체 EUV)는 절대 다시 출제하지 마세요.
+- 인문·사회·과학·기술·예술·한국문학사의 방대한 영역에서 매 회차 완전히 새로운 학술 제재와 실존 문학 작품을 독립적으로 발굴해 출제하세요(참고 방향: 독서=${tTheory}, 인문=${tHum}, 과학=${tSci}, 사회=${tLaw}).`;
 
   const commonPolicy = `당신은 한국교육과정평가원(KICE) 수능 국어 영역 수석 출제위원입니다.
 2017~2027학년도 수능(특히 최신 2027학년도 수능 국어)의 출제 기조, 실제 수능 지문 분량과 논리 밀도, 선지 함정 패턴(인과 역전, 조건 누락, 범위 확대/축소, 개념 뒤바꾸기, <보 기> 외적 준거 적용), 시각 자료(도표·그래프·매체 화면) 활용 방식을 극한으로 정밀하게 반영해 출제하세요.
@@ -2283,6 +2277,20 @@ ${existingSummary}
         if (attrLines.length > 0) {
           rawBody = keptLines.join('\n').trim() + '\n' + attrLines[attrLines.length - 1];
         }
+      } else if (firstQNum >= 22 && firstQNum <= 26 && rawBody.includes('(다)')) {
+        const idxDa = rawBody.indexOf('(다)');
+        const beforeDa = rawBody.slice(0, idxDa);
+        const daPart = rawBody.slice(idxDa);
+        const daLines = daPart.split(/\n/);
+        const daAttrs = [];
+        const daKept = [];
+        daLines.forEach(ln => {
+          if (/^\s*[―\-–—]\s*[^\n]+「[^」]+」/.test(ln)) daAttrs.push(ln.trim());
+          else daKept.push(ln);
+        });
+        if (daAttrs.length > 0) {
+          rawBody = beforeDa + daKept.join('\n').trim() + '\n' + daAttrs[daAttrs.length - 1];
+        }
       }
       const qsAll = Array.isArray(p.questions) ? p.questions : [];
       const firstQNum = Number((qsAll[0] && qsAll[0].no) || (String(p.range || '').match(/(\d+)/) || [])[1] || 0);
@@ -2534,7 +2542,7 @@ app.post('/api/korean-mock-generate/start', (req, res) => {
     id: jobId,
     status: 'running',
     pct: 3,
-    msg: 'v169 KICE V3.0 완벽 조판·무결성 출제 시작...',
+    msg: 'v170 KICE V4.1 무한다양성·무결성 출제 시작...',
     createdAt: Date.now(),
     updatedAt: Date.now(),
     result: null,
@@ -2912,7 +2920,7 @@ app.get('/api/health', async (req, res) => {
   }
   const hasOpenRouter = Boolean((process.env.OPENROUTER_API_KEY || '').trim());
   const hasGitHubModels = Boolean((process.env.GITHUB_MODELS_TOKEN || process.env.GITHUB_TOKEN || '').trim());
-  res.json({ ok: true, appVersion: 'v169', hasApiKey, hasOpenRouter, hasGitHubModels, hasSupabase: Boolean(sb), supabaseOk, supabaseError });
+  res.json({ ok: true, appVersion: 'v170', hasApiKey, hasOpenRouter, hasGitHubModels, hasSupabase: Boolean(sb), supabaseOk, supabaseError });
 });
 
 let CACHED_DISCOVERED_MODELS = { ts: 0, list: [] };

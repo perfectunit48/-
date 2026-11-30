@@ -166,7 +166,24 @@ def load_from_local_bank(part_key: str, elective: str) -> list:
             pass
     if not pool:
         return []
-    chosen = json.loads(json.dumps(random.choice(pool)))
+    hist_path = os.path.join(base_dir, "kice_bank_history.json")
+    hist = {}
+    try:
+        if os.path.exists(hist_path):
+            with open(hist_path, "r", encoding="utf-8") as hf:
+                hist = json.load(hf) or {}
+    except Exception:
+        hist = {}
+    last_idx = hist.get(key, -1)
+    avail_indices = [i for i in range(len(pool)) if i != last_idx] or [0]
+    pick_idx = random.choice(avail_indices)
+    hist[key] = pick_idx
+    try:
+        with open(hist_path, "w", encoding="utf-8") as hf:
+            json.dump(hist, hf)
+    except Exception:
+        pass
+    chosen = json.loads(json.dumps(pool[pick_idx]))
     circ = ["①", "②", "③", "④", "⑤"]
     for p in chosen:
         for q in p.get("questions") or []:
