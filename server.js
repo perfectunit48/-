@@ -2060,7 +2060,7 @@ JSON(header·visual:null·points·①~⑤번호 생략 가능—서버 자동 �
 [필수 규칙]
 1) 선택과목 35~45번(총 11문항)을 1문항도 빠짐없이 출제하세요.
 2) 발문·<보기>·선지 내 볼드 금지·작은따옴표('...')만 사용(겹낫표·"<보 기>" 띄어쓰기 금지, "<보기>"로만 표기). 표·그래프 아래 '출처:' 금지.
-3) 자료 2개 이상([자료 1], [자료 2])은 반드시 question.visuals 배열에 분리하고, 단일 자료는 visual(chart|diagram|table|chat|webpage)에 넣으세요. [40~45] 매체/화작 (가)/(나)는 passage.body에도 내용을 충실히 채우세요.
+3) 자료 2개 이상([자료 1], [자료 2])은 반드시 question.visuals 배열에 분리하고, 단일 자료는 visual(chart|diagram|table|chat|webpage)에 넣으세요. [40~45]·[44~45]에서 '아래 ~를 참고하시오' 같은 빈 플레이스홀더만 쓰지 말고, 반드시 (가)/(나) 본문·요약카드·시각자료에 실제 수치와 구체적 내용을 꽉 채우세요. 35~39번 문법은 고3 수능 수준의 복합 음운 변동·다층 복합어·정확한 중세 국어 옛한글을 사용하고, 대화방(chat)은 실제 고등학생 말투로 자연스럽게 작성하세요.
 [추가 요청] ${userPrompt || '2027학년도 수능 수준'}
 JSON(header·visual:null·points·①~⑤번호 생략 가능—서버 자동 조립): {"passages":[{"range":"[35~37]","body":"본문(\\n\\n 문단 구분)","questions":[{"no":35,"stem":"35. 발문","box":"","choices":["선지1","선지2","선지3","선지4","선지5"],"answer":"③","explain":"핵심 근거(15자)"}]}]}`);
     const draftPrompt = `${leanPolicy}\n\n[이번에 출제할 파트: ${partName}]\n${partDesc}`;
@@ -2521,7 +2521,7 @@ app.post('/api/korean-mock-generate/start', (req, res) => {
     id: jobId,
     status: 'running',
     pct: 3,
-    msg: 'v164 6중 로컬뱅크+C/Python 하이브리드 시작...',
+    msg: 'v165 45문항 완전체·조판·가독성 강화 시작...',
     createdAt: Date.now(),
     updatedAt: Date.now(),
     result: null,
@@ -2899,7 +2899,7 @@ app.get('/api/health', async (req, res) => {
   }
   const hasOpenRouter = Boolean((process.env.OPENROUTER_API_KEY || '').trim());
   const hasGitHubModels = Boolean((process.env.GITHUB_MODELS_TOKEN || process.env.GITHUB_TOKEN || '').trim());
-  res.json({ ok: true, appVersion: 'v164', hasApiKey, hasOpenRouter, hasGitHubModels, hasSupabase: Boolean(sb), supabaseOk, supabaseError });
+  res.json({ ok: true, appVersion: 'v165', hasApiKey, hasOpenRouter, hasGitHubModels, hasSupabase: Boolean(sb), supabaseOk, supabaseError });
 });
 
 let CACHED_DISCOVERED_MODELS = { ts: 0, list: [] };
