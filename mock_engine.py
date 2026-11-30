@@ -188,8 +188,15 @@ def audit_korean_mock_quality(passages: list) -> dict:
     ans_dist = {"①": 0, "②": 0, "③": 0, "④": 0, "⑤": 0}
     for p in passages or []:
         body = str(p.get("body") or "")
-        if any(bad in body for bad in ("창작 재구성", "계열 재구성", "계열 창작")):
-            warnings.append(f"{p.get('range','')}: 문학 출처에 '계열/창작 재구성' 표기 금지")
+        rng = str(p.get("range") or "")
+        if any(bad in body for bad in ("창작 재구성", "계열 재구성", "계열 창작", "계열,")):
+            warnings.append(f"{rng}: 문학 출처에 '계열/창작 재구성' 표기 금지")
+        if ("18~21" in rng or "27~30" in rng) and len(body) < 1850:
+            warnings.append(f"{rng}: 소설 분량 미달({len(body)}자 < 1,850자)")
+        if ("10~13" in rng or "14~17" in rng) and len(body) < 1700:
+            warnings.append(f"{rng}: 독서 분량 미달({len(body)}자 < 1,700자)")
+        if "31~34" in rng and body.count("\n") < 25:
+            warnings.append(f"{rng}: 현대시 28행+ 장시 또는 3지문 복합 기준 미달")
         qs = p.get("questions") or []
         for q in qs:
             no = int(q.get("no") or 0)
