@@ -2049,7 +2049,7 @@ JSON(header·visual:null·points·①~⑤번호 생략 가능—서버 자동 �
       : (isLitPart
         ? `당신은 KICE 수능 국어 문학 출제위원입니다(1컷 84~91점, [3점] 포함).
 [필수 규칙]
-1) 반드시 한국 문학사에 실존하는 실제 작품·실제 작가·정확한 문학사적 사실만 사용(AI 창작 가짜 시/소설·유파 오기 절대 금지), 단 수능·평가원 기출 빈출작(레디메이드 인생·무진기행·장마·메밀꽃 필 무렵·봄봄·동백꽃·소나기·운수 좋은 날·날개·광장·난장이가 쏘아올린 작은 공·서시·별 헤는 밤·진달래꽃·사미인곡·속미인곡·관동별곡·춘향전·심청전·흥부전·홍길동전·구운몽·유충렬전 금지). 모든 개별 작품 끝에 "- 작가명, 「작품명」 -" 필수.
+1) 절대 '○○ 계열 창작 재구성'을 지어내지 말고, 반드시 한국 문학사에 실존하는 기성 작가의 실제 작품 원문(예: 이태준 「달밤」·「돌다리」, 이규보 「슬견설」, 백석 「여승」, 박목월 「나그네」 등)만 인용하며 정확한 '- 작가명, 「작품명」 -'을 표기(AI 창작 가짜 시/소설·유파 오기 절대 금지), 단 기출 빈출작(레디메이드 인생·무진기행·장마·메밀꽃 필 무렵·봄봄·동백꽃·소나기·운수 좋은 날·날개·광장·난장이가 쏘아올린 작은 공·서시·별 헤는 밤·진달래꽃·사미인곡·속미인곡·관동별곡·춘향전·심청전·흥부전·홍길동전·구운몽·유충렬전 금지). 모든 개별 작품 끝에 "- 작가명, 「작품명」 -" 필수.
 2) [22~26] (가) 시+(나) 시+(다) 수필 3작품, 특히 (다) 수필은 1,050~1,350자(4~5문단) 1.5배 분량으로 총 2,600자+ 작성. [18~21]·[27~30] 2,400~2,800자.
 3) 지문 핵심 시어·구절 4~8개는 <b>...</b> 진하게. 발문·<보기>·선지 내 볼드 금지·작은따옴표('...')만 사용(겹낫표·슬래시(/)·"<보 기>" 띄어쓰기 금지).
 4) '무조건/완전히/오직/절대' 같은 뻔한 극단적 오답 금지. 금지 유형: 문학 문맥적 의미(① (가)의 발치:...), 이질적인 것은?, ⓐ~ⓔ 감상노트, 비대칭 비교("(가)의 '그러나'와 (나)의 시상 전개..."). 인라인 밑줄 문장은 ㉠ <u>...</u> 사용([A]는 여러 줄 대괄호 구간만).
@@ -2521,7 +2521,7 @@ app.post('/api/korean-mock-generate/start', (req, res) => {
     id: jobId,
     status: 'running',
     pct: 3,
-    msg: 'v165 45문항 완전체·조판·가독성 강화 시작...',
+    msg: 'v166 평가원 규격 조판·표/차트·실존작품 출제 시작...',
     createdAt: Date.now(),
     updatedAt: Date.now(),
     result: null,
@@ -2899,7 +2899,7 @@ app.get('/api/health', async (req, res) => {
   }
   const hasOpenRouter = Boolean((process.env.OPENROUTER_API_KEY || '').trim());
   const hasGitHubModels = Boolean((process.env.GITHUB_MODELS_TOKEN || process.env.GITHUB_TOKEN || '').trim());
-  res.json({ ok: true, appVersion: 'v165', hasApiKey, hasOpenRouter, hasGitHubModels, hasSupabase: Boolean(sb), supabaseOk, supabaseError });
+  res.json({ ok: true, appVersion: 'v166', hasApiKey, hasOpenRouter, hasGitHubModels, hasSupabase: Boolean(sb), supabaseOk, supabaseError });
 });
 
 let CACHED_DISCOVERED_MODELS = { ts: 0, list: [] };
