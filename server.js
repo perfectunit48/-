@@ -2041,7 +2041,7 @@ ${userPrompt || '2027학년도 수능 국어와 동등한 최고 난이도·완�
     const leanPolicy = isReadPart
       ? `당신은 KICE 수능 국어 독서 출제위원입니다(1컷 84~91점, [3점] 포함).
 [필수 규칙]
-1) [V2.0 절대 분량 하한선] [1~3] 1,000~1,200자 4문단(㉠·㉡·㉢ 밑줄, <보기> 1개, 어휘 금지) / [4~9] (가) 1,250자+([A] 포함)+(나) 1,150자+=2,400자+ +(나) 첫 문장 접속부사 금지+<보기> 2개+9번 다의어 / [10~13] 1,700~2,000자 5~6문단(인과·비례식)+3점 <보기> 300~480자+SVG(visual:{"type":"svg",...}, 그림 변수와 선지 100% 일치)+13번 바꿔쓰기(ⓐ~ⓔ) / [14~17] 1,700~2,000자 5~6문단(수치·Trade-off)+3점 <보기> 300~480자. 문단 끝 '이처럼/결국' AI 요약투 종결 절대 금지.
+1) [V3.0 묵직한 4~5문단(문단당 350~450자, 짧은 토막 문단 금지)] [1~3] 1,000~1,200자 4문단(㉠·㉡·㉢ 밑줄, <보기> 1개, 어휘 금지) / [4~9] (가) 1,250자+([A] 포함)+(나) 1,150자+=2,400자+ +(나) 첫 문장 접속부사 금지+<보기> 2개+9번 다의어 / [10~13] 1,700~2,000자 5~6문단(인과·비례식)+3점 <보기> 300~480자+SVG(visual:{"type":"svg",...}, 그림 변수와 선지 100% 일치)+13번 바꿔쓰기(ⓐ~ⓔ) / [14~17] 1,700~2,000자 5~6문단(수치·Trade-off)+3점 <보기> 300~480자. 문단 끝 '이처럼/결국' AI 요약투 종결 절대 금지.
 2) 영단어 병기 절대 금지(DNA·GDP 등 대문자 약어만 허용). '무조건/완전히/오직/항상/절대' 같은 극단적 오답 표현 금지(인과 역전·조건 누락·주체 치환 등 정교한 함정 출제). 13번 ⓐ~ⓔ는 본문에 각 1회만 표기하고 선지는 본문 단어 그대로 쓰지 말고 다른 한자어/유의어(① ⓐ: 소요(所要)된다)로 제시. 겹낫표(『...』) 금지·작은따옴표('...')만 사용. 발문/선지/box 내 볼드 금지 및 "<보 기>" 띄어쓰기 금지("<보기>"로만 표기). 비기출 발문("ㄱ과 ㄴ의 문맥적 의미...", 포괄적 원리 묻기) 금지. 지문 속 ㉠~㉤/ⓐ~ⓔ는 본문에 <u>로 실제 표기.
 [시드/요청] ${uniquePromptSeed}
 ${userPrompt || ''}
@@ -2050,7 +2050,7 @@ JSON(header·visual:null·points·①~⑤번호 생략 가능—서버 자동 �
         ? `당신은 KICE 수능 국어 문학 출제위원입니다(1컷 84~91점, [3점] 포함).
 [필수 규칙]
 1) 절대 '○○ 계열 창작 재구성'을 지어내지 말고, 반드시 한국 문학사에 실존하는 기성 작가의 실제 작품 원문(예: 이태준 「달밤」·「돌다리」, 이규보 「슬견설」, 백석 「여승」, 박목월 「나그네」 등)만 인용하며 정확한 '- 작가명, 「작품명」 -'을 표기(AI 창작 가짜 시/소설·유파 오기 절대 금지), 단 기출 빈출작(레디메이드 인생·무진기행·장마·메밀꽃 필 무렵·봄봄·동백꽃·소나기·운수 좋은 날·날개·광장·난장이가 쏘아올린 작은 공·서시·별 헤는 밤·진달래꽃·사미인곡·속미인곡·관동별곡·춘향전·심청전·흥부전·홍길동전·구운몽·유충렬전 금지). 모든 개별 작품 끝에 "- 작가명, 「작품명」 -" 필수.
-2) [V2.0 문학 절대 규격] [18~21] 현대소설·[27~30] 고전소설 각 1,850~2,200자(원문 호흡 대화·심리 유지). [22~26] 총 1,600~1,900자((가) 연시조 3~4수/가사 12행+ + (나) 시조/한시 + (다) 고전수필 950~1,200자). [31~34] 짧은 시 2편 금지! 반드시 패턴A(28~45행 장시 1편+단시 1편) 또는 패턴B(시2편+평론/수필 800자+).
+2) [V3.0 문학 절대 규격(소설 출처는 반드시 지문 맨 끝 1회만, PUA 옛한글 ☒ 금지·표준 한글 자모 사용)] [18~21] 현대소설·[27~30] 고전소설 각 1,850~2,200자(원문 호흡 대화·심리 유지). [22~26] 총 1,600~1,900자((가) 연시조 3~4수/가사 12행+ + (나) 시조/한시 + (다) 고전수필 950~1,200자). [31~34] 짧은 시 2편 금지! 반드시 패턴A(28~45행 장시 1편+단시 1편) 또는 패턴B(시2편+평론/수필 800자+).
 3) 지문 핵심 시어·구절 4~8개는 <b>...</b> 진하게. 발문·<보기>·선지 내 볼드 금지·작은따옴표('...')만 사용(겹낫표·슬래시(/)·"<보 기>" 띄어쓰기 금지).
 4) '무조건/완전히/오직/절대' 같은 뻔한 극단적 오답 금지. 금지 유형: 문학 문맥적 의미(① (가)의 발치:...), 이질적인 것은?, ⓐ~ⓔ 감상노트, 비대칭 비교("(가)의 '그러나'와 (나)의 시상 전개..."). 인라인 밑줄 문장은 ㉠ <u>...</u> 사용([A]는 여러 줄 대괄호 구간만).
 [시드/요청] ${uniquePromptSeed}
@@ -2269,8 +2269,21 @@ ${existingSummary}
         rawHdr = String(p.range || '').trim() + ' 다음 글을 읽고 물음에 답하시오.';
       }
       rawBody = rawBody
+        .replace(/[\uE000-\uF8FF]/g, '')
         .replace(/\(([a-z][a-z\s,\-\/]{2,40})\)/g, '')
         .replace(/(\(나\)\s*)(?:그러나|하지만|반면|한편|그런데)[,\s]+/g, '$1');
+      if ((firstQNum >= 18 && firstQNum <= 21) || (firstQNum >= 27 && firstQNum <= 30)) {
+        const linesTmp = rawBody.split(/\n/);
+        const attrLines = [];
+        const keptLines = [];
+        linesTmp.forEach(ln => {
+          if (/^\s*[―\-–—]\s*[^\n]+「[^」]+」/.test(ln)) attrLines.push(ln.trim());
+          else keptLines.push(ln);
+        });
+        if (attrLines.length > 0) {
+          rawBody = keptLines.join('\n').trim() + '\n' + attrLines[attrLines.length - 1];
+        }
+      }
       const qsAll = Array.isArray(p.questions) ? p.questions : [];
       const firstQNum = Number((qsAll[0] && qsAll[0].no) || (String(p.range || '').match(/(\d+)/) || [])[1] || 0);
       const isLitPassage = firstQNum >= 18 && firstQNum <= 34;
@@ -2521,7 +2534,7 @@ app.post('/api/korean-mock-generate/start', (req, res) => {
     id: jobId,
     status: 'running',
     pct: 3,
-    msg: 'v168 KICE V2.0 절대 프로토콜 출제 시작...',
+    msg: 'v169 KICE V3.0 완벽 조판·무결성 출제 시작...',
     createdAt: Date.now(),
     updatedAt: Date.now(),
     result: null,
@@ -2899,7 +2912,7 @@ app.get('/api/health', async (req, res) => {
   }
   const hasOpenRouter = Boolean((process.env.OPENROUTER_API_KEY || '').trim());
   const hasGitHubModels = Boolean((process.env.GITHUB_MODELS_TOKEN || process.env.GITHUB_TOKEN || '').trim());
-  res.json({ ok: true, appVersion: 'v168', hasApiKey, hasOpenRouter, hasGitHubModels, hasSupabase: Boolean(sb), supabaseOk, supabaseError });
+  res.json({ ok: true, appVersion: 'v169', hasApiKey, hasOpenRouter, hasGitHubModels, hasSupabase: Boolean(sb), supabaseOk, supabaseError });
 });
 
 let CACHED_DISCOVERED_MODELS = { ts: 0, list: [] };

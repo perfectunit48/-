@@ -197,6 +197,13 @@ def audit_korean_mock_quality(passages: list) -> dict:
             warnings.append(f"{rng}: 독서 분량 미달({len(body)}자 < 1,700자)")
         if "31~34" in rng and body.count("\n") < 25:
             warnings.append(f"{rng}: 현대시 28행+ 장시 또는 3지문 복합 기준 미달")
+        if any(0xE000 <= ord(ch) <= 0xF8FF for ch in body):
+            warnings.append(f"{rng}: 깨짐 위험 PUA 옛한글 문자 포함")
+        if ("18~21" in rng or "27~30" in rng):
+            body_lines = [ln.strip() for ln in body.split("\n") if ln.strip()]
+            for li, bl in enumerate(body_lines[:-1]):
+                if re.match(r"^[―\-–—]\s*.*「.*」", bl):
+                    warnings.append(f"{rng}: 지문 중간에 출처({bl}) 삽입됨")
         qs = p.get("questions") or []
         for q in qs:
             no = int(q.get("no") or 0)
