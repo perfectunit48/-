@@ -2174,6 +2174,36 @@ ${existingSummary}
       }
       updateJob(70, `${pName} 누락 문항 검수 중...`);
       pRes = await ensureRangeComplete(pName, pRes, sNo, eNo, pDesc);
+      if (Array.isArray(pRes) && pRes.length > 0) {
+        try {
+          const cachePath = path.join(__dirname, 'kice_cache.json');
+          const cKey = partKey === 'p5_elec' ? `${partKey}_${elective}` : partKey;
+          let cacheObj = {};
+          if (fs.existsSync(cachePath)) {
+            cacheObj = JSON.parse(fs.readFileSync(cachePath, 'utf8') || '{}') || {};
+          }
+          if (!Array.isArray(cacheObj[cKey])) cacheObj[cKey] = [];
+          cacheObj[cKey].unshift(pRes);
+          if (cacheObj[cKey].length > 12) cacheObj[cKey].length = 12;
+          fs.writeFileSync(cachePath, JSON.stringify(cacheObj), 'utf8');
+        } catch (ce) {}
+      }
+      if (!Array.isArray(pRes) || pRes.length === 0) {
+        try {
+          const { spawnSync } = require('child_process');
+          const pyBank = spawnSync('python3', [path.join(__dirname, 'mock_engine.py')], {
+            input: JSON.stringify({ mode: 'local_bank', partKey, elective }),
+            encoding: 'utf8',
+            timeout: 3000
+          });
+          if (pyBank && pyBank.status === 0 && pyBank.stdout) {
+            const parsedBank = JSON.parse(pyBank.stdout.trim());
+            if (parsedBank && parsedBank.ok && Array.isArray(parsedBank.passages) && parsedBank.passages.length > 0) {
+              pRes = parsedBank.passages;
+            }
+          }
+        } catch (be) {}
+      }
       if (!Array.isArray(pRes) || pRes.length === 0) {
         const detail = [...new Set(partErrors)].slice(-2).join(' / ');
         job.status = 'error';
@@ -2491,7 +2521,7 @@ app.post('/api/korean-mock-generate/start', (req, res) => {
     id: jobId,
     status: 'running',
     pct: 3,
-    msg: 'v163 Python QA·보안감사 통합 출제 시작...',
+    msg: 'v164 6중 로컬뱅크+C/Python 하이브리드 시작...',
     createdAt: Date.now(),
     updatedAt: Date.now(),
     result: null,
@@ -2869,7 +2899,7 @@ app.get('/api/health', async (req, res) => {
   }
   const hasOpenRouter = Boolean((process.env.OPENROUTER_API_KEY || '').trim());
   const hasGitHubModels = Boolean((process.env.GITHUB_MODELS_TOKEN || process.env.GITHUB_TOKEN || '').trim());
-  res.json({ ok: true, appVersion: 'v163', hasApiKey, hasOpenRouter, hasGitHubModels, hasSupabase: Boolean(sb), supabaseOk, supabaseError });
+  res.json({ ok: true, appVersion: 'v164', hasApiKey, hasOpenRouter, hasGitHubModels, hasSupabase: Boolean(sb), supabaseOk, supabaseError });
 });
 
 let CACHED_DISCOVERED_MODELS = { ts: 0, list: [] };

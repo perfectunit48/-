@@ -5,6 +5,10 @@ Dedicated Python 3 Concurrent Gemini Engine & CSAT Validator (mock_engine.py)
 - Executes Gemini API calls with adaptive timeout, 429 backoff, and JSON recovery/validation.
 """
 import concurrent.futures
+import os
+import random
+import shutil
+import subprocess
 import json
 import re
 import sys
@@ -119,6 +123,65 @@ def run_task(task: dict) -> dict:
 EXTREME_DISTRACTORS = ("무조건", "완전히", "오직", "전혀", "절대로")
 
 
+
+
+def run_c_fast_qa(text: str) -> dict:
+    base_dir = os.path.dirname(os.path.abspath(__file__))
+    bin_path = os.path.join(base_dir, "fast_qa")
+    c_path = os.path.join(base_dir, "fast_qa.c")
+    if not os.path.exists(bin_path) and os.path.exists(c_path) and shutil.which("gcc"):
+        try:
+            subprocess.run(["gcc", "-O3", c_path, "-o", bin_path], timeout=5, check=False)
+        except Exception:
+            pass
+    if os.path.exists(bin_path) and os.access(bin_path, os.X_OK):
+        try:
+            r = subprocess.run([bin_path], input=text.encode("utf-8"), capture_output=True, timeout=2)
+            if r.returncode == 0 and r.stdout:
+                return json.loads(r.stdout.decode("utf-8", errors="replace").strip())
+        except Exception:
+            pass
+    return {"ok": True, "fallback": "python", "bytes": len(text.encode("utf-8"))}
+
+
+def load_from_local_bank(part_key: str, elective: str) -> list:
+    base_dir = os.path.dirname(os.path.abspath(__file__))
+    key = f"{part_key}_{elective}" if part_key == "p5_elec" else part_key
+    pool = []
+    for fname in ("kice_cache.json", "kice_local_bank.json"):
+        fpath = os.path.join(base_dir, fname)
+        if not os.path.exists(fpath):
+            continue
+        try:
+            with open(fpath, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            if isinstance(data, dict):
+                if isinstance(data.get(key), list) and data[key]:
+                    # kice_cache stores list of passage-sets, kice_local_bank stores single passage-set list
+                    if isinstance(data[key][0], list):
+                        pool.extend(data[key])
+                    else:
+                        pool.append(data[key])
+        except Exception:
+            pass
+    if not pool:
+        return []
+    chosen = json.loads(json.dumps(random.choice(pool)))
+    circ = ["①", "②", "③", "④", "⑤"]
+    for p in chosen:
+        for q in p.get("questions") or []:
+            choices = q.get("choices") or []
+            ans = str(q.get("answer") or "").strip()
+            if len(choices) == 5 and ans in circ and "바꿔 쓰기" not in str(q.get("stem") or ""):
+                old_idx = circ.index(ans)
+                stripped = [re.sub(r"^\s*[①②③④⑤]\s*", "", str(c)).strip() for c in choices]
+                perm = list(range(5))
+                random.shuffle(perm)
+                q["choices"] = [f"{circ[i]} {stripped[perm[i]]}" for i in range(5)]
+                new_idx = perm.index(old_idx)
+                q["answer"] = circ[new_idx]
+    return chosen
+
 def audit_korean_mock_quality(passages: list) -> dict:
     warnings = []
     present_nos = set()
@@ -154,9 +217,11 @@ def audit_korean_mock_quality(passages: list) -> dict:
     if missing:
         warnings.append(f"누락 문항: {missing}")
     score = max(0, 100 - len(warnings) * 4 - len(missing) * 3)
+    c_metrics = run_c_fast_qa(json.dumps(passages, ensure_ascii=False))
     return {
         "ok": True,
         "score": score,
+        "cMetrics": c_metrics,
         "totalQuestions": len(present_nos),
         "missing": missing,
         "answerDistribution": ans_dist,
@@ -192,6 +257,10 @@ def main():
         return
 
     mode = payload.get("mode", "")
+    if mode == "local_bank":
+        res_bank = load_from_local_bank(payload.get("partKey", ""), payload.get("elective", "화법과 작문"))
+        print(json.dumps({"ok": len(res_bank) > 0, "passages": res_bank}, ensure_ascii=False))
+        return
     if mode == "audit":
         print(json.dumps(audit_korean_mock_quality(payload.get("passages") or []), ensure_ascii=False))
         return
