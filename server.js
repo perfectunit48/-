@@ -2041,7 +2041,7 @@ ${userPrompt || '2027학년도 수능 국어와 동등한 최고 난이도·완�
     const leanPolicy = isReadPart
       ? `당신은 KICE 수능 국어 독서 출제위원입니다(1컷 84~91점, [3점] 포함).
 [필수 규칙]
-1) 분량·문단(실제 기출과 동일): [1~3] 1,250~1,450자 3문단(2·3문단에 ㉠ <u>구절</u>·㉡ <u>구절</u>·㉢ <u>구절</u> 밑줄 필수, <보기> 1개, 어휘 금지) / [4~9] (가) 3문단 1,350자([A] 포함)+(나) 4문단 1,450자=2,800자+(나) 첫 문장 접속부사 금지+<보기> 2개+9번 다의어(ⓐ 지문 1곳 표기, 선지 ①~⑤ <u>단어</u>, box:"") / [10~13] 5문단 1,950~2,150자+<보기> 1개+13번 바꿔쓰기(ⓐ~ⓔ, 선지 "① ⓐ: 한자어(漢字)", [학습 활동] 금지) / [14~17] 4~5문단 1,950~2,150자+<보기> 1개(17번 사례형 6~7문장 320자+ [3점], 어휘 금지).
+1) 분량·문단(하한선 엄수): [1~3] 950~1,150자 4문단(2·3문단에 ㉠ <u>구절</u>·㉡ <u>구절</u>·㉢ <u>구절</u> 밑줄 필수, <보기> 1개, 어휘 금지) / [4~9] (가) 3문단 1,350자([A] 포함)+(나) 4문단 1,450자=2,800자+(나) 첫 문장 접속부사 금지+<보기> 2개+9번 다의어(ⓐ 지문 1곳 표기, 선지 ①~⑤ <u>단어</u>, box:"") / [10~13] 5~6문단 1,650~1,950자+<보기> 1개(3점 문항 <보기> 280~450자+흑백 SVG 다이어그램 visual:{"type":"svg","title":"...","svg":"<svg...>"} 필수)+13번 바꿔쓰기(ⓐ~ⓔ, 선지 "① ⓐ: 한자어(漢字)", [학습 활동] 금지) / [14~17] 5~6문단 1,650~1,950자+<보기> 1개(모든 3점 <보기>는 280~450자 5~8줄, 어휘 금지).
 2) 영단어 병기 절대 금지(DNA·GDP 등 대문자 약어만 허용). '무조건/완전히/오직/항상/절대' 같은 극단적 오답 표현 금지(인과 역전·조건 누락·주체 치환 등 정교한 함정 출제). 13번 ⓐ~ⓔ는 본문에 각 1회만 표기하고 선지는 본문 단어 그대로 쓰지 말고 다른 한자어/유의어(① ⓐ: 소요(所要)된다)로 제시. 겹낫표(『...』) 금지·작은따옴표('...')만 사용. 발문/선지/box 내 볼드 금지 및 "<보 기>" 띄어쓰기 금지("<보기>"로만 표기). 비기출 발문("ㄱ과 ㄴ의 문맥적 의미...", 포괄적 원리 묻기) 금지. 지문 속 ㉠~㉤/ⓐ~ⓔ는 본문에 <u>로 실제 표기.
 [시드/요청] ${uniquePromptSeed}
 ${userPrompt || ''}
@@ -2521,7 +2521,7 @@ app.post('/api/korean-mock-generate/start', (req, res) => {
     id: jobId,
     status: 'running',
     pct: 3,
-    msg: 'v166 평가원 규격 조판·표/차트·실존작품 출제 시작...',
+    msg: 'v167 KICE 절대규칙·SVG·고어·45문항 출제 시작...',
     createdAt: Date.now(),
     updatedAt: Date.now(),
     result: null,
@@ -2899,7 +2899,7 @@ app.get('/api/health', async (req, res) => {
   }
   const hasOpenRouter = Boolean((process.env.OPENROUTER_API_KEY || '').trim());
   const hasGitHubModels = Boolean((process.env.GITHUB_MODELS_TOKEN || process.env.GITHUB_TOKEN || '').trim());
-  res.json({ ok: true, appVersion: 'v166', hasApiKey, hasOpenRouter, hasGitHubModels, hasSupabase: Boolean(sb), supabaseOk, supabaseError });
+  res.json({ ok: true, appVersion: 'v167', hasApiKey, hasOpenRouter, hasGitHubModels, hasSupabase: Boolean(sb), supabaseOk, supabaseError });
 });
 
 let CACHED_DISCOVERED_MODELS = { ts: 0, list: [] };

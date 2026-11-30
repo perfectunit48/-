@@ -188,6 +188,8 @@ def audit_korean_mock_quality(passages: list) -> dict:
     ans_dist = {"①": 0, "②": 0, "③": 0, "④": 0, "⑤": 0}
     for p in passages or []:
         body = str(p.get("body") or "")
+        if any(bad in body for bad in ("창작 재구성", "계열 재구성", "계열 창작")):
+            warnings.append(f"{p.get('range','')}: 문학 출처에 '계열/창작 재구성' 표기 금지")
         qs = p.get("questions") or []
         for q in qs:
             no = int(q.get("no") or 0)
