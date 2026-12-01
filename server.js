@@ -291,13 +291,50 @@ app.get('/sw.js', (req, res) => {
   res.setHeader('Surrogate-Control', 'no-store');
   res.sendFile(path.join(__dirname, 'public', 'sw.js'));
 });
-app.use(express.static(path.join(__dirname, 'public'), { index: false, maxAge: '1h' }));
+app.use(express.static(path.join(__dirname, 'public'), { index: false, maxAge: '7d' }));
+let CACHED_INDEX_RAW = null;
+let CACHED_INDEX_BR = null;
+let CACHED_INDEX_GZ = null;
+(function precompressIndexHtml() {
+  try {
+    const pubIdx = path.join(__dirname, 'public', 'index.html');
+    const rootIdx = path.join(__dirname, 'index.html');
+    const target = fs.existsSync(pubIdx) ? pubIdx : rootIdx;
+    if (!fs.existsSync(target)) return;
+    const rawStr = fs.readFileSync(target, 'utf8');
+    // Safely trim leading spaces/tabs per line (preserves newlines & JS syntax)
+    const minStr = rawStr.replace(/^[ \t]+/gm, '');
+    CACHED_INDEX_RAW = Buffer.from(minStr, 'utf8');
+    if (typeof zlib.brotliCompressSync === 'function') {
+      CACHED_INDEX_BR = zlib.brotliCompressSync(CACHED_INDEX_RAW, {
+        params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 11 }
+      });
+    }
+    CACHED_INDEX_GZ = zlib.gzipSync(CACHED_INDEX_RAW, { level: 9 });
+  } catch (e) {}
+})();
+
 app.get(['/', '/index.html'], (req, res) => {
-  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
-  res.setHeader('Pragma', 'no-cache');
-  res.setHeader('Expires', '0');
-  res.setHeader('CDN-Cache-Control', 'no-store');
-  res.setHeader('Surrogate-Control', 'no-store');
+  const etag = '"sm-v174"';
+  res.setHeader('Cache-Control', 'public, max-age=300, must-revalidate');
+  res.setHeader('ETag', etag);
+  res.setHeader('Vary', 'Accept-Encoding');
+  if (req.headers['if-none-match'] === etag) {
+    return res.status(304).end();
+  }
+  const accept = String(req.headers['accept-encoding'] || '');
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  if (CACHED_INDEX_BR && accept.includes('br')) {
+    res.setHeader('Content-Encoding', 'br');
+    return res.end(CACHED_INDEX_BR);
+  }
+  if (CACHED_INDEX_GZ && accept.includes('gzip')) {
+    res.setHeader('Content-Encoding', 'gzip');
+    return res.end(CACHED_INDEX_GZ);
+  }
+  if (CACHED_INDEX_RAW) {
+    return res.end(CACHED_INDEX_RAW);
+  }
   const pubIdx = path.join(__dirname, 'public', 'index.html');
   const rootIdx = path.join(__dirname, 'index.html');
   res.sendFile(fs.existsSync(pubIdx) ? pubIdx : rootIdx);
@@ -2852,6 +2889,10 @@ app.get('/api/pdf-proxy', async (req, res) => {
     try {
       const buf = fs.readFileSync(localPath);
       if (buf && buf.length > 1000) {
+        const pdfTag = `"pdf-${year}-${type}-${kind}-${buf.length}"`;
+        res.setHeader('Cache-Control', 'public, max-age=604800');
+        res.setHeader('ETag', pdfTag);
+        if (req.headers['if-none-match'] === pdfTag) return res.status(304).end();
         res.setHeader('Content-Type', 'application/pdf');
         res.setHeader('Content-Disposition', isDownload ? `attachment; filename*=UTF-8''${encodeURIComponent(fileName)}` : 'inline');
         return res.send(buf);
@@ -2884,6 +2925,7 @@ app.get('/api/pdf-proxy', async (req, res) => {
         if (localPath) {
           try { fs.writeFileSync(localPath, upstream.buffer); } catch (e) {}
         }
+        res.setHeader('Cache-Control', 'public, max-age=604800');
         res.setHeader('Content-Type', 'application/pdf');
         res.setHeader('Content-Disposition', isDownload ? `attachment; filename*=UTF-8''${encodeURIComponent(fileName)}` : 'inline');
         return res.send(upstream.buffer);
@@ -2920,7 +2962,7 @@ app.get('/api/health', async (req, res) => {
   }
   const hasOpenRouter = Boolean((process.env.OPENROUTER_API_KEY || '').trim());
   const hasGitHubModels = Boolean((process.env.GITHUB_MODELS_TOKEN || process.env.GITHUB_TOKEN || '').trim());
-  res.json({ ok: true, appVersion: 'v170', hasApiKey, hasOpenRouter, hasGitHubModels, hasSupabase: Boolean(sb), supabaseOk, supabaseError });
+  res.json({ ok: true, appVersion: 'v174', hasApiKey, hasOpenRouter, hasGitHubModels, hasSupabase: Boolean(sb), supabaseOk, supabaseError });
 });
 
 let CACHED_DISCOVERED_MODELS = { ts: 0, list: [] };
