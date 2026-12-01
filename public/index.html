@@ -377,6 +377,40 @@
     @media (prefers-reduced-motion: reduce) {
       .lp-caret, .lp-live i { animation: none !important; }
     }
+    /* ===== 모의고사 만들기 진행 카드 (gp-*) — 첫 화면 'AI 모의고사 만들기' 카드와 같은 모양 ===== */
+    .gp-card { max-width: 440px; background: #fff; border: 1px solid #e6e1fa; border-radius: 18px; padding: 16px; box-shadow: 0 24px 46px -28px rgba(76,61,180,.5); font-family: 'Pretendard Variable', Pretendard, 'Noto Sans KR', sans-serif; color: #1e1838; }
+    .gp-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+    .gp-head b { font-size: 14.5px; font-weight: 800; letter-spacing: -0.02em; }
+    .gp-live { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 700; color: #6553e0; background: #eeeaff; padding: 3px 10px 3px 8px; border-radius: 9999px; }
+    .gp-live i { width: 7px; height: 7px; border-radius: 9999px; background: #7c6cf2; animation: gpBlink 1.6s ease-out infinite; }
+    .gp-live.is-done { color: #0d7d67; background: #ddf6ef; }
+    .gp-live.is-done i { background: #14a88a; animation: none; }
+    .gp-live.is-warn { color: #b45309; background: #fef3c7; }
+    .gp-live.is-warn i { background: #f59e0b; animation: none; }
+    @keyframes gpBlink { 0% { box-shadow: 0 0 0 0 rgba(124,108,242,.6); } 70%, 100% { box-shadow: 0 0 0 7px rgba(124,108,242,0); } }
+    .gp-parts { display: grid; gap: 8px; margin: 0 0 14px; padding: 0; list-style: none; }
+    .gp-parts li { display: flex; align-items: center; gap: 9px; font-size: 13px; }
+    .gp-name { font-weight: 650; color: #4a4466; }
+    .gp-parts small { font-size: 11.5px; color: #7a7494; }
+    .gp-parts em { margin-left: auto; font-style: normal; font-size: 11.5px; font-weight: 650; color: #a5a0bd; }
+    .gp-dot { width: 18px; height: 18px; border-radius: 9999px; border: 2px solid #dcd5ff; flex: none; box-sizing: border-box; }
+    .gp-parts li[data-state="work"] .gp-dot { border-color: #dcd5ff; border-top-color: #6553e0; animation: gpSpin .9s linear infinite; }
+    .gp-parts li[data-state="work"] em { color: #6553e0; }
+    .gp-parts li[data-state="done"] .gp-dot { border-color: #7c6cf2; background: #7c6cf2 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12 5 5L20 7'/%3E%3C/svg%3E") center/11px no-repeat; }
+    .gp-parts li[data-state="done"] em { color: #1e1838; }
+    .gp-parts li[data-state="retry"] .gp-dot { border-color: #fcd34d; border-top-color: #f59e0b; animation: gpSpin 1.4s linear infinite; }
+    .gp-parts li[data-state="retry"] em { color: #b45309; }
+    .gp-parts li[data-state="miss"] .gp-dot { border-color: #f59e0b; background: #fff7ed; }
+    .gp-parts li[data-state="miss"] em { color: #b45309; }
+    @keyframes gpSpin { to { transform: rotate(360deg); } }
+    .gp-foot { display: flex; align-items: center; gap: 12px; }
+    .gp-meter { flex: 1; height: 7px; border-radius: 9999px; background: #eeeaff; overflow: hidden; }
+    .gp-meter span { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #a99bff, #6553e0); transition: width .5s ease; }
+    .gp-count { font-size: 12px; color: #7a7494; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .gp-count b { font-size: 16px; font-weight: 800; color: #1e1838; }
+    .gp-msg { display: flex; justify-content: space-between; gap: 10px; margin-top: 10px; padding-top: 10px; border-top: 1px dashed #e6e1fa; font-size: 12px; color: #7a7494; }
+    .gp-msg span:last-child { font-variant-numeric: tabular-nums; font-weight: 700; color: #6553e0; }
+    @media (prefers-reduced-motion: reduce) { .gp-live i, .gp-parts li .gp-dot { animation: none !important; } }
   </style>
   <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-2857484634759539" crossorigin="anonymous"></script>
 </head>
@@ -2149,13 +2183,24 @@
             </button>
             <span id="korGenStatusText" class="text-xs font-semibold text-slate-500"></span>
           </div>
-          <div id="korMockProgressWrap" class="hidden space-y-1.5 pt-1">
-            <div class="flex items-center justify-between text-xs font-bold">
-              <span id="korMockProgressLabel" class="text-emerald-700">출제 준비 중...</span>
-              <span id="korMockProgressPct" class="text-emerald-700">0%</span>
-            </div>
-            <div class="w-full h-2.5 rounded-full bg-slate-100 overflow-hidden border border-slate-200">
-              <div id="korMockProgressBar" class="h-full bg-gradient-to-r from-emerald-500 to-teal-500 rounded-full transition-all duration-500" style="width: 0%"></div>
+          <div id="korMockProgressWrap" class="hidden pt-1">
+            <div class="gp-card" role="status" aria-live="polite">
+              <div class="gp-head">
+                <b>AI 모의고사 만들기</b>
+                <span id="gpLive" class="gp-live"><i></i><span id="gpLiveText">출제 중</span></span>
+              </div>
+              <ul id="gpParts" class="gp-parts">
+                <li data-pk="p1" data-state="wait"><span class="gp-dot"></span><span class="gp-name">독서</span><small>1~9번</small><em>대기</em></li>
+                <li data-pk="p2" data-state="wait"><span class="gp-dot"></span><span class="gp-name">독서</span><small>10~17번</small><em>대기</em></li>
+                <li data-pk="p3_lit1" data-state="wait"><span class="gp-dot"></span><span class="gp-name">문학</span><small>18~26번</small><em>대기</em></li>
+                <li data-pk="p4_lit2" data-state="wait"><span class="gp-dot"></span><span class="gp-name">문학</span><small>27~34번</small><em>대기</em></li>
+                <li data-pk="p5_elec" data-state="wait"><span class="gp-dot"></span><span class="gp-name" id="gpElecName">선택과목</span><small>35~45번</small><em>대기</em></li>
+              </ul>
+              <div class="gp-foot">
+                <div class="gp-meter"><span id="korMockProgressBar" style="width: 0%"></span></div>
+                <span class="gp-count"><b id="gpQCount">0</b> / 45문항</span>
+              </div>
+              <div class="gp-msg"><span id="korMockProgressLabel">출제 준비 중</span><span id="korMockProgressPct">0%</span></div>
             </div>
           </div>
         </div>
@@ -8967,8 +9012,8 @@
           const GEN_DEADLINE_MS = 9 * 60 * 1000;
           const genDeadlineAt = genStartedAt + GEN_DEADLINE_MS;
           const timeLeft = () => genDeadlineAt - Date.now();
-          // 무료 한도로 일부 파트가 늦어지면 45문항이 다 나올 때까지 최대 25분까지 이어서 만듦 (보통은 10분 안에 끝남)
-          const genHardCapAt = genStartedAt + 25 * 60 * 1000;
+          // 무료 한도로 일부 파트가 늦어지면 45문항이 다 나올 때까지 최대 40분까지 이어서 만듦 (보통은 10분 안에 끝남)
+          const genHardCapAt = genStartedAt + 40 * 60 * 1000;
           window._korMissingPartsMsg = '';
           korGenBtn.disabled = true;
           const pWrap = document.getElementById('korMockProgressWrap');
@@ -8977,12 +9022,49 @@
           const pLbl = document.getElementById('korMockProgressLabel');
           let curDispPct = 1;
           let curMsg = '17~27학년도 기출 기반 45문항 출제 시작...';
+          // 진행 문구는 '1~9번 출제 중'처럼 짧게만 — 모델 이름·한도 같은 기술 용어는 보여 주지 않음
+          const simplifyGenMsg = (m) => {
+            m = String(m || '');
+            if (/출제 완료|출제 끝|문항만 완성/.test(m)) return m;
+            if (/^\d{1,2}~\d{1,2}번 (출제 중|완성|검토 중|다시 출제 중|다시 시도 예정)$/.test(m) || m === '잠시 기다렸다 이어서 출제하는 중') return m;
+            const range = (m.match(/(\d{1,2})\s*~\s*(\d{1,2})번/) || []).slice(1, 3).join('~');
+            const miss = (m.match(/빠진 (\d+)문항/) || [])[1];
+            if (/조판|PDF|마무리|최종|정리 중/.test(m)) return '시험지로 조판하는 중';
+            if (/검토|다시 풀/.test(m)) return range ? `${range}번 검토 중` : '문항 검토 중';
+            if (miss) return `빠진 ${miss}문항 다시 출제 중`;
+            if (/보충|복구|다시 출제|재출제/.test(m)) return range ? `${range}번 다시 출제 중` : '빠진 문항 다시 출제 중';
+            if (/완료|완성/.test(m) && range) return `${range}번 완성`;
+            if (/대기|한도|기다리|회복/.test(m)) return '잠시 기다렸다 이어서 출제하는 중';
+            return range ? `${range}번 출제 중` : '출제 중';
+          };
+          const gpRows = {};
+          document.querySelectorAll('#gpParts li').forEach(li => { gpRows[li.dataset.pk] = li; li.dataset.state = 'wait'; li.querySelector('em').textContent = '대기'; });
+          const gpElec = document.getElementById('gpElecName');
+          if (gpElec) gpElec.textContent = elective || '선택과목';
+          const gpLive = document.getElementById('gpLive');
+          const gpLiveText = document.getElementById('gpLiveText');
+          if (gpLive) gpLive.classList.remove('is-done', 'is-warn');
+          if (gpLiveText) gpLiveText.textContent = '출제 중';
+          const gpCountEl = document.getElementById('gpQCount');
+          if (gpCountEl) gpCountEl.textContent = '0';
+          const gpSetPart = (pk, state, text) => {
+            const li = gpRows[pk];
+            if (!li) return;
+            li.dataset.state = state;
+            li.querySelector('em').textContent = text;
+          };
+          window._gpFinish = (qCount) => {
+            if (!gpLive || !gpLiveText) return;
+            if (qCount >= 45) { gpLive.classList.add('is-done'); gpLiveText.textContent = '완성'; }
+            else { gpLive.classList.add('is-warn'); gpLiveText.textContent = qCount > 0 ? '일부 미완성' : '만들지 못함'; }
+          };
           const renderGenProgress = () => {
             if (pWrap) pWrap.classList.remove('hidden');
             if (pBar) pBar.style.width = curDispPct + '%';
             if (pPct) pPct.textContent = curDispPct + '%';
-            if (pLbl && curMsg) pLbl.textContent = curMsg;
-            if (stEl && curMsg) stEl.textContent = `${curMsg} (${curDispPct}%)`;
+            const sm = simplifyGenMsg(curMsg);
+            if (pLbl && sm) pLbl.textContent = sm;
+            if (stEl && sm) stEl.textContent = `${sm} (${curDispPct}%)`;
           };
           const setGenProgress = (pct, msg) => {
             const p = Math.min(100, Math.max(1, Number(pct || 1)));
@@ -8994,7 +9076,7 @@
           setGenProgress(1, '17~27학년도 기출 기반 45문항 출제 시작...');
           try {
             const uidStr = typeof currentUserId !== 'undefined' ? currentUserId : '';
-            const runSinglePartWithRetry = async (partKey, label, partDeadlineAt = genDeadlineAt) => {
+            const runSinglePartWithRetry = async (partKey, label, partDeadlineAt = genDeadlineAt, subRange = null) => {
               const timeLeft = () => partDeadlineAt - Date.now();
               for (let attempt = 1; attempt <= 3; attempt++) {
                 if (mySeq !== window._korMockSessionSeq) throw new Error('CANCELLED');
@@ -9004,7 +9086,7 @@
                   const sRes = await fetch('/api/korean-mock-generate/start', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ title, elective, userPrompt, userId: uidStr, partKey, examSeed, fastFallback: attempt >= 3, deadlineAt: partDeadlineAt })
+                    body: JSON.stringify({ title, elective, userPrompt, userId: uidStr, partKey, examSeed, fastFallback: attempt >= 3, deadlineAt: partDeadlineAt, subRange })
                   });
                   const sData = await sRes.json().catch(() => ({}));
                   if (!sRes.ok || !sData.ok || !sData.jobId) {
@@ -9096,11 +9178,26 @@
               const overall = Math.max(1, Math.min(94, Math.round((sum / (totalParts * 100)) * 94)));
               setGenProgress(overall, msgText);
             };
+            const gpUpdateCount = () => {
+              const n = Object.values(completedMap).reduce((a2, list) => a2 + (Array.isArray(list) ? list.reduce((b2, p) => b2 + ((p && p.questions) || []).length, 0) : 0), 0);
+              if (gpCountEl) gpCountEl.textContent = String(Math.min(45, n));
+            };
             window._korUpdateRealPartPct = (pk, pct, msgText) => {
               realPartPct[pk] = Math.max(Number(realPartPct[pk] || 0), Math.min(100, Number(pct || 0)));
-              updateRealProgress(msgText);
+              const m = String(msgText || '');
+              const p = Number(pct || 0);
+              const rg = { p1: '1~9', p2: '10~17', p3_lit1: '18~26', p4_lit2: '27~34', p5_elec: '35~45' }[pk] || '';
+              let say = `${rg}번 출제 중`;
+              if (p >= 100) { gpSetPart(pk, 'done', '완성'); say = `${rg}번 완성`; }
+              else if (/지연|실패|오류/.test(m) && p === 0) { gpSetPart(pk, 'retry', '다시 시도 예정'); say = `${rg}번 다시 시도 예정`; }
+              else if (/검토|다시 풀/.test(m)) { gpSetPart(pk, 'work', '검토 중'); say = `${rg}번 검토 중`; }
+              else if (/보충|복구|다시 출제|재출제|나눠/.test(m)) { gpSetPart(pk, 'retry', '다시 출제 중'); say = `${rg}번 다시 출제 중`; }
+              else if (/대기|한도|기다리|회복/.test(m)) { gpSetPart(pk, 'work', '잠시 대기'); say = '잠시 기다렸다 이어서 출제하는 중'; }
+              else gpSetPart(pk, 'work', '출제 중');
+              gpUpdateCount();
+              updateRealProgress(say);
             };
-            setGenProgress(1, `5개 파트 동시 출제 중 (0/${totalParts} 파트 완료)...`);
+            setGenProgress(1, '출제 중');
             let qIdx = 0;
             const runWorker = async (workerDelayMs) => {
               if (workerDelayMs) await new Promise(r => setTimeout(r, workerDelayMs));
@@ -9144,44 +9241,49 @@
               for (let n = s0; n <= e0; n++) if (!seen.has(n)) miss.push(n);
               return miss;
             };
-            // 빠진 문항 복구: 45문항이 다 나올 때까지 최대 25분까지 라운드를 이어 감
-            // - 대기는 점점 길게(무료 분당 한도는 1분이면 풀림), 빠진 파트는 20초 간격으로 하나씩 시작(한꺼번에 몰려 다시 429 나는 것 방지)
-            // - 새 결과는 통째로 바꾸지 않고, 빠진 번호의 지문 세트만 기존 결과에 합침(이미 나온 세트는 지킴)
-            const mergePartResult = (pk, oldList, newList) => {
-              const base = Array.isArray(oldList) ? oldList.slice() : [];
-              const missing = new Set(missingNosOf(pk, base));
-              (Array.isArray(newList) ? newList : []).forEach(p => {
-                const nos = (p && Array.isArray(p.questions) ? p.questions : []).map(q => Number(q && q.no)).filter(n => n > 0);
-                if (nos.length && nos.every(n => missing.has(n))) { base.push(p); nos.forEach(n => missing.delete(n)); }
-              });
-              return base;
+            // 빠진 문항 복구: 45문항이 다 나올 때까지 최대 40분까지 이어 감
+            // - 파트 전체가 아니라 빠진 번호가 든 지문 세트만(예: 4~9번) 짧게 다시 요청 → 응답이 짧아 무료 모델이 훨씬 잘 끝냄
+            // - 새 세트가 그 번호 범위를 더 많이 채우면 기존 세트와 바꿔 끼움(이미 온전한 세트는 그대로)
+            // - 대기는 점점 길게(무료 분당 한도는 1분이면 풀림), 세트 요청은 12초 간격으로 하나씩 시작
+            const RECOVERY_SETS = { p1: [[1, 3], [4, 9]], p2: [[10, 13], [14, 17]], p3_lit1: [[18, 21], [22, 26]], p4_lit2: [[27, 30], [31, 34]], p5_elec: [[35, 39], [40, 45]] };
+            const coverIn = (list, a, b) => { const set = new Set(); (Array.isArray(list) ? list : []).forEach(p => ((p && p.questions) || []).forEach(q => { const n = Number(q && q.no); if (n >= a && n <= b) set.add(n); })); return set; };
+            const mergeSet = (oldList, newList, a, b) => {
+              const fresh = (Array.isArray(newList) ? newList : []).map(p => Object.assign({}, p, { questions: ((p && p.questions) || []).filter(q => { const n = Number(q && q.no); return n >= a && n <= b; }) })).filter(p => p.questions.length);
+              if (coverIn(fresh, a, b).size <= coverIn(oldList, a, b).size) return oldList;
+              const kept = (Array.isArray(oldList) ? oldList : []).filter(p => !((p && p.questions) || []).some(q => { const n = Number(q && q.no); return n >= a && n <= b; }));
+              return kept.concat(fresh);
             };
-            const RECOVERY_WAITS = [10, 30, 45, 60, 60, 60, 60, 60];
-            for (let round = 0; round < RECOVERY_WAITS.length; round++) {
-              const stillFailed = partQueue.filter(([pk]) => missingNosOf(pk, completedMap[pk]).length > 0);
-              if (stillFailed.length === 0) break;
-              if (genHardCapAt - Date.now() < RECOVERY_WAITS[round] * 1000 + 120000) break;
-              const missCnt = stillFailed.reduce((a2, [pk]) => a2 + missingNosOf(pk, completedMap[pk]).length, 0);
-              for (let left = RECOVERY_WAITS[round]; left > 0; left--) {
+            const RECOVERY_WAITS = [10, 20, 30, 45, 60];
+            for (let round = 0; ; round++) {
+              const tasks = [];
+              partQueue.forEach(([pk, lbl]) => {
+                const miss = missingNosOf(pk, completedMap[pk]);
+                (RECOVERY_SETS[pk] || []).forEach(([a, b]) => { if (miss.some(n => n >= a && n <= b)) tasks.push([pk, lbl, a, b]); });
+              });
+              if (!tasks.length) break;
+              const wait = RECOVERY_WAITS[Math.min(round, RECOVERY_WAITS.length - 1)];
+              if (genHardCapAt - Date.now() < wait * 1000 + 90000) break;
+              const missCnt = partQueue.reduce((a2, [pk]) => a2 + missingNosOf(pk, completedMap[pk]).length, 0);
+              for (let left = wait; left > 0; left--) {
                 if (mySeq !== window._korMockSessionSeq) throw new Error('CANCELLED');
-                setGenProgress(88, `무료 AI 한도가 풀리는 대로 빠진 ${missCnt}문항을 계속 만드는 중 — ${left}초 후 ${stillFailed.length}개 파트 다시 출제 (${round + 1}회차, 최대 25분)`);
+                setGenProgress(88, `빠진 ${missCnt}문항 다시 출제 중`);
                 await new Promise(r => setTimeout(r, 1000));
               }
               if (mySeq !== window._korMockSessionSeq) throw new Error('CANCELLED');
-              const roundDeadline = Math.min(Date.now() + 9 * 60 * 1000, genHardCapAt);
-              await Promise.all(stillFailed.map(async ([pk, lbl], i) => {
-                if (i) await new Promise(r => setTimeout(r, i * 20000));
+              const roundDeadline = Math.min(Date.now() + 8 * 60 * 1000, genHardCapAt);
+              await Promise.all(tasks.map(async ([pk, lbl, a, b], i) => {
+                if (i) await new Promise(r => setTimeout(r, i * 12000));
                 if (mySeq !== window._korMockSessionSeq) throw new Error('CANCELLED');
                 try {
-                  const recRes = await runSinglePartWithRetry(pk, lbl, roundDeadline);
-                  const merged = mergePartResult(pk, completedMap[pk], recRes);
-                  // 합친 결과와 새 결과 중 빠진 번호가 더 적은 쪽을 씀 (더 나빠지지 않게)
-                  const pickBest = missingNosOf(pk, recRes).length < missingNosOf(pk, merged).length ? recRes : merged;
-                  if (missingNosOf(pk, pickBest).length < missingNosOf(pk, completedMap[pk]).length) {
+                  const recRes = await runSinglePartWithRetry(pk, `${lbl.replace(/\d+~\d+번/, '')}${a}~${b}번`.trim(), roundDeadline, [a, b]);
+                  const before = missingNosOf(pk, completedMap[pk]).length;
+                  const merged = mergeSet(completedMap[pk], recRes, a, b);
+                  if (missingNosOf(pk, merged).length < before) {
                     const wasEmpty = !Array.isArray(completedMap[pk]) || completedMap[pk].length === 0;
-                    completedMap[pk] = pickBest;
+                    completedMap[pk] = merged;
                     if (wasEmpty) donePartCount++;
-                    window._korUpdateRealPartPct(pk, 100, `${lbl} 자동 복구 (${donePartCount}/${totalParts} 파트)`);
+                    const stillMiss = missingNosOf(pk, merged).length;
+                    window._korUpdateRealPartPct(pk, stillMiss ? 60 : 100, stillMiss ? `${a}~${b}번 보충 완료` : `${lbl} 완료`);
                   }
                 } catch (recErr) {
                   if (recErr && recErr.message === 'CANCELLED') throw recErr;
@@ -9190,6 +9292,7 @@
               }));
             }
             const finalMissing = partQueue.map(([pk, lbl]) => ({ pk, lbl, miss: missingNosOf(pk, completedMap[pk]) })).filter(x => x.miss.length > 0);
+            finalMissing.forEach(x => gpSetPart(x.pk, 'miss', `${x.miss.length}문항 빠짐`));
             if (finalMissing.length > 0) {
               const quotaLike = /429|한도|quota|RESOURCE_EXHAUSTED/i.test(String(window._korLastPartErr || ''));
               const totalMiss = finalMissing.reduce((a2, x) => a2 + x.miss.length, 0);
@@ -9321,21 +9424,38 @@
               const scHtml = sc
                 ? `<div class="rounded-2xl border ${sc.flags.length ? 'border-amber-200 bg-amber-50 text-amber-900' : 'border-emerald-200 bg-emerald-50 text-emerald-900'} p-3 text-xs mb-2"><strong>AI 다시 풀기 검토</strong> — ${sc.checked}문항을 정답 키 없이 다시 풀었습니다. ${sc.flags.length ? `정답 키와 다르게 풀렸거나 문제가 의심되는 문항 ${sc.flags.length}건을 확인해 주세요.` : '모든 문항이 정답 키와 같게 풀렸습니다.'}${sc.flags.length ? `<ul class="mt-1 space-y-0.5">${sc.flags.map(f => `<li><strong>${escapeHtml(String(f.no))}번</strong> (정답 키 ${escapeHtml(f.key || '-')} · 다시 푼 답 ${escapeHtml(f.solved || '-')}): ${escapeHtml(f.issue || '')}</li>`).join('')}</ul>` : ''}${sc.unchecked ? `<div class="mt-1 text-slate-500">한도·시간 문제로 검토하지 못한 문항 ${escapeHtml(String(sc.unchecked))}개</div>` : ''}<div class="mt-1 text-slate-500">무료 AI의 풀이도 틀릴 수 있어 정답은 자동으로 바꾸지 않았습니다.</div></div>`
                 : '';
-              if (rvEl) rvEl.innerHTML = missHtml + scHtml + ovlHtml + (d.claudeReview ? buildClaudeReviewHtml(d.claudeReview) : '');
+              // 기출 대조: 번호별 기출 발문·[3점] 위치·부정 발문 비율·정답 분포 비교
+              const gc = (d.qaReport && d.qaReport.gichul) || null;
+              const gcEsc = (t) => (typeof escapeHtml === 'function' ? escapeHtml(String(t || '')) : String(t || '').replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch])));
+              const gcHtml = gc && gc.compared
+                ? `<details class="rounded-2xl border ${gc.notes.length ? 'border-violet-200 bg-violet-50/60' : 'border-emerald-200 bg-emerald-50'} p-3 text-xs mb-2 text-slate-800" ${gc.notes.length ? 'open' : ''}>
+                    <summary class="cursor-pointer font-bold">${gc.notes.length ? '기출 대조 — 확인할 점 ' + gc.notes.length + '개' : '기출 대조 — 평가원 기출 구성과 맞음'} <span class="font-normal text-slate-500">(기출 발문과 같은 유형 ${gc.matched}/${gc.compared}문항 · 부정 발문 ${gc.negRatio}% · 정답 ①${gc.answerDist[0]} ②${gc.answerDist[1]} ③${gc.answerDist[2]} ④${gc.answerDist[3]} ⑤${gc.answerDist[4]})</span></summary>
+                    ${gc.notes.length ? `<ul class="mt-2 list-disc pl-5 space-y-0.5">${gc.notes.map(n => `<li>${gcEsc(n)}</li>`).join('')}</ul>` : ''}
+                    ${gc.rows.length ? `<table class="mt-2 w-full text-left border-collapse"><thead><tr class="text-slate-500"><th class="py-1 pr-2 font-semibold">번호</th><th class="py-1 pr-2 font-semibold">기출 발문</th><th class="py-1 font-semibold">이번 발문</th></tr></thead><tbody>${gc.rows.map(r => `<tr class="border-t border-violet-100 align-top"><td class="py-1 pr-2 font-bold">${r.no}</td><td class="py-1 pr-2">${gcEsc(r.expected)}</td><td class="py-1">${gcEsc(r.got)}</td></tr>`).join('')}</tbody></table>` : ''}
+                  </details>`
+                : '';
+              if (rvEl) rvEl.innerHTML = missHtml + gcHtml + scHtml + ovlHtml + (d.claudeReview ? buildClaudeReviewHtml(d.claudeReview) : '');
               if (window._korMissingPartsMsg) showToast(window._korMissingPartsMsg, 'error');
               if (stEl) stEl.textContent = doneQCount >= 45 ? '출제 완료!' : doneMsg;
+              if (gpCountEl) gpCountEl.textContent = String(Math.min(45, doneQCount));
+              if (typeof window._gpFinish === 'function') window._gpFinish(doneQCount);
               if (!window._korMissingPartsMsg) showToast(`${d.title} 생성이 완료되었습니다!`, 'success');
             } else {
               if (stEl) stEl.textContent = d.error || '생성에 실패했습니다.';
-              if (pLbl) pLbl.textContent = d.error || '생성에 실패했습니다.';
+              if (pLbl) pLbl.textContent = '만들지 못했습니다. 잠시 후 다시 시도해 주세요.';
+              if (typeof window._gpFinish === 'function') window._gpFinish(0);
               showToast(d.error || '모의고사 생성 실패', 'error');
             }
           } catch (e) {
             const errMsg = (e && e.message && e.message !== 'Failed to fetch')
               ? e.message
               : '서버 연결이 일시적으로 끊어졌습니다. 잠시 후 다시 시도해 주세요.';
-            if (stEl) stEl.textContent = errMsg;
-            showToast(errMsg, 'error');
+            // 화면에는 모델 이름·HTTP 코드 같은 기술 내용 없이 짧게만 보여 줌
+            const errShort = String(errMsg).replace(/\s*\((?:Gemini|Gemma|OpenRouter|GitHub|Claude|HTTP|AI 응답)[\s\S]*$/, '').trim() || '만들지 못했습니다. 잠시 후 다시 시도해 주세요.';
+            if (stEl) stEl.textContent = errShort;
+            if (pLbl) pLbl.textContent = errShort;
+            if (typeof window._gpFinish === 'function') window._gpFinish(0);
+            showToast(errShort, 'error');
           } finally {
             if (typeof progTicker !== 'undefined') clearInterval(progTicker);
             window._korGenInFlight = false;

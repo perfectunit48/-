@@ -2325,6 +2325,79 @@ const KICE_CHOICE_RULES = `[선지 작성 규칙(평가원 기출 정합)]
 - 정답 번호는 ①~⑤에 고르게 분산하고 같은 번호가 3문항 연속되지 않게 하세요.
 - <보기> 문항은 지문 내용을 새로운 사례·관점·자료에 적용하는 추론형으로 출제하고, 정답 근거가 지문과 <보기>에 모두 명확히 있어야 합니다(복수 정답·정답 없음 금지).`;
 
+// ── 기출 대조: 완성된 시험지를 평가원 기출 세트 청사진(KICE_SET_BLUEPRINTS)과 번호별로 비교 ──
+// 발문 유사도(글자 2개씩 묶어 겹치는 비율), [3점] 위치, 긍정·부정 발문 비율, 정답 분포·연속을 검사해 보고서로 돌려줌(자동 수정은 하지 않음)
+const KICE_3PT_NOS = [6, 8, 12, 17, 21, 25, 30, 34, 39, 44];
+function kiceStemKey(t) {
+  return String(t || '')
+    .replace(/^\s*\d{1,2}\s*[.)]\s*/, '')
+    .replace(/\([^)]{3,}\)/g, '')
+    .replace(/\[\s*3\s*점\s*\]/g, '')
+    .replace(/<\/?[^>]+>/g, '')
+    .replace(/[^가-힣a-zA-Z0-9㉠-㉮ⓐ-ⓔ<>]/g, '');
+}
+function kiceStemSimilarity(a, b) {
+  const grams = (s) => { const m = new Map(); for (let i = 0; i < s.length - 1; i++) { const g = s.slice(i, i + 2); m.set(g, (m.get(g) || 0) + 1); } return m; };
+  const A = grams(kiceStemKey(a)); const B = grams(kiceStemKey(b));
+  let inter = 0, na = 0, nb = 0;
+  A.forEach((v, k) => { na += v; if (B.has(k)) inter += Math.min(v, B.get(k)); });
+  B.forEach(v => { nb += v; });
+  return na + nb ? (2 * inter) / (na + nb) : 0;
+}
+function kiceBlueprintStems(elective) {
+  const map = {};
+  KICE_SET_BLUEPRINTS.filter(b => !b.elective || b.elective === elective).forEach(b => {
+    const body = String(b.text || '').replace(/^\[[^\]]*\][^:]*:\s*/, '');
+    const re = /(\d{1,2})\.\s*([^/]+?)(?=\s*\/\s*\d{1,2}\.|$)/g;
+    let m;
+    while ((m = re.exec(body))) {
+      const no = Number(m[1]);
+      if (no >= b.s && no <= b.e) map[no] = m[2].trim();
+    }
+  });
+  return map;
+}
+function kiceCompareWithGichul(passages, elective) {
+  const expected = kiceBlueprintStems(elective);
+  const qs = [];
+  (Array.isArray(passages) ? passages : []).forEach(p => (p.questions || []).forEach(q => qs.push(q)));
+  qs.sort((a, b) => Number(a.no) - Number(b.no));
+  const rows = [];
+  let matched = 0, compared = 0, neg = 0;
+  qs.forEach(q => {
+    const no = Number(q.no);
+    const got = String(q.stem || '').replace(/^\s*\d{1,2}\s*[.)]\s*/, '').replace(/<\/?[^>]+>/g, '').trim();
+    if (/적절하지\s*않은|않은\s*것은|아닌\s*것은/.test(got)) neg++;
+    const exp = expected[no];
+    if (!exp) return;
+    compared++;
+    const sim = Math.round(kiceStemSimilarity(got, exp) * 100);
+    const ok = sim >= 55;
+    if (ok) matched++;
+    else rows.push({ no, expected: exp.replace(/\([^)]{3,}\)/g, '').trim().slice(0, 80), got: got.slice(0, 80), sim });
+  });
+  // [3점] 위치
+  const isThree = (q) => Number(q.points) === 3 || /\[\s*3\s*점\s*\]/.test(String(q.stem || ''));
+  const threeNos = qs.filter(isThree).map(q => Number(q.no));
+  const missing3 = KICE_3PT_NOS.filter(n => qs.some(q => Number(q.no) === n) && !threeNos.includes(n));
+  const extra3 = threeNos.filter(n => !KICE_3PT_NOS.includes(n));
+  // 정답 분포·연속
+  const CIRC = ['①', '②', '③', '④', '⑤'];
+  const ansIdx = (a) => { const s = String(a || '').trim(); const c = CIRC.indexOf(s.charAt(0)); if (c >= 0) return c; const d = parseInt(s, 10); return d >= 1 && d <= 5 ? d - 1 : -1; };
+  const dist = [0, 0, 0, 0, 0];
+  let run = 1, maxRun = 1, prev = -2;
+  qs.forEach(q => { const i = ansIdx(q.answer); if (i >= 0) dist[i]++; run = (i >= 0 && i === prev) ? run + 1 : 1; if (run > maxRun) maxRun = run; prev = i; });
+  const negRatio = qs.length ? Math.round((neg / qs.length) * 100) : 0;
+  const notes = [];
+  if (rows.length) notes.push(`기출 발문과 다른 문항 ${rows.length}개`);
+  if (missing3.length) notes.push(`[3점] 빠진 번호 ${missing3.join('·')}`);
+  if (extra3.length) notes.push(`기출에 없는 [3점] 번호 ${extra3.join('·')}`);
+  if (qs.length >= 30 && (negRatio < 35 || negRatio > 60)) notes.push(`부정 발문 비율 ${negRatio}% (기출 40~55%)`);
+  if (qs.length >= 30 && (Math.min(...dist) < 5 || Math.max(...dist) > 13)) notes.push(`정답 분포 ①${dist[0]} ②${dist[1]} ③${dist[2]} ④${dist[3]} ⑤${dist[4]} (기출은 번호마다 7~11개 안팎)`);
+  if (maxRun >= 3) notes.push(`같은 정답 번호가 ${maxRun}문항 연속`);
+  return { compared, matched, rows: rows.slice(0, 20), threePoint: { expected: KICE_3PT_NOS, missing: missing3, extra: extra3 }, negRatio, answerDist: dist, maxRun, notes };
+}
+
 function kiceBlueprintFor(rangeText, elective) {
   const nums = String(rangeText || '').match(/\d+/g) || [];
   const s = Number(nums[0] || 1);
@@ -2869,7 +2942,7 @@ function kiceNormalizePoints(flatQs) {
   flatQs.forEach(q => { if (Number(q.points) !== 3) q.points = 2; });
 }
 
-async function runHighQualityKoreanMockJob(jobId, { title, elective, userPrompt, apiKey, partKey = '', fastFallback = false, examSeed = '', deadlineAt = 0 }) {
+async function runHighQualityKoreanMockJob(jobId, { title, elective, userPrompt, apiKey, partKey = '', fastFallback = false, examSeed = '', deadlineAt = 0, subRange = null }) {
   const job = KOREAN_MOCK_JOBS[jobId];
   const partJobStartedAt = Date.now();
   // 클라이언트의 전체 제작 마감(9분) — 마감이 가까우면 선택 단계(지문 재출제·두 번째 보충·다시 풀기 검토)를 건너뛰어 10분 안에 끝냄
@@ -3440,9 +3513,18 @@ ${existingSummary}
       const PART_SHARDS = { p1: 0, p2: 1, p3_lit1: 2, p4_lit2: 3, p5_elec: 4 };
       const partBudget = typeof PART_BUDGETS[partKey] === 'number' ? PART_BUDGETS[partKey] : 256;
       const partShard = typeof PART_SHARDS[partKey] === 'number' ? PART_SHARDS[partKey] : -1;
-      updateJob(25, `${pName} 출제 중...`);
-      let pRes = await draftAndRefinePart(pName, pDesc, pRange, partBudget, partShard);
-      if (partKey === 'p5_elec' && (!Array.isArray(pRes) || pRes.length === 0)) {
+      // 빠진 지문 세트만 다시 출제(클라이언트 복구용): subRange=[a,b]가 이 파트 범위 안이면 그 번호만 짧게 요청
+      // (파트 전체를 다시 내면 응답이 길어 무료 모델이 또 잘리거나 한도에 걸림 → 세트 단위가 훨씬 잘 나옴)
+      const rA = Number(subRange && subRange[0]) || 0;
+      const rB = Number(subRange && subRange[1]) || 0;
+      const isSub = rA >= sNo && rB <= eNo && rA <= rB && !(rA === sNo && rB === eNo);
+      const effS = isSub ? rA : sNo;
+      const effE = isSub ? rB : eNo;
+      const effName = isSub ? pName.replace(/\d+~\d+번/, `${rA}~${rB}번`) : pName;
+      const effDesc = isSub ? `${pDesc}\n[이번 요청 범위] 위 설명 중 ${rA}~${rB}번만 출제하세요. 반드시 ${rA}~${rB}번(${rB - rA + 1}문항)만 출력하고 다른 번호는 쓰지 마세요.` : pDesc;
+      updateJob(25, `${effName} 출제 중...`);
+      let pRes = await draftAndRefinePart(effName, effDesc, isSub ? `${rA}~${rB}번` : pRange, partBudget, partShard);
+      if (!isSub && partKey === 'p5_elec' && (!Array.isArray(pRes) || pRes.length === 0)) {
         updateJob(50, `${pName} 2분할 경량 모드로 자동 재출제 중 (35~39번 / 40~45번)...`);
         const subA = `${elective} 35~39번(5문항만 출제): 35~37번 세트 + 38~39번 세트. 반드시 35~39번만 출력.`;
         const subB = `${elective} 40~45번(6문항만 출제): 40~43번 매체/작문 세트(visual 포함) + 44~45번 세트. 반드시 40~45번만 출력.`;
@@ -3455,7 +3537,7 @@ ${existingSummary}
       // 독서·문학 파트가 통째로 실패하면 지문 세트 단위로 나눠 차례로 다시 출제
       // (한 번에 지문 2개+문항 8~9개는 응답이 길어 무료 모델이 잘리거나 분당 한도에 걸리기 쉬움 → 짧게 나누면 훨씬 잘 나옴)
       const SET_SPLITS = { p1: [[1, 3], [4, 9]], p2: [[10, 13], [14, 17]], p3_lit1: [[18, 21], [22, 26]], p4_lit2: [[27, 30], [31, 34]] };
-      if (SET_SPLITS[partKey] && (!Array.isArray(pRes) || pRes.length === 0) && partTimeLeft() > 90000) {
+      if (!isSub && SET_SPLITS[partKey] && (!Array.isArray(pRes) || pRes.length === 0) && partTimeLeft() > 90000) {
         const merged = [];
         for (const [a, b] of SET_SPLITS[partKey]) {
           if (partTimeLeft() < 60000) break;
@@ -3468,8 +3550,12 @@ ${existingSummary}
         }
         if (merged.length) pRes = merged;
       }
-      updateJob(70, `${pName} 누락 문항 검수 중...`);
-      pRes = await ensureRangeComplete(pName, pRes, sNo, eNo, pDesc);
+      updateJob(70, `${effName} 누락 문항 검수 중...`);
+      pRes = await ensureRangeComplete(effName, pRes, effS, effE, effDesc);
+      // 요청 범위 밖 번호는 버림(세트 단위 요청에서 AI가 다른 번호까지 쓴 경우)
+      if (isSub && Array.isArray(pRes)) {
+        pRes = pRes.map(p => Object.assign({}, p, { questions: (p.questions || []).filter(q => { const n = Number(q && q.no); return n >= effS && n <= effE; }) })).filter(p => p.questions.length);
+      }
       if (!Array.isArray(pRes) || pRes.length === 0) {
         const detail = [...new Set(partErrors)].slice(-2).join(' / ');
         job.status = 'error';
@@ -3482,9 +3568,9 @@ ${existingSummary}
       if (badSets.length && Date.now() - partJobStartedAt < 150000 && partTimeLeft() > 180000) {
         updateJob(75, `${pName} 지문이 끊기거나 짧아 해당 세트를 다시 출제 중...`);
         try {
-          const retryDesc = `${pDesc}\n[재출제 주의] 직전 출제에서 지문이 중간에 끊겼거나 지정 분량보다 너무 짧았습니다. 모든 지문을 지정 분량대로 마지막 문장까지 완결해서 쓰고, 출력이 잘리지 않도록 문항 해설(explain)은 15자 이내로 짧게 쓰세요.`;
-          let again = await draftAndRefinePart(pName, retryDesc, pRange, partBudget, partShard);
-          again = await ensureRangeComplete(pName, again, sNo, eNo, pDesc);
+          const retryDesc = `${effDesc}\n[재출제 주의] 직전 출제에서 지문이 중간에 끊겼거나 지정 분량보다 너무 짧았습니다. 모든 지문을 지정 분량대로 마지막 문장까지 완결해서 쓰고, 출력이 잘리지 않도록 문항 해설(explain)은 15자 이내로 짧게 쓰세요.`;
+          let again = await draftAndRefinePart(effName, retryDesc, isSub ? `${rA}~${rB}번` : pRange, partBudget, partShard);
+          again = await ensureRangeComplete(effName, again, effS, effE, effDesc);
           const keyOf = (p) => String(p.range || '').replace(/[^\d~]/g, '') || String(((p.questions || [])[0] || {}).no || '');
           pRes = pRes.map(p => {
             const c = kicePassageCompleteness(p);
@@ -4273,7 +4359,7 @@ app.post('/api/korean-mock-generate/start', (req, res) => {
   if (!apiKey) {
     return res.status(503).json({ ok: false, error: 'GEMINI_API_KEY가 설정되어 있지 않습니다.' });
   }
-  const { title = 'AI 자체제작 모의고사 1회', elective = '화법과 작문', userPrompt = '', partKey = '', fastFallback = false, examSeed = '', deadlineAt = 0 } = req.body || {};
+  const { title = 'AI 자체제작 모의고사 1회', elective = '화법과 작문', userPrompt = '', partKey = '', fastFallback = false, examSeed = '', deadlineAt = 0, subRange = null } = req.body || {};
   const jobId = 'kmock_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8);
   KOREAN_MOCK_JOBS[jobId] = {
     id: jobId,
@@ -4289,7 +4375,7 @@ app.post('/api/korean-mock-generate/start', (req, res) => {
   for (const [k, v] of Object.entries(KOREAN_MOCK_JOBS)) {
     if (Date.now() - v.createdAt > 3600000) delete KOREAN_MOCK_JOBS[k];
   }
-  runHighQualityKoreanMockJob(jobId, { title, elective, userPrompt, apiKey, partKey, fastFallback: Boolean(fastFallback), examSeed: String(examSeed || '').slice(0, 48), deadlineAt: Math.min(Number(deadlineAt) || 0, Date.now() + 15 * 60000) });
+  runHighQualityKoreanMockJob(jobId, { title, elective, userPrompt, apiKey, partKey, fastFallback: Boolean(fastFallback), examSeed: String(examSeed || '').slice(0, 48), deadlineAt: Math.min(Number(deadlineAt) || 0, Date.now() + 15 * 60000), subRange: Array.isArray(subRange) && subRange.length === 2 ? [Number(subRange[0]) || 0, Number(subRange[1]) || 0] : null });
   res.json({ ok: true, jobId });
 });
 
@@ -4483,6 +4569,11 @@ app.post('/api/korean-mock-generate/finalize', async (req, res) => {
       qaReport = qaReport && typeof qaReport === 'object' ? qaReport : {};
       qaReport.selfCheck = selfCheck;
     }
+    // 기출 대조: 번호별 기출 발문·[3점] 위치·부정 발문 비율·정답 분포를 평가원 기출 구성과 비교 (보고서만, 자동 수정 없음)
+    try {
+      qaReport = qaReport && typeof qaReport === 'object' ? qaReport : {};
+      qaReport.gichul = kiceCompareWithGichul(passages, elective);
+    } catch (ge) {}
     bwAdd('exams', 1); // 모의고사 완성 횟수(대역폭 화면에서 1회당 사용량 계산용 — 바이트가 아닌 개수)
     return res.json({ ok: true, title, elective, passages, qaReport, topicOverlaps, claudeReviewAvailable: Boolean(getAnthropicKey()) });
   } catch (e) {
@@ -4674,7 +4765,7 @@ app.get('/api/health', async (req, res) => {
   }
   const hasOpenRouter = Boolean((process.env.OPENROUTER_API_KEY || '').trim());
   const hasGitHubModels = process.env.GITHUB_MODELS_ENABLE === '1' && Boolean((process.env.GITHUB_MODELS_TOKEN || process.env.GITHUB_TOKEN || '').trim());
-  res.json({ ok: true, appVersion: 'v179', hasApiKey, hasOpenRouter, hasGitHubModels, hasAnthropic: Boolean(getAnthropicKey()), claudeGenModel: getAnthropicKey() ? CLAUDE_GEN_MODEL : '', hasSupabase: Boolean(sb), supabaseOk, supabaseError });
+  res.json({ ok: true, appVersion: 'v180', hasApiKey, hasOpenRouter, hasGitHubModels, hasAnthropic: Boolean(getAnthropicKey()), claudeGenModel: getAnthropicKey() ? CLAUDE_GEN_MODEL : '', hasSupabase: Boolean(sb), supabaseOk, supabaseError });
 });
 
 let CACHED_DISCOVERED_MODELS = { ts: 0, list: [] };
