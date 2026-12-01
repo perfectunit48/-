@@ -2633,9 +2633,12 @@ function kiceNormalizePoints(flatQs) {
   flatQs.forEach(q => { if (Number(q.points) !== 3) q.points = 2; });
 }
 
-async function runHighQualityKoreanMockJob(jobId, { title, elective, userPrompt, apiKey, partKey = '', fastFallback = false, examSeed = '' }) {
+async function runHighQualityKoreanMockJob(jobId, { title, elective, userPrompt, apiKey, partKey = '', fastFallback = false, examSeed = '', deadlineAt = 0 }) {
   const job = KOREAN_MOCK_JOBS[jobId];
   const partJobStartedAt = Date.now();
+  // 클라이언트의 전체 제작 마감(9분) — 마감이 가까우면 선택 단계(지문 재출제·두 번째 보충·다시 풀기 검토)를 건너뛰어 10분 안에 끝냄
+  const partDeadlineAt = Math.min(partJobStartedAt + 420000, Number(deadlineAt) > partJobStartedAt ? Number(deadlineAt) : Infinity);
+  const partTimeLeft = () => partDeadlineAt - Date.now();
   try {
   const updateJob = (pct, msg) => {
     if (!job) return;
@@ -2673,7 +2676,7 @@ ${setText}`;
       _noAux: true, // 품질 낮은 무료 보조 엔진의 풀이는 틀린 확인 목록만 만들어 쓰지 않음
       _preferGemma: true, // Gemini 하루 한도(요청 수 적음)는 출제용으로 아끼고, 검토 풀이는 한도가 넉넉한 Gemma부터
       _onModelStatus: (m) => { if (onStatus) onStatus(m); }, // 한도 대기 중에도 진행 상황을 갱신
-      _budgetMs: 100000, // 시작 270초 이내 + 100초(+시도 1회 초과분) → 클라이언트 파트 대기 480초 안에 끝남
+      _budgetMs: Math.max(40000, Math.min(100000, partTimeLeft() - 20000)), // 마감까지 남은 시간 안에서 · 시작 270초 이내 + 100초(+시도 1회 초과분) → 클라이언트 파트 대기 480초 안에 끝남
       _reqTimeoutMs: 70000,
       contents: [{ parts: [{ text: prompt }] }],
       // 생각(thinking) 토큰도 출력 한도에 포함되므로 넉넉히
@@ -3124,7 +3127,7 @@ JSON(header·visual:null·points·①~⑤번호 생략 가능—서버 자동 �
     for (let attempt = 0; attempt < 2; attempt++) {
       const missing = getMissing(list);
       if (missing.length === 0 && list.length > 0) break;
-      if (attempt > 0 && Date.now() - partJobStartedAt > 240000) break;
+      if (attempt > 0 && (Date.now() - partJobStartedAt > 240000 || partTimeLeft() < 120000)) break;
 
       await new Promise(r => setTimeout(r, 900));
       if (list.length === 0) {
@@ -3223,7 +3226,7 @@ ${existingSummary}
       // 지문 완결성 검사: AI 응답이 길이 한도 등으로 잘려 지문이 문장 중간에서 끝났거나 지정 분량보다 크게 짧으면 1번 다시 출제.
       // 다시 낸 세트가 온전하면 세트째 교체, 그래도 안 되면 마지막 완결 문장까지만 남겨 잘린 문장이 시험지에 보이지 않게 함.
       const badSets = pRes.filter(p => { const c = kicePassageCompleteness(p); return c.cut || c.short; });
-      if (badSets.length && Date.now() - partJobStartedAt < 150000) {
+      if (badSets.length && Date.now() - partJobStartedAt < 150000 && partTimeLeft() > 180000) {
         updateJob(75, `${pName} 지문이 끊기거나 짧아 해당 세트를 다시 출제 중...`);
         try {
           const retryDesc = `${pDesc}\n[재출제 주의] 직전 출제에서 지문이 중간에 끊겼거나 지정 분량보다 너무 짧았습니다. 모든 지문을 지정 분량대로 마지막 문장까지 완결해서 쓰고, 출력이 잘리지 않도록 문항 해설(explain)은 15자 이내로 짧게 쓰세요.`;
@@ -3248,7 +3251,7 @@ ${existingSummary}
       try { kiceRememberTopics(examPlan, partKey, pRes); } catch (te) {}
       // 무료 '다시 풀기' 검토: 파트 시작 270초 이내일 때만 (검토 예산 100초 → 클라이언트 파트 대기 8분 안) (넘치면 건너뛰고 "검토 못 함"으로 표시)
       // Gemini가 한도(429) 쿨다운 중이면 건너뜀 — 검토 호출이 다른 파트의 출제 한도를 잡아먹지 않게
-      if (Date.now() - partJobStartedAt < 270000 && (gemmaAnyModelReady() || geminiAnyModelReady())) {
+      if (Date.now() - partJobStartedAt < 270000 && partTimeLeft() > 100000 && (gemmaAnyModelReady() || geminiAnyModelReady())) {
         updateJob(90, `${pName} 다시 풀기 검토 중 (정답 키 없이 직접 풀이)...`);
         try { await selfSolveCheck(pRes, (m) => updateJob(90, `${pName} 다시 풀기 검토 — ${m}`)); } catch (se) {}
       }
@@ -4017,7 +4020,7 @@ app.post('/api/korean-mock-generate/start', (req, res) => {
   if (!apiKey) {
     return res.status(503).json({ ok: false, error: 'GEMINI_API_KEY가 설정되어 있지 않습니다.' });
   }
-  const { title = 'AI 자체제작 모의고사 1회', elective = '화법과 작문', userPrompt = '', partKey = '', fastFallback = false, examSeed = '' } = req.body || {};
+  const { title = 'AI 자체제작 모의고사 1회', elective = '화법과 작문', userPrompt = '', partKey = '', fastFallback = false, examSeed = '', deadlineAt = 0 } = req.body || {};
   const jobId = 'kmock_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8);
   KOREAN_MOCK_JOBS[jobId] = {
     id: jobId,
@@ -4033,7 +4036,7 @@ app.post('/api/korean-mock-generate/start', (req, res) => {
   for (const [k, v] of Object.entries(KOREAN_MOCK_JOBS)) {
     if (Date.now() - v.createdAt > 3600000) delete KOREAN_MOCK_JOBS[k];
   }
-  runHighQualityKoreanMockJob(jobId, { title, elective, userPrompt, apiKey, partKey, fastFallback: Boolean(fastFallback), examSeed: String(examSeed || '').slice(0, 48) });
+  runHighQualityKoreanMockJob(jobId, { title, elective, userPrompt, apiKey, partKey, fastFallback: Boolean(fastFallback), examSeed: String(examSeed || '').slice(0, 48), deadlineAt: Math.min(Number(deadlineAt) || 0, Date.now() + 15 * 60000) });
   res.json({ ok: true, jobId });
 });
 
@@ -4418,7 +4421,7 @@ app.get('/api/health', async (req, res) => {
   }
   const hasOpenRouter = Boolean((process.env.OPENROUTER_API_KEY || '').trim());
   const hasGitHubModels = process.env.GITHUB_MODELS_ENABLE === '1' && Boolean((process.env.GITHUB_MODELS_TOKEN || process.env.GITHUB_TOKEN || '').trim());
-  res.json({ ok: true, appVersion: 'v177', hasApiKey, hasOpenRouter, hasGitHubModels, hasAnthropic: Boolean(getAnthropicKey()), claudeGenModel: getAnthropicKey() ? CLAUDE_GEN_MODEL : '', hasSupabase: Boolean(sb), supabaseOk, supabaseError });
+  res.json({ ok: true, appVersion: 'v178', hasApiKey, hasOpenRouter, hasGitHubModels, hasAnthropic: Boolean(getAnthropicKey()), claudeGenModel: getAnthropicKey() ? CLAUDE_GEN_MODEL : '', hasSupabase: Boolean(sb), supabaseOk, supabaseError });
 });
 
 let CACHED_DISCOVERED_MODELS = { ts: 0, list: [] };
@@ -4528,9 +4531,13 @@ async function discoverGemmaModels(apiKey) {
       list = (d && Array.isArray(d.models) ? d.models : [])
         .filter(m => /gemma/i.test(m.name || '') && Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent'))
         .map(m => String(m.name || '').replace(/^models\//, ''))
-        // 수능 지문을 쓸 만한 큰 모델만 (12B 이상), 큰 것부터
+        // 수능 지문을 쓸 만한 큰 모델만 (12B 이상). 활성 매개변수가 적은 MoE(예: 26b-a4b)는 품질은 비슷하고
+        // 글자 생성 속도가 몇 배 빨라 먼저, 그다음 큰 dense 모델 순
         .filter(id => orModelParamsB(id) >= 12)
-        .sort((a, b) => orModelParamsB(b) - orModelParamsB(a) || (b > a ? 1 : -1));
+        .sort((a, b) => {
+          const moe = (x) => (/-a\d+(?:\.\d+)?b\b/i.test(x) ? 1 : 0);
+          return moe(b) - moe(a) || orModelParamsB(b) - orModelParamsB(a) || (b > a ? 1 : -1);
+        });
     }
   } catch (e) {}
   if (!list.length) list = ['gemma-3-27b-it', 'gemma-3-12b-it'];
@@ -4919,7 +4926,7 @@ ${JSON.stringify(compact).slice(0, 12000)}`;
 
 let mockOrch = null;
 try { mockOrch = require('./mock_orchestrator.js'); } catch (e) {}
-const adaptiveQueue = mockOrch ? new mockOrch.AdaptiveGeminiQueue(2, 1200) : null;
+const adaptiveQueue = mockOrch ? new mockOrch.AdaptiveGeminiQueue(5, 700) : null;
 function enqueueGeminiTask(fn) {
   if (adaptiveQueue) return adaptiveQueue.enqueue(fn);
   return fn();
