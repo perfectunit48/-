@@ -3119,9 +3119,11 @@ JSON(header·visual:null·points·①~⑤번호 생략 가능—서버 자동 �
       return miss;
     };
 
-    for (let attempt = 0; attempt < 1; attempt++) {
+    // 빠진 문항 보충은 최대 2번 (두 번째는 파트 시작 4분 이내일 때만 — 클라이언트 파트 대기 8분 안에서 끝나게)
+    for (let attempt = 0; attempt < 2; attempt++) {
       const missing = getMissing(list);
       if (missing.length === 0 && list.length > 0) break;
+      if (attempt > 0 && Date.now() - partJobStartedAt > 240000) break;
 
       await new Promise(r => setTimeout(r, 900));
       if (list.length === 0) {
@@ -4211,6 +4213,13 @@ app.post('/api/korean-mock-generate/finalize', async (req, res) => {
       qaReport.topicOverlaps = topicOverlaps;
     }
     // 무료 '다시 풀기' 검토 결과(파트 출제 때 정답 키 없이 푼 답)를 지금 선지 순서 기준으로 정답 키와 비교
+    // 최종 시험지에서 빠진 번호(1~45)를 알려 화면이 분명히 경고하게 함
+    const missingNos = [];
+    for (let n = 1; n <= 45; n++) if (!presentNos.has(n)) missingNos.push(n);
+    if (missingNos.length) {
+      qaReport = qaReport && typeof qaReport === 'object' ? qaReport : {};
+      qaReport.missingNos = missingNos;
+    }
     let selfCheck = null;
     try { selfCheck = kiceCollectSelfCheck(passages); } catch (se) {}
     if (selfCheck) {
