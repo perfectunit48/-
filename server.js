@@ -2314,6 +2314,43 @@ function kiceTidyPassage(p) {
   return kiceScrubPassageMath(next);
 }
 
+// 지문 완결성 판정: cut = 독서 지문이 문장 중간에서 끝남, short = 세트별 기준 분량의 70% 미만
+// (기준: [1~3] 800자, [4~9] 1,800자, [10~13]·[14~17] 1,200자, 소설 [18~21]·[27~30] 1,300자 — 태그 제외 글자 수)
+function kicePassageCompleteness(p) {
+  const qs = Array.isArray(p && p.questions) ? p.questions : [];
+  const firstNo = Number((qs[0] && qs[0].no) || (String((p && p.range) || '').match(/\d+/) || [0])[0]);
+  const body = String((p && p.body) || '').replace(/<[^>]+>/g, '').trim();
+  const min = (firstNo >= 1 && firstNo <= 3) ? 800
+    : (firstNo >= 4 && firstNo <= 9) ? 1800
+    : (firstNo >= 10 && firstNo <= 17) ? 1200
+    : (firstNo === 18 || firstNo === 27) ? 1300 : 0;
+  const lines = body.split('\n').map(t => t.trim()).filter(Boolean);
+  const last = lines.length ? lines[lines.length - 1] : '';
+  const endsSentence = /[.?!…][”’"')\]」』]*$/.test(last) || /^[―\-–—]\s*[^\n]*「[^」]+」/.test(last) || /^\*/.test(last);
+  return {
+    firstNo,
+    len: body.length,
+    cut: firstNo >= 1 && firstNo <= 17 && body.length > 0 && !endsSentence,
+    short: min > 0 && body.length < min * 0.7
+  };
+}
+// 문장 중간에서 끊긴 지문은 마지막 완결 문장까지만 남긴다 (태그가 열린 채 잘리지 않도록 열린 <u>/<b>는 닫아 줌)
+function kiceTrimToLastSentence(body) {
+  const src = String(body || '');
+  let cutAt = -1;
+  const re = /[.?!…][”’"')\]」』]*/g;
+  let m;
+  while ((m = re.exec(src)) !== null) cutAt = m.index + m[0].length;
+  if (cutAt <= 0 || cutAt < src.length * 0.5) return src;
+  let out = src.slice(0, cutAt);
+  for (const tag of ['u', 'b']) {
+    const opens = (out.match(new RegExp(`<${tag}>`, 'g')) || []).length;
+    const closes = (out.match(new RegExp(`</${tag}>`, 'g')) || []).length;
+    for (let i = closes; i < opens; i++) out += `</${tag}>`;
+  }
+  return out;
+}
+
 // 작품이 둘 이상인 문학 지문(갈래 복합·현대시)은 작품마다 (가)/(나)/(다) 표지를 단독 줄로 붙인다.
 // 표지가 빠졌거나 일부만 있으면(예: (가)·(다)만 있고 (나) 누락) 작품 순서대로 다시 매긴다.
 function kiceEnsureWorkLabels(body) {
@@ -3155,6 +3192,30 @@ ${existingSummary}
         job.error = `${pName} 생성 실패 (${detail || 'AI 응답 오류'})`;
         return;
       }
+      // 지문 완결성 검사: AI 응답이 길이 한도 등으로 잘려 지문이 문장 중간에서 끝났거나 지정 분량보다 크게 짧으면 1번 다시 출제.
+      // 다시 낸 세트가 온전하면 세트째 교체, 그래도 안 되면 마지막 완결 문장까지만 남겨 잘린 문장이 시험지에 보이지 않게 함.
+      const badSets = pRes.filter(p => { const c = kicePassageCompleteness(p); return c.cut || c.short; });
+      if (badSets.length && Date.now() - partJobStartedAt < 150000) {
+        updateJob(75, `${pName} 지문이 끊기거나 짧아 해당 세트를 다시 출제 중...`);
+        try {
+          const retryDesc = `${pDesc}\n[재출제 주의] 직전 출제에서 지문이 중간에 끊겼거나 지정 분량보다 너무 짧았습니다. 모든 지문을 지정 분량대로 마지막 문장까지 완결해서 쓰고, 출력이 잘리지 않도록 문항 해설(explain)은 15자 이내로 짧게 쓰세요.`;
+          let again = await draftAndRefinePart(pName, retryDesc, pRange, partBudget, partShard);
+          again = await ensureRangeComplete(pName, again, sNo, eNo, pDesc);
+          const keyOf = (p) => String(p.range || '').replace(/[^\d~]/g, '') || String(((p.questions || [])[0] || {}).no || '');
+          pRes = pRes.map(p => {
+            const c = kicePassageCompleteness(p);
+            if (!c.cut && !c.short) return p;
+            const alt = (again || []).find(a => keyOf(a) === keyOf(p));
+            if (alt) {
+              const ca = kicePassageCompleteness(alt);
+              const altQs = (alt.questions || []).length;
+              if (!ca.cut && !ca.short && altQs >= (p.questions || []).length) return alt;
+            }
+            return p;
+          });
+        } catch (re) {}
+      }
+      pRes = pRes.map(p => (kicePassageCompleteness(p).cut ? Object.assign({}, p, { body: kiceTrimToLastSentence(p.body) }) : p));
       pRes = hydratePassagesLocally(pRes);
       try { kiceRememberTopics(examPlan, partKey, pRes); } catch (te) {}
       // 무료 '다시 풀기' 검토: 파트 시작 270초 이내일 때만 (검토 예산 100초 → 클라이언트 파트 대기 8분 안) (넘치면 건너뛰고 "검토 못 함"으로 표시)
