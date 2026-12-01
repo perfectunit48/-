@@ -2584,7 +2584,7 @@ async function runHighQualityKoreanMockJob(jobId, { title, elective, userPrompt,
 
   // '다시 풀기' 검토(무료 엔진): 정답 키를 숨긴 채 AI가 문항을 직접 풀게 하고, 고른 선지 문장과 의심 사항을 q._sc에 남긴다.
   // 무료 모델의 풀이도 틀릴 수 있으므로 정답은 절대 자동으로 바꾸지 않는다 — finalize의 kiceCollectSelfCheck가 확인 목록으로 만든다.
-  const selfSolveCheck = async (list) => {
+  const selfSolveCheck = async (list, onStatus) => {
     const SC_CIRC = ['①', '②', '③', '④', '⑤'];
     const strip = (c) => String(c || '').replace(/^\s*[①②③④⑤]\s*/, '').trim();
     const targets = (list || []).filter(p => Array.isArray(p.questions) && p.questions.length > 0);
@@ -2608,6 +2608,9 @@ async function runHighQualityKoreanMockJob(jobId, { title, elective, userPrompt,
 ${setText}`;
     const r = await callGeminiWithFallback(apiKey, {
       _skipDiscover: true,
+      _noAux: true, // 품질 낮은 무료 보조 엔진의 풀이는 틀린 확인 목록만 만들어 쓰지 않음
+      _onModelStatus: (m) => { if (onStatus) onStatus(m); }, // 한도 대기 중에도 진행 상황을 갱신
+      _budgetMs: 100000, // 시작 270초 이내 + 100초(+시도 1회 초과분) → 클라이언트 파트 대기 480초 안에 끝남
       _reqTimeoutMs: 70000,
       contents: [{ parts: [{ text: prompt }] }],
       // 생각(thinking) 토큰도 출력 한도에 포함되므로 넉넉히
@@ -3154,11 +3157,11 @@ ${existingSummary}
       }
       pRes = hydratePassagesLocally(pRes);
       try { kiceRememberTopics(examPlan, partKey, pRes); } catch (te) {}
-      // 무료 '다시 풀기' 검토: 클라이언트 파트 대기(8분) 안에서 시간이 남을 때만 (넘치면 건너뛰고 "검토 못 함"으로 표시)
+      // 무료 '다시 풀기' 검토: 파트 시작 270초 이내일 때만 (검토 예산 100초 → 클라이언트 파트 대기 8분 안) (넘치면 건너뛰고 "검토 못 함"으로 표시)
       // Gemini가 한도(429) 쿨다운 중이면 건너뜀 — 검토 호출이 다른 파트의 출제 한도를 잡아먹지 않게
-      if (Date.now() - partJobStartedAt < 300000 && Date.now() >= GEMINI_GLOBAL_COOLDOWN_UNTIL) {
+      if (Date.now() - partJobStartedAt < 270000 && geminiAnyModelReady()) {
         updateJob(90, `${pName} 다시 풀기 검토 중 (정답 키 없이 직접 풀이)...`);
-        try { await selfSolveCheck(pRes); } catch (se) {}
+        try { await selfSolveCheck(pRes, (m) => updateJob(90, `${pName} 다시 풀기 검토 — ${m}`)); } catch (se) {}
       }
       job.status = 'done';
       job.pct = 100;
@@ -4093,9 +4096,8 @@ app.post('/api/korean-mock-generate/finalize', async (req, res) => {
     // 배점 정규화 (2점 35 + 3점 10 = 100점)
     kiceNormalizePoints(allQsForBal);
 
-    if ((process.env.GITHUB_MODELS_TOKEN || process.env.GITHUB_TOKEN || process.env.OPENROUTER_API_KEY || '').trim()) {
-      await reviewMockQualityWithAux(passages);
-    }
+    // (예전의 reviewMockQualityWithAux 자동 수정은 끔: 작은 무료 모델이 선지를 고쳐 써 품질을 해칠 수 있고, 한도에 걸리면
+    //  모델 6개에 지문을 번갈아 보내 회차당 약 0.2MB를 낭비했음. 검증은 파트별 '다시 풀기' 검토 + 확인 목록이 맡는다.)
 
     const presentNos = new Set();
     passages.forEach(p => (p.questions || []).forEach(q => presentNos.add(Number(q.no))));
@@ -4368,9 +4370,61 @@ async function discoverAvailableGeminiModels(apiKey, forceRefresh = false) {
 
 const CACHED_MODELS = { vision: '', chat: '' };
 const MODEL_COOLDOWN_UNTIL = {};
+const MODEL_DAY_EXHAUSTED = {};
+const MODEL_400_STREAK = {}; // { 모델: 연속 400 횟수 }
+// 지금 바로 쓸 수 있는 Gemini 모델이 하나라도 있는지 (모델별 상태로 판단 — 여러 호출이 덮어쓰는 전역 쿨다운 값 대신)
+function geminiAnyModelReady() {
+  const list = (CACHED_DISCOVERED_MODELS.list && CACHED_DISCOVERED_MODELS.list.length)
+    ? CACHED_DISCOVERED_MODELS.list.slice(0, 6)
+    : ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'];
+  const now = Date.now();
+  return list.some(m => !BAD_GEMINI_MODELS.has(m) && !(MODEL_DAY_EXHAUSTED[m] > now) && !(MODEL_COOLDOWN_UNTIL[m] > now));
+} // { 모델: 하루 한도 초기화 시각 } — 그때까지 시도하지 않음
+// Gemini 무료 한도는 태평양 시간 자정에 초기화된다
+function nextPacificMidnightMs() {
+  const now = new Date();
+  try {
+    const la = new Date(now.toLocaleString('en-US', { timeZone: 'America/Los_Angeles' }));
+    const offset = now.getTime() - la.getTime();
+    const mid = new Date(la);
+    mid.setHours(24, 0, 0, 0);
+    return mid.getTime() + offset + 60000;
+  } catch (e) {
+    return now.getTime() + 6 * 3600000;
+  }
+}
+// 429 응답 본문에서 하루 한도 여부와 재시도 대기 시간을 읽는다
+function parseGeminiQuota429(errBody) {
+  const out = { perDay: false, retryMs: 0 };
+  const txt = String(errBody || '');
+  try {
+    const j = JSON.parse(txt);
+    const details = (j && j.error && Array.isArray(j.error.details)) ? j.error.details : [];
+    details.forEach(d => {
+      (Array.isArray(d && d.violations) ? d.violations : []).forEach(v => {
+        if (/PerDay/i.test(String((v && v.quotaId) || ''))) out.perDay = true;
+      });
+      const rd = d && d.retryDelay;
+      if (rd) { const n = parseFloat(String(rd)); if (n > 0) out.retryMs = Math.round(n * 1000); }
+    });
+  } catch (e) {
+    if (/PerDay/i.test(txt)) out.perDay = true;
+    const m = txt.match(/retryDelay"?\s*:\s*"?(\d+(?:\.\d+)?)s/);
+    if (m) out.retryMs = Math.round(parseFloat(m[1]) * 1000);
+  }
+  return out;
+}
 let GEMINI_GLOBAL_COOLDOWN_UNTIL = 0;
 
 let CACHED_OR_FREE_MODELS = { ts: 0, list: [] };
+// 모델 이름에서 매개변수 수(B)를 읽음: 'llama-3.3-70b' → 70, MoE 'mixtral-8x7b' → 56, 표기가 없으면 0
+function orModelParamsB(id) {
+  const t = String(id || '').toLowerCase();
+  const moe = t.match(/(\d+)x(\d+(?:\.\d+)?)b\b/);
+  if (moe) return Number(moe[1]) * parseFloat(moe[2]);
+  const m = t.match(/(?:^|[-_/:])e?(\d+(?:\.\d+)?)b\b/);
+  return m ? parseFloat(m[1]) : 0;
+}
 let OPENROUTER_COOLDOWN_UNTIL = 0;
 async function discoverOpenRouterFreeModels(orKey) {
   if (CACHED_OR_FREE_MODELS.list.length > 0 && (Date.now() - CACHED_OR_FREE_MODELS.ts < 600000)) {
@@ -4382,12 +4436,19 @@ async function discoverOpenRouterFreeModels(orKey) {
     });
     if (r.ok) {
       const d = await r.json().catch(() => null);
-      const freeList = (d && Array.isArray(d.data) ? d.data : [])
-        .filter(m => m && m.id && m.pricing && String(m.pricing.prompt) === '0' && String(m.pricing.completion) === '0' && !/image|vision|audio|tts|embed/i.test(m.id))
+      const freeAll = (d && Array.isArray(d.data) ? d.data : [])
+        .filter(m => m && m.id && m.pricing && String(m.pricing.prompt) === '0' && String(m.pricing.completion) === '0' && !/image|vision|audio|tts|embed/i.test(m.id));
+      // 작은 모델(이름의 매개변수 수가 20B 미만, 예: lfm-1.7b)은 수능 지문을 제대로 못 쓰므로 제외하고 큰 범용 모델을 우선.
+      // 다 걸러져 비면 원래 목록을 그대로 씀(보조 엔진이 통째로 사라지지 않게)
+      const bigEnough = freeAll.filter(m => orModelParamsB(m.id) === 0 || orModelParamsB(m.id) >= 20);
+      const freeList = (bigEnough.length ? bigEnough : freeAll)
         .sort((a, b) => {
           const score = (x) => {
-            let sc = Number(x.context_length || 0) >= 32000 ? 50 : 0;
-            if (/gemini|qwen|deepseek|llama-3\.3|mistral|gpt/i.test(x.id)) sc += 100;
+            const id = String(x.id);
+            let sc = Number(x.context_length || 0) >= 64000 ? 60 : (Number(x.context_length || 0) >= 32000 ? 30 : 0);
+            if (/deepseek|qwen3|gpt-oss-120b|llama-3\.3-70b|gemini|kimi|glm-4/i.test(id)) sc += 150;
+            else if (/qwen|llama|mistral|gpt/i.test(id)) sc += 60;
+            sc += Math.min(80, orModelParamsB(id) / 3);
             return sc;
           };
           return score(b) - score(a);
@@ -4486,6 +4547,7 @@ async function callGitHubModelsChat(promptOrMessages, opts = {}) {
     : [{ role: 'user', content: String(promptOrMessages || '') }];
   const timeoutMs = Number(opts.timeoutMs || 35000);
   const errors = [];
+  let emptyChoiceStreak = 0;
   for (const model of [...new Set(candidates)]) {
     const ctrl = new AbortController();
     const tid = setTimeout(() => ctrl.abort(), timeoutMs);
@@ -4510,7 +4572,9 @@ async function callGitHubModelsChat(promptOrMessages, opts = {}) {
         signal: ctrl.signal
       });
       if (r.ok) {
-        const d = await r.json().catch(() => null);
+        const rawTxt = await r.text().catch(() => '');
+        let d = null;
+        try { d = JSON.parse(rawTxt); } catch (pe) {}
         const msg = d && d.choices && d.choices[0] && d.choices[0].message;
         let txt = '';
         if (msg) {
@@ -4521,12 +4585,25 @@ async function callGitHubModelsChat(promptOrMessages, opts = {}) {
         if (txt && String(txt).trim()) {
           return { text: String(txt).trim(), model: 'github:' + model, error: '' };
         }
-        const reason = (d && d.error && d.error.message) || (d && d.choices && d.choices[0] && d.choices[0].finish_reason) || '빈 응답';
+        // 이유 없이 '빈 응답'만 남던 문제: 콘텐츠 필터·길이 초과 등 실제 원인을 알 수 있게 응답 일부를 함께 기록
+        const reason = (d && d.error && d.error.message) || (d && d.choices && d.choices[0] && d.choices[0].finish_reason)
+          || (d && Array.isArray(d.choices) && d.choices.length === 0 ? '선택지 없음(콘텐츠 필터 가능성)' : '')
+          || `빈 응답(${rawTxt.replace(/\s+/g, ' ').slice(0, 80) || '본문 없음'})`;
         errors.push(`${model}: ${reason}`);
+        console.error(`[GitHubModels ${model}] empty`, rawTxt.slice(0, 300));
+        // 같은 이유로 4개 모델이 모두 실패하는 걸 반복하지 않도록, '선택지 없음'이 2번 연속이면 나머지는 건너뜀
+        if (d && Array.isArray(d.choices) && d.choices.length === 0) {
+          emptyChoiceStreak++;
+          if (emptyChoiceStreak >= 2) break;
+        } else {
+          emptyChoiceStreak = 0;
+        }
       } else {
+        emptyChoiceStreak = 0;
         errors.push(`${model}: HTTP ${r.status}`);
       }
     } catch (e) {
+      emptyChoiceStreak = 0;
       errors.push(`${model}: ${e.name === 'AbortError' ? '시간 초과' : e.message}`);
     } finally {
       clearTimeout(tid);
@@ -4693,6 +4770,7 @@ async function callGeminiWithFallback(apiKey, bodyObj, mode = 'vision') {
         }
         if (text) {
           CACHED_MODELS[mode] = model;
+          MODEL_400_STREAK[model] = 0;
           return { text, model, error: '' };
         }
         errors.push(`${model}: 빈 응답`);
@@ -4701,9 +4779,26 @@ async function callGeminiWithFallback(apiKey, bodyObj, mode = 'vision') {
         if (ra > 0) retryWaitMs = Math.min(6000, ra * 1000);
         const errBody = await r.text().catch(() => '');
         console.error(`[Gemini ${model}] HTTP ${r.status}`, errBody.slice(0, 200));
-        if (r.status === 404 || r.status === 400) BAD_GEMINI_MODELS.add(model);
-        if (r.status === 429) MODEL_COOLDOWN_UNTIL[model] = Date.now() + 18000;
-        errors.push(`${model}: HTTP ${r.status}`);
+        // 400은 요청 내용 탓일 수 있어 모델을 영구 제외하지 않음 (없는 모델 404만 제외)
+        if (r.status === 404) BAD_GEMINI_MODELS.add(model);
+        if (r.status === 400) {
+          MODEL_400_STREAK[model] = (MODEL_400_STREAK[model] || 0) + 1;
+          if (MODEL_400_STREAK[model] >= 3) { MODEL_COOLDOWN_UNTIL[model] = Date.now() + 30 * 60000; MODEL_400_STREAK[model] = 0; }
+        }
+        if (r.status === 429) {
+          // 429 본문으로 분당/하루 한도를 구분: 하루 한도면 초기화(태평양 자정)까지 그 모델 제외, 분당이면 Google이 알려 준 대기 시간만큼만 쉼
+          const q = parseGeminiQuota429(errBody);
+          if (q.perDay) {
+            MODEL_DAY_EXHAUSTED[model] = nextPacificMidnightMs();
+            MODEL_COOLDOWN_UNTIL[model] = MODEL_DAY_EXHAUSTED[model];
+            errors.push(`${model}: HTTP 429 (하루 한도 소진)`);
+          } else {
+            MODEL_COOLDOWN_UNTIL[model] = Date.now() + Math.min(65000, Math.max(5000, q.retryMs || 20000));
+            errors.push(`${model}: HTTP 429`);
+          }
+        } else {
+          errors.push(`${model}: HTTP ${r.status}`);
+        }
       }
     } catch (err) {
       if (text && text.length > 450 && /"questions"\s*:/.test(text)) {
@@ -4719,47 +4814,71 @@ async function callGeminiWithFallback(apiKey, bodyObj, mode = 'vision') {
   };
 
   const hasAuxEngine = Boolean((process.env.OPENROUTER_API_KEY || process.env.GITHUB_MODELS_TOKEN || process.env.GITHUB_TOKEN || '').trim());
-  const hasBinaryInput = Array.isArray(cleanBaseBody.contents) && cleanBaseBody.contents.some(c => Array.isArray(c.parts) && c.parts.some(pt => pt && pt.inline_data));
-  const skipGeminiNow = hasAuxEngine && !hasBinaryInput && Date.now() < GEMINI_GLOBAL_COOLDOWN_UNTIL;
+  const noAux = Boolean(bodyObj && bodyObj._noAux);
+  const hasBinaryInput = Array.isArray(cleanBaseBody.contents) && cleanBaseBody.contents.some(c => Array.isArray(c.parts) && c.parts.some(pt => pt && (pt.inline_data || pt.inlineData)));
+  // 보조 엔진으로 대신할 수 없는 호출(출제 스트리밍·이미지/PDF 입력·보조 엔진 금지·보조 엔진 없음)은
+  // 품질 낮은 무료 보조 엔진으로 바로 넘기지 않고, 가장 빨리 풀리는 Gemini 모델을 기다렸다 쓴다
+  const waitForGemini = Boolean(onStreamProgress) || hasBinaryInput || noAux || Boolean(bodyObj && bodyObj._waitForGemini) || !hasAuxEngine;
+  delete cleanBaseBody._waitForGemini;
+  delete cleanBaseBody._noAux;
+  // 전체 시간 예산: 클라이언트 파트 대기(8분) 안에서 끝나도록 한 호출이 Gemini에 쓰는 시간을 제한
+  const budgetMs = Number(bodyObj && bodyObj._budgetMs) || (onStreamProgress ? 150000 : 100000);
+  delete cleanBaseBody._budgetMs;
+  const overBudget = () => Date.now() - startedAt > budgetMs;
+  const isLive = (m) => !BAD_GEMINI_MODELS.has(m) && !(MODEL_DAY_EXHAUSTED[m] > Date.now());
+  const isReady = (m) => isLive(m) && !(MODEL_COOLDOWN_UNTIL[m] > Date.now());
 
-  if (!skipGeminiNow) {
-    const tryOrder = (hasAuxEngine && !hasBinaryInput) ? order.slice(0, 2) : order;
-    for (const model of tryOrder) {
-      if (onModelStatus && model === tryOrder[0]) onModelStatus(`주 엔진(Gemini ${model}) 출제 중...`);
-      const ok = await tryModel(model);
-      if (ok) {
-        GEMINI_GLOBAL_COOLDOWN_UNTIL = 0;
-        return ok;
-      }
-      if (CACHED_MODELS[mode] === model && BAD_GEMINI_MODELS.has(model)) CACHED_MODELS[mode] = '';
-      const lastErr = errors[errors.length - 1] || '';
-      await new Promise(r => setTimeout(r, (hasAuxEngine && lastErr.includes('429')) ? 150 : 300));
+  // 1) 지금 쉬고 있지 않은 Gemini 모델을 차례로 시도 (최대 3개 · 시간 예산 안에서)
+  //    예전엔 2개만 시도하고 45초간 Gemini 전체를 건너뛰어, 그사이 품질 낮은 보조 엔진에서 실패했음
+  let tries = 0;
+  for (const model of order) {
+    if (tries >= 3 || overBudget()) break;
+    if (!isReady(model)) continue;
+    if (onModelStatus && tries === 0) onModelStatus(`주 엔진(Gemini ${model}) 출제 중...`);
+    tries++;
+    const ok = await tryModel(model);
+    if (ok) {
+      GEMINI_GLOBAL_COOLDOWN_UNTIL = 0;
+      return ok;
     }
-  } else {
-    errors.push('Gemini 45초 회복 대기 중(즉시 보조 전환)');
+    if (CACHED_MODELS[mode] === model && BAD_GEMINI_MODELS.has(model)) CACHED_MODELS[mode] = '';
+    await new Promise(r => setTimeout(r, 300));
   }
 
-  const all429 = errors.length > 0 && errors.every(e => e.includes('429'));
-  if (all429 && hasAuxEngine && !hasBinaryInput) {
-    // Immediately enter 45s Gemini cooldown and jump straight to OpenRouter/GitHub Models without 12s sleep!
-    // After 45s, the next request automatically tries primary Gemini again.
-    GEMINI_GLOBAL_COOLDOWN_UNTIL = Date.now() + 45000;
-  } else {
-    if (all429) {
-      const minLeft = Math.min(...order.map(m => Math.max(0, (MODEL_COOLDOWN_UNTIL[m] || 0) - Date.now())));
-      const waitMs = Math.max(3000, Math.min(12000, minLeft + 400));
-      if (onModelStatus) onModelStatus(`API 한도 회복 중 (${Math.ceil(waitMs / 1000)}초 후 자동 재개)...`);
-      await new Promise(r => setTimeout(r, waitMs));
-      const sortedCool = [...order].sort((a, b) => (MODEL_COOLDOWN_UNTIL[a] || 0) - (MODEL_COOLDOWN_UNTIL[b] || 0));
-      for (const model of sortedCool.slice(0, 2)) {
-        const ok2 = await tryModel(model);
-        if (ok2) { GEMINI_GLOBAL_COOLDOWN_UNTIL = 0; return ok2; }
-        await new Promise(r => setTimeout(r, 500));
-      }
+  // 2) 분당 한도(429)로 쉬는 중인 모델만 대상으로, 가장 빨리 풀리는 모델을 기다렸다가 다시 시도
+  //    (시간 초과·5xx로 실패한 모델은 쿨다운이 없으므로 여기서 곧바로 재시도하지 않음)
+  const soonestCooling = () => order
+    .filter(m => isLive(m) && (MODEL_COOLDOWN_UNTIL[m] || 0) > Date.now())
+    .sort((a, b) => MODEL_COOLDOWN_UNTIL[a] - MODEL_COOLDOWN_UNTIL[b])[0];
+  for (let w = 0; w < 2 && waitForGemini; w++) {
+    const m = soonestCooling();
+    if (!m) break;
+    const left = Math.max(0, MODEL_COOLDOWN_UNTIL[m] - Date.now());
+    // 기다린 뒤 한 번 더 시도할 시간(약 40초)이 예산 안에 없으면 기다리지 않음
+    if (left > 65000 || Date.now() - startedAt + left + 40000 > budgetMs) break;
+    GEMINI_GLOBAL_COOLDOWN_UNTIL = Date.now() + left;
+    for (let rem = left; rem > 0; rem -= 5000) {
+      if (onModelStatus) onModelStatus(`Gemini 무료 한도 회복 대기 중 (${Math.ceil(rem / 1000)}초 후 ${m}로 재개)...`);
+      await new Promise(r => setTimeout(r, Math.min(5000, rem)));
     }
-    if (errors.length > 0 && !all429 && mockOrch) {
+    const ok = await tryModel(m);
+    if (ok) { GEMINI_GLOBAL_COOLDOWN_UNTIL = 0; return ok; }
+  }
+  // 다음 호출들이 참고할 Gemini 회복 시각: 쉬는 모델이 있으면 가장 빠른 회복 시각,
+  // 쓸 수 있는 모델이 모두 '하루 한도 소진'일 때만 태평양 자정 (404 등 다른 이유로 빠진 모델은 하루 한도로 보지 않음)
+  const nextCool = soonestCooling();
+  const allDayOut = order.length > 0 && order.some(m => MODEL_DAY_EXHAUSTED[m] > Date.now()) &&
+    order.every(m => MODEL_DAY_EXHAUSTED[m] > Date.now() || BAD_GEMINI_MODELS.has(m));
+  GEMINI_GLOBAL_COOLDOWN_UNTIL = nextCool ? MODEL_COOLDOWN_UNTIL[nextCool] : (allDayOut ? nextPacificMidnightMs() : 0);
+  if (allDayOut) errors.push('Gemini HTTP 429 (모든 모델 하루 한도 소진 — 태평양 자정에 초기화)');
+  else if (tries === 0 && errors.length === 0) errors.push('Gemini HTTP 429 (모든 모델 한도 회복 대기 중 — 시간 예산 안에 기다릴 수 없음)');
+
+  const all429 = errors.length > 0 && errors.every(e => e.includes('429'));
+  {
+    const liveModels = order.filter(isLive);
+    if (errors.length > 0 && !all429 && mockOrch && !allDayOut && !overBudget() && liveModels.length) {
       try {
-        const pyRes = await mockOrch.runPythonWorker({ apiKey, models: order, bodyObj: cleanBaseBody, timeoutSec: 22 }, 25000);
+        const pyRes = await mockOrch.runPythonWorker({ apiKey, models: liveModels, bodyObj: cleanBaseBody, timeoutSec: 22 }, 25000);
         if (pyRes && pyRes.ok && pyRes.text) {
           GEMINI_GLOBAL_COOLDOWN_UNTIL = 0;
           return { text: pyRes.text, model: pyRes.model || order[0], error: '' };
@@ -4767,19 +4886,19 @@ async function callGeminiWithFallback(apiKey, bodyObj, mode = 'vision') {
       } catch (e) {}
     }
     const has404 = errors.some(e => e.includes('404'));
-    if ((!bodyObj?._skipDiscover || has404) && Date.now() - startedAt < 85000) {
+    if ((!bodyObj?._skipDiscover || has404) && !overBudget() && Date.now() - startedAt < 85000) {
       const discovered = await discoverAvailableGeminiModels(apiKey, has404);
       const extraModels = discovered.filter(m => !order.includes(m) && !/image|tts|audio|embedding/i.test(m)).slice(0, 3);
       for (const model of extraModels) {
-        if (Date.now() - startedAt > 90000) break;
+        if (Date.now() - startedAt > 90000 || overBudget() || !isReady(model)) break;
         const ok = await tryModel(model);
         if (ok) { GEMINI_GLOBAL_COOLDOWN_UNTIL = 0; return ok; }
         const lastErr = errors[errors.length - 1] || '';
         await new Promise(r => setTimeout(r, lastErr.includes('429') ? 1500 : 300));
       }
     }
-    if (!hasAuxEngine && errors.some(e => e.includes('429')) && (Date.now() - startedAt < 92000)) {
-      const bestLive = [...order].filter(m => !BAD_GEMINI_MODELS.has(m)).sort((a, b) => (MODEL_COOLDOWN_UNTIL[a] || 0) - (MODEL_COOLDOWN_UNTIL[b] || 0))[0];
+    if (!hasAuxEngine && !allDayOut && !overBudget() && errors.some(e => e.includes('429')) && (Date.now() - startedAt < 92000)) {
+      const bestLive = [...order].filter(isLive).sort((a, b) => (MODEL_COOLDOWN_UNTIL[a] || 0) - (MODEL_COOLDOWN_UNTIL[b] || 0))[0];
       if (bestLive) {
         await new Promise(r => setTimeout(r, 3500));
         const retryOk = await tryModel(bestLive);
@@ -4790,10 +4909,10 @@ async function callGeminiWithFallback(apiKey, bodyObj, mode = 'vision') {
 
   // Emergency OpenRouter fallback when all Gemini models fail/429 (text-only prompts)
   const orKeyFallback = (process.env.OPENROUTER_API_KEY || '').trim();
-  if (orKeyFallback) {
+  if (orKeyFallback && !noAux) {
     try {
       const contents = Array.isArray(cleanBaseBody.contents) ? cleanBaseBody.contents : [];
-      const hasBinary = contents.some(c => Array.isArray(c.parts) && c.parts.some(pt => pt && pt.inline_data));
+      const hasBinary = hasBinaryInput;
       if (!hasBinary && contents.length > 0) {
         if (onModelStatus) onModelStatus('Gemini 한도 초과 → OpenRouter 보조 엔진으로 자동 전환 중...');
         const orMsgs = [];
@@ -4818,10 +4937,10 @@ async function callGeminiWithFallback(apiKey, bodyObj, mode = 'vision') {
 
   // 3rd-tier emergency fallback: GitHub Models (for short/medium text tasks within 8K input / 4K output caps)
   const ghTokenFallback = (process.env.GITHUB_MODELS_TOKEN || process.env.GITHUB_TOKEN || '').trim();
-  if (ghTokenFallback) {
+  if (ghTokenFallback && !noAux) {
     try {
       const contents = Array.isArray(cleanBaseBody.contents) ? cleanBaseBody.contents : [];
-      const hasBinary = contents.some(c => Array.isArray(c.parts) && c.parts.some(pt => pt && pt.inline_data));
+      const hasBinary = hasBinaryInput;
       if (!hasBinary && contents.length > 0) {
         const ghMsgs = [];
         const sysTxt = cleanBaseBody.systemInstruction?.parts?.map(p => p.text || '').join('\n').trim();
