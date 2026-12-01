@@ -2671,6 +2671,7 @@ ${setText}`;
     const r = await callGeminiWithFallback(apiKey, {
       _skipDiscover: true,
       _noAux: true, // 품질 낮은 무료 보조 엔진의 풀이는 틀린 확인 목록만 만들어 쓰지 않음
+      _preferGemma: true, // Gemini 하루 한도(요청 수 적음)는 출제용으로 아끼고, 검토 풀이는 한도가 넉넉한 Gemma부터
       _onModelStatus: (m) => { if (onStatus) onStatus(m); }, // 한도 대기 중에도 진행 상황을 갱신
       _budgetMs: 100000, // 시작 270초 이내 + 100초(+시도 1회 초과분) → 클라이언트 파트 대기 480초 안에 끝남
       _reqTimeoutMs: 70000,
@@ -3247,7 +3248,7 @@ ${existingSummary}
       try { kiceRememberTopics(examPlan, partKey, pRes); } catch (te) {}
       // 무료 '다시 풀기' 검토: 파트 시작 270초 이내일 때만 (검토 예산 100초 → 클라이언트 파트 대기 8분 안) (넘치면 건너뛰고 "검토 못 함"으로 표시)
       // Gemini가 한도(429) 쿨다운 중이면 건너뜀 — 검토 호출이 다른 파트의 출제 한도를 잡아먹지 않게
-      if (Date.now() - partJobStartedAt < 270000 && geminiAnyModelReady()) {
+      if (Date.now() - partJobStartedAt < 270000 && (gemmaAnyModelReady() || geminiAnyModelReady())) {
         updateJob(90, `${pName} 다시 풀기 검토 중 (정답 키 없이 직접 풀이)...`);
         try { await selfSolveCheck(pRes, (m) => updateJob(90, `${pName} 다시 풀기 검토 — ${m}`)); } catch (se) {}
       }
@@ -4416,7 +4417,7 @@ app.get('/api/health', async (req, res) => {
     supabaseError = 'SUPABASE_URL 또는 SUPABASE_KEY 미설정';
   }
   const hasOpenRouter = Boolean((process.env.OPENROUTER_API_KEY || '').trim());
-  const hasGitHubModels = Boolean((process.env.GITHUB_MODELS_TOKEN || process.env.GITHUB_TOKEN || '').trim());
+  const hasGitHubModels = process.env.GITHUB_MODELS_ENABLE === '1' && Boolean((process.env.GITHUB_MODELS_TOKEN || process.env.GITHUB_TOKEN || '').trim());
   res.json({ ok: true, appVersion: 'v177', hasApiKey, hasOpenRouter, hasGitHubModels, hasAnthropic: Boolean(getAnthropicKey()), claudeGenModel: getAnthropicKey() ? CLAUDE_GEN_MODEL : '', hasSupabase: Boolean(sb), supabaseOk, supabaseError });
 });
 
@@ -4511,6 +4512,161 @@ function parseGeminiQuota429(errBody) {
 }
 let GEMINI_GLOBAL_COOLDOWN_UNTIL = 0;
 
+// ── Gemma (같은 GEMINI_API_KEY로 부르는 Google 오픈 모델) ─────────────────────────────
+// Gemini 무료 하루 한도와 별개의 한도(하루 요청 수가 훨씬 많음)를 써서, Gemini가 하루 한도로 모두 막혀도 출제를 이어 간다.
+// Gemma는 systemInstruction·responseMimeType(JSON 모드)·thinkingConfig를 지원하지 않으므로 요청을 바꿔 보낸다.
+let CACHED_GEMMA_MODELS = { ts: 0, list: [] };
+const GEMMA_COOLDOWN_UNTIL = {};
+const GEMMA_DAY_EXHAUSTED = {};
+async function discoverGemmaModels(apiKey) {
+  if (CACHED_GEMMA_MODELS.list.length > 0 && Date.now() - CACHED_GEMMA_MODELS.ts < 3600000) return CACHED_GEMMA_MODELS.list;
+  let list = [];
+  try {
+    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}&pageSize=200`);
+    if (r.ok) {
+      const d = await r.json().catch(() => null);
+      list = (d && Array.isArray(d.models) ? d.models : [])
+        .filter(m => /gemma/i.test(m.name || '') && Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent'))
+        .map(m => String(m.name || '').replace(/^models\//, ''))
+        // 수능 지문을 쓸 만한 큰 모델만 (12B 이상), 큰 것부터
+        .filter(id => orModelParamsB(id) >= 12)
+        .sort((a, b) => orModelParamsB(b) - orModelParamsB(a) || (b > a ? 1 : -1));
+    }
+  } catch (e) {}
+  if (!list.length) list = ['gemma-3-27b-it', 'gemma-3-12b-it'];
+  CACHED_GEMMA_MODELS = { ts: Date.now(), list: list.slice(0, 4) };
+  return CACHED_GEMMA_MODELS.list;
+}
+function gemmaAnyModelReady() {
+  const list = CACHED_GEMMA_MODELS.list.length ? CACHED_GEMMA_MODELS.list : ['gemma-3-27b-it', 'gemma-3-12b-it'];
+  const now = Date.now();
+  return list.some(m => !BAD_GEMINI_MODELS.has(m) && !(GEMMA_DAY_EXHAUSTED[m] > now) && !(GEMMA_COOLDOWN_UNTIL[m] > now));
+}
+// Gemma 응답에서 코드 블록 표시를 걷어 내고 JSON 부분만 남김
+function gemmaCleanJsonText(t) {
+  let s = String(t || '').trim();
+  const fence = s.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  if (fence && fence[1].includes('{')) s = fence[1].trim();
+  const a = s.indexOf('{');
+  const b = s.lastIndexOf('}');
+  if (a >= 0 && b > a) s = s.slice(a, b + 1);
+  return s;
+}
+// opts: { onStreamProgress, onModelStatus, deadlineAt }
+async function callGemmaWithFallback(apiKey, cleanBody, opts = {}) {
+  const errors = [];
+  const contents = Array.isArray(cleanBody && cleanBody.contents) ? cleanBody.contents : [];
+  if (!apiKey || !contents.length) return { text: '', model: '', error: 'Gemma: 요청 없음' };
+  if (contents.some(c => Array.isArray(c.parts) && c.parts.some(pt => pt && (pt.inline_data || pt.inlineData)))) {
+    return { text: '', model: '', error: 'Gemma: 이미지·PDF 입력은 지원 안 함' };
+  }
+  const gc = (cleanBody && cleanBody.generationConfig) || {};
+  const wantJson = gc.responseMimeType === 'application/json';
+  const sysTxt = ((cleanBody && cleanBody.systemInstruction && cleanBody.systemInstruction.parts) || []).map(p => p.text || '').join('\n').trim();
+  const msgs = contents.map(c => ({ role: c.role === 'model' ? 'model' : 'user', parts: (c.parts || []).filter(p => typeof p.text === 'string').map(p => ({ text: p.text })) }))
+    .filter(c => c.parts.length);
+  if (!msgs.length) return { text: '', model: '', error: 'Gemma: 글 없음' };
+  const firstUser = msgs.find(c => c.role === 'user') || msgs[0];
+  if (sysTxt) firstUser.parts.unshift({ text: sysTxt + '\n\n' });
+  const lastUser = [...msgs].reverse().find(c => c.role === 'user') || msgs[msgs.length - 1];
+  if (wantJson) lastUser.parts.push({ text: '\n\n[출력 형식] 설명이나 코드 블록 표시(```) 없이, 위에서 요구한 JSON 객체 하나만 출력하세요. 중간에 끊지 말고 끝까지 완결된 JSON으로 쓰세요.' });
+  const reqBody = {
+    contents: msgs,
+    generationConfig: {
+      temperature: typeof gc.temperature === 'number' ? gc.temperature : 0.6,
+      maxOutputTokens: Math.min(8192, Number(gc.maxOutputTokens || 8192))
+    }
+  };
+  const models = (await discoverGemmaModels(apiKey)).filter(m => !BAD_GEMINI_MODELS.has(m));
+  const deadlineAt = Number(opts.deadlineAt || (Date.now() + 170000));
+  const isLive = (m) => !(GEMMA_DAY_EXHAUSTED[m] > Date.now()) && !BAD_GEMINI_MODELS.has(m);
+  const tryOne = async (model) => {
+    const left = deadlineAt - Date.now();
+    if (left < 25000) { errors.push(`${model}: 시간 부족`); return null; }
+    const ctrl = new AbortController();
+    const capTimer = setTimeout(() => ctrl.abort(), Math.min(170000, left));
+    let idleTimer = setTimeout(() => ctrl.abort(), 60000);
+    const bumpIdle = () => { clearTimeout(idleTimer); idleTimer = setTimeout(() => ctrl.abort(), 45000); };
+    let text = '';
+    try {
+      if (opts.onModelStatus) opts.onModelStatus(`같은 키의 Gemma(${model}) 엔진으로 작성 중...`);
+      const useSse = Boolean(opts.onStreamProgress);
+      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:${useSse ? 'streamGenerateContent?alt=sse&' : 'generateContent?'}key=${encodeURIComponent(apiKey)}`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(reqBody), signal: ctrl.signal
+      });
+      if (!r.ok) {
+        const errBody = await r.text().catch(() => '');
+        console.error(`[Gemma ${model}] HTTP ${r.status}`, errBody.slice(0, 200));
+        if (r.status === 404) BAD_GEMINI_MODELS.add(model);
+        if (r.status === 429) {
+          const q = parseGeminiQuota429(errBody);
+          if (q.perDay) { GEMMA_DAY_EXHAUSTED[model] = nextPacificMidnightMs(); errors.push(`${model}: HTTP 429 (하루 한도 소진)`); }
+          else { GEMMA_COOLDOWN_UNTIL[model] = Date.now() + Math.min(65000, Math.max(5000, q.retryMs || 30000)); errors.push(`${model}: HTTP 429`); }
+        } else errors.push(`${model}: HTTP ${r.status}`);
+        return null;
+      }
+      if (useSse && r.body && typeof r.body.getReader === 'function') {
+        const reader = r.body.getReader();
+        const dec = new TextDecoder('utf-8');
+        let buf = '';
+        const eat = (lines) => {
+          for (const raw of lines) {
+            const ln = raw.trim();
+            if (!ln.startsWith('data:')) continue;
+            const pl = ln.slice(5).trim();
+            if (!pl || pl === '[DONE]') continue;
+            try { (JSON.parse(pl)?.candidates?.[0]?.content?.parts || []).forEach(pt => { if (pt && typeof pt.text === 'string') text += pt.text; }); } catch (pe) {}
+          }
+        };
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          bumpIdle();
+          buf += dec.decode(value, { stream: true });
+          const lines = buf.split(/\r?\n/);
+          buf = lines.pop() || '';
+          eat(lines);
+          opts.onStreamProgress(text.length);
+        }
+        buf += dec.decode();
+        if (buf.trim()) eat([buf]);
+      } else {
+        const d = await r.json().catch(() => null);
+        text = (d?.candidates?.[0]?.content?.parts || []).map(pt => pt.text || '').join('');
+      }
+      if (text && text.trim()) return { text: wantJson ? gemmaCleanJsonText(text) : text.trim(), model: model, error: '' };
+      errors.push(`${model}: 빈 응답`);
+    } catch (e) {
+      if (wantJson && text && text.length > 450 && /"questions"\s*:/.test(text)) return { text: gemmaCleanJsonText(text), model, error: '' };
+      errors.push(`${model}: ${e.name === 'AbortError' ? '시간 초과' : e.message}`);
+    } finally {
+      clearTimeout(capTimer);
+      clearTimeout(idleTimer);
+    }
+    return null;
+  };
+  // 1) 쉬지 않는 모델 차례로
+  for (const m of models) {
+    if (!isLive(m) || GEMMA_COOLDOWN_UNTIL[m] > Date.now()) continue;
+    const ok = await tryOne(m);
+    if (ok) return ok;
+  }
+  // 2) 분당 한도로 쉬는 모델은 가장 빨리 풀리는 것을 최대 2번 기다렸다 재시도
+  for (let w = 0; w < 2; w++) {
+    const m = models.filter(x => isLive(x) && GEMMA_COOLDOWN_UNTIL[x] > Date.now()).sort((a, b) => GEMMA_COOLDOWN_UNTIL[a] - GEMMA_COOLDOWN_UNTIL[b])[0];
+    if (!m) break;
+    const wait = GEMMA_COOLDOWN_UNTIL[m] - Date.now();
+    if (Date.now() + wait + 40000 > deadlineAt) break;
+    for (let rem = wait; rem > 0; rem -= 5000) {
+      if (opts.onModelStatus) opts.onModelStatus(`Gemma 분당 한도 회복 대기 중 (${Math.ceil(rem / 1000)}초 후 ${m}로 재개)...`);
+      await new Promise(r => setTimeout(r, Math.min(5000, rem)));
+    }
+    const ok = await tryOne(m);
+    if (ok) return ok;
+  }
+  return { text: '', model: '', error: 'Gemma: ' + (errors.join(' / ') || '쓸 수 있는 모델 없음') };
+}
+
 let CACHED_OR_FREE_MODELS = { ts: 0, list: [] };
 // 모델 이름에서 매개변수 수(B)를 읽음: 'llama-3.3-70b' → 70, MoE 'mixtral-8x7b' → 56, 표기가 없으면 0
 function orModelParamsB(id) {
@@ -4563,7 +4719,7 @@ async function callOpenRouterChat(promptOrMessages, opts = {}) {
   const orKey = (process.env.OPENROUTER_API_KEY || '').trim();
   if (!orKey) return { text: '', model: '', error: 'NO_OPENROUTER_KEY' };
   if (Date.now() < OPENROUTER_COOLDOWN_UNTIL) {
-    return { text: '', model: '', error: 'OpenRouter 15초 쿨다운 중(즉시 다음 엔진 전환)' };
+    return { text: '', model: '', error: OPENROUTER_COOLDOWN_UNTIL - Date.now() > 60000 ? 'OpenRouter 무료 하루 한도 소진(한국 시간 오전 9시 초기화)' : 'OpenRouter 15초 쿨다운 중(즉시 다음 엔진 전환)' };
   }
   const customModel = (process.env.OPENROUTER_MODEL || '').trim();
   const discoveredFree = await discoverOpenRouterFreeModels(orKey);
@@ -4607,14 +4763,24 @@ async function callOpenRouterChat(promptOrMessages, opts = {}) {
         }
         errors.push(`${model}: 빈 응답`);
       } else {
-        errors.push(`${model}: HTTP ${r.status}`);
         if (r.status === 429) {
-          // OpenRouter free tier shares account-wide RPM; stop hammering 6 more free models
+          const errTxt = await r.text().catch(() => '');
+          // 계정 전체의 무료 하루 한도(free-models-per-day)면 UTC 자정까지 OpenRouter를 건너뜀
+          if (/free-models-per-day|per-day/i.test(errTxt)) {
+            const t = new Date();
+            OPENROUTER_COOLDOWN_UNTIL = Date.UTC(t.getUTCFullYear(), t.getUTCMonth(), t.getUTCDate() + 1) + 60000;
+            errors.push(`${model}: HTTP 429 (OpenRouter 무료 하루 한도 소진 — 한국 시간 오전 9시 초기화)`);
+            break;
+          }
+          // 그 밖의 429는 대개 그 모델만 상류 제공자에서 막힌 것 → 다른 무료 모델은 계속 시도 (4번 막히면 15초 쉼)
+          errors.push(`${model}: HTTP 429`);
           const cnt429 = errors.filter(e => e.includes('429')).length;
-          if (cnt429 >= 2) {
+          if (cnt429 >= 4) {
             OPENROUTER_COOLDOWN_UNTIL = Date.now() + 15000;
             break;
           }
+        } else {
+          errors.push(`${model}: HTTP ${r.status}`);
         }
       }
     } catch (e) {
@@ -4629,6 +4795,9 @@ async function callOpenRouterChat(promptOrMessages, opts = {}) {
 async function callGitHubModelsChat(promptOrMessages, opts = {}) {
   const ghToken = (process.env.GITHUB_MODELS_TOKEN || process.env.GITHUB_TOKEN || '').trim();
   if (!ghToken) return { text: '', model: '', error: 'NO_GITHUB_TOKEN' };
+  // GitHub Models는 2026-07-30 서비스 종료 — models.github.ai가 모든 요청에 200 "OK"(text/plain)만 돌려줘
+  // 매번 4개 모델 × 최대 35초를 헛되이 기다렸음. 다시 열리면 GITHUB_MODELS_ENABLE=1로 켤 수 있음
+  if (process.env.GITHUB_MODELS_ENABLE !== '1') return { text: '', model: '', error: 'GitHub Models 서비스 종료(2026-07-30)' };
   const customModel = (process.env.GITHUB_MODEL || '').trim();
   const candidates = [
     ...(customModel ? [customModel] : []),
@@ -4725,7 +4894,7 @@ async function reviewMockQualityWithAux(passages) {
 반환 JSON 형식: {"fixes":[{"no":13,"box":"수정할 경우만","choices":["① ...","② ...","③ ...","④ ...","⑤ ..."]}]}
 대상 JSON:
 ${JSON.stringify(compact).slice(0, 12000)}`;
-    let res = ghToken ? await callGitHubModelsChat(prompt, { jsonMode: true, temperature: 0.2, maxTokens: 2048, timeoutMs: 12000 }) : null;
+    let res = (ghToken && process.env.GITHUB_MODELS_ENABLE === '1') ? await callGitHubModelsChat(prompt, { jsonMode: true, temperature: 0.2, maxTokens: 2048, timeoutMs: 12000 }) : null;
     if ((!res || !res.text) && orKey) {
       res = await callOpenRouterChat(prompt, { jsonMode: true, temperature: 0.2, maxTokens: 2048, timeoutMs: 12000 });
     }
@@ -4908,7 +5077,8 @@ async function callGeminiWithFallback(apiKey, bodyObj, mode = 'vision') {
     return null;
   };
 
-  const hasAuxEngine = Boolean((process.env.OPENROUTER_API_KEY || process.env.GITHUB_MODELS_TOKEN || process.env.GITHUB_TOKEN || '').trim());
+  // GitHub Models는 2026-07-30 서비스 종료(지금은 모든 요청에 200 "OK"만 돌려줌) → 보조 엔진으로 치지 않음
+  const hasAuxEngine = Boolean((process.env.OPENROUTER_API_KEY || '').trim());
   const noAux = Boolean(bodyObj && bodyObj._noAux);
   const hasBinaryInput = Array.isArray(cleanBaseBody.contents) && cleanBaseBody.contents.some(c => Array.isArray(c.parts) && c.parts.some(pt => pt && (pt.inline_data || pt.inlineData)));
   // 보조 엔진으로 대신할 수 없는 호출(출제 스트리밍·이미지/PDF 입력·보조 엔진 금지·보조 엔진 없음)은
@@ -4922,6 +5092,19 @@ async function callGeminiWithFallback(apiKey, bodyObj, mode = 'vision') {
   const overBudget = () => Date.now() - startedAt > budgetMs;
   const isLive = (m) => !BAD_GEMINI_MODELS.has(m) && !(MODEL_DAY_EXHAUSTED[m] > Date.now());
   const isReady = (m) => isLive(m) && !(MODEL_COOLDOWN_UNTIL[m] > Date.now());
+
+  // 0) _preferGemma('다시 풀기' 검토 등 보조 작업): Gemini 하루 한도를 출제용으로 아끼려고 Gemma부터 시도
+  const preferGemma = Boolean(bodyObj && bodyObj._preferGemma);
+  delete cleanBaseBody._preferGemma;
+  let gemmaTriedFirst = false;
+  if (preferGemma && !hasBinaryInput) {
+    gemmaTriedFirst = true;
+    try {
+      const gm = await callGemmaWithFallback(apiKey, cleanBaseBody, { onModelStatus, deadlineAt: Date.now() + Math.min(90000, budgetMs) });
+      if (gm && gm.text) return gm;
+      if (gm && gm.error) errors.push(gm.error);
+    } catch (e) { errors.push('Gemma: ' + e.message); }
+  }
 
   // 1) 지금 쉬고 있지 않은 Gemini 모델을 차례로 시도 (최대 3개 · 시간 예산 안에서)
   //    예전엔 2개만 시도하고 45초간 Gemini 전체를 건너뛰어, 그사이 품질 낮은 보조 엔진에서 실패했음
@@ -5002,6 +5185,18 @@ async function callGeminiWithFallback(apiKey, bodyObj, mode = 'vision') {
     }
   }
 
+  // Gemini가 모두 실패(특히 하루 한도 소진)하면 같은 키의 Gemma로 — 별도 무료 한도라 OpenRouter보다 안정적
+  if (!hasBinaryInput && !gemmaTriedFirst && Date.now() - startedAt < budgetMs + 60000) {
+    try {
+      const gm = await callGemmaWithFallback(apiKey, cleanBaseBody, {
+        onStreamProgress, onModelStatus,
+        deadlineAt: Date.now() + (onStreamProgress ? 170000 : 90000)
+      });
+      if (gm && gm.text) { if (onStreamProgress) onStreamProgress(gm.text.length); return gm; }
+      if (gm && gm.error) errors.push(gm.error);
+    } catch (e) { errors.push('Gemma: ' + e.message); }
+  }
+
   // Emergency OpenRouter fallback when all Gemini models fail/429 (text-only prompts)
   const orKeyFallback = (process.env.OPENROUTER_API_KEY || '').trim();
   if (orKeyFallback && !noAux) {
@@ -5032,7 +5227,7 @@ async function callGeminiWithFallback(apiKey, bodyObj, mode = 'vision') {
 
   // 3rd-tier emergency fallback: GitHub Models (for short/medium text tasks within 8K input / 4K output caps)
   const ghTokenFallback = (process.env.GITHUB_MODELS_TOKEN || process.env.GITHUB_TOKEN || '').trim();
-  if (ghTokenFallback && !noAux) {
+  if (ghTokenFallback && !noAux && process.env.GITHUB_MODELS_ENABLE === '1') {
     try {
       const contents = Array.isArray(cleanBaseBody.contents) ? cleanBaseBody.contents : [];
       const hasBinary = hasBinaryInput;
