@@ -2310,8 +2310,33 @@ function kiceTidyPassage(p) {
   const qs = Array.isArray(p.questions) ? p.questions : [];
   const firstNo = Number((qs[0] && qs[0].no) || (String(p.range || '').match(/\d+/) || [0])[0]);
   let next = (firstNo >= 1 && firstNo <= 17 && p.body) ? Object.assign({}, p, { body: kiceMergeShortParagraphs(p.body) }) : p;
+  if (firstNo >= 1 && firstNo <= 17) next = kiceMoveReadingFigureToBogi(next);
   if (firstNo >= 18 && firstNo <= 34 && next.body) next = Object.assign({}, next, { body: kiceEnsureWorkLabels(next.body) });
   return kiceScrubPassageMath(next);
+}
+
+// 독서(1~17번) 지문에는 그림을 두지 않는다(선생님 요청: 과학·기술 그림은 <보기>에만).
+// AI가 지문(passage.visual)에 그림을 넣었으면 그림이 없는 <보기> 문항(3점 우선)으로 옮기고, 옮길 곳이 없으면 뺀다.
+// 지문 본문에서 '<그림>'을 가리키는 문장은 그림이 사라지면 어색하므로 지운다.
+function kiceMoveReadingFigureToBogi(p) {
+  if (!p || typeof p !== 'object') return p;
+  const vis = (p.visual && typeof p.visual === 'object' && p.visual.type) ? p.visual : null;
+  const visList = Array.isArray(p.visuals) ? p.visuals.filter(v => v && typeof v === 'object' && v.type) : [];
+  const figs = vis ? [vis, ...visList] : visList;
+  let body = String(p.body || '');
+  if (/<그림>/.test(body)) {
+    body = body.split(/(\n+)/).map(seg => (/^\n+$/.test(seg) ? seg
+      : (seg.match(/[^.?!]*[.?!]+["”’')\]」』]*\s*|[^.?!]+$/g) || [seg]).filter(sent => !/<그림>/.test(sent)).join('').trim()
+    )).join('').replace(/\n{3,}/g, '\n\n').trim();
+  }
+  if (!figs.length && body === String(p.body || '')) return p;
+  const qs = Array.isArray(p.questions) ? p.questions.map(q => Object.assign({}, q)) : [];
+  if (figs.length) {
+    const hasVis = (q) => (q.visual && q.visual.type) || (Array.isArray(q.visuals) && q.visuals.length);
+    const target = qs.find(q => q.box && Number(q.points) === 3 && !hasVis(q)) || qs.find(q => q.box && !hasVis(q));
+    if (target) target.visual = figs[0];
+  }
+  return Object.assign({}, p, { body, visual: null, visuals: null, questions: qs });
 }
 
 // 지문 완결성 판정: cut = 독서 지문이 문장 중간에서 끝남, short = 세트별 기준 분량의 70% 미만
@@ -2863,7 +2888,7 @@ ${recentWorks.join(' / ')}` : ''}
 
 [시의적절한 시각 자료(visual) 및 기출 정합성 필수 지침]
 - 실제 평가원 기출처럼 **표·그래프·도식 아래에는 절대 '출처: ...' 문구를 넣지 마세요** (caption 필드 사용 금지). 문학 작품 끝의 '― 작가명, 「작품명」'만 표기합니다.
-- **[10~13] 과학·기술 지문에는 실제 기출처럼 원리·구조·과정을 보여 주는 <그림>을 반드시 1개 넣으세요.** passage.visual에 {"type":"svg","title":"<그림> 제목","svg":"<svg viewBox=...>...</svg>"}(장치 구조·단면·그래프) 또는 {"type":"diagram","title":"<그림> 제목","nodes":[최대 4단계],"edges":[...]}(과정 흐름)로 넣고, 본문에서 '<그림>은 ~을 나타낸 것이다'처럼 그림을 직접 가리키세요. 12번 [3점] <보기>에도 그림·그래프를 활용할 수 있습니다. 나머지 독서 지문은 그림 없이(passage.visual: null) 출제하세요.
+- **[10~13] 과학·기술 세트의 그림은 지문이 아니라 <보기>에만 넣으세요.** 지문(passage.visual)에는 그림을 넣지 말고(null), 지문 본문에서 '<그림>'을 언급하지도 마세요. 대신 [3점] <보기> 문항(보통 12번)의 question.visual에 원리·구조·과정을 보여 주는 그림 1개를 {"type":"svg","title":"<그림> 제목","svg":"<svg viewBox=...>...</svg>"}(장치 구조·단면·그래프) 또는 {"type":"diagram","title":"<그림> 제목","nodes":[최대 4단계],"edges":[...]}(과정 흐름)로 넣고, <보기> 글(box)에서 '<그림>은 ~을 나타낸 것이다'처럼 그 그림을 가리키세요. 나머지 독서 지문도 그림 없이(passage.visual: null) 출제하세요.
 - **독서 지문 문단 규칙(기출 기준)**: 문단은 빈 줄 하나로만 구분하고 문장 중간에서 줄을 바꾸지 마세요. 한두 문장짜리 토막 문단 금지, 한 지문은 4~6문단((가)/(나)는 각각 3~4문단), 문단당 5~8문장으로 묵직하게 쓰세요.
 - 화법과 작문([35~37] 발표, [43~45] 자료 활용)과 언어와 매체([40~45] 누리 소통망 대화방·인터넷 게시판/기사)에는 실제 기출처럼 visual을 적극 활용하세요.
 - <보 기>(box) 텍스트 안에는 절대 'labels:', 'series:', 'values:', 'chartType:' 같은 영문 JSON 속성명을 쓰지 말고 순수 한국어 설명만 적으세요.
@@ -3050,7 +3075,7 @@ ${userPrompt || '2027학년도 수능 국어와 동등한 최고 난이도·완�
     const leanPolicy = isReadPart
       ? `당신은 KICE 수능 국어 독서 출제위원입니다(1컷 84~91점, [3점] 포함).
 [필수 규칙]
-1) [V3.0 묵직한 4~5문단(문단당 350~450자, 짧은 토막 문단 금지)] [1~3] 1,000~1,200자 4문단(㉠·㉡·㉢ 밑줄, <보기> 1개, 어휘 금지) / [4~9] (가) 1,250자+([A] 포함)+(나) 1,150자+=2,400자+ +(나) 첫 문장 접속부사 금지+<보기> 2개+9번 다의어 / [10~13] 1,700~2,000자 5~6문단(인과·비례식)+passage.visual에 <그림> 1개 필수(svg 장치 구조·그래프 또는 diagram 과정 흐름, 본문에서 '<그림>' 직접 지칭)+3점 <보기> 300~480자(그림과 선지 100% 일치)+13번 바꿔쓰기(ⓐ~ⓔ) / [14~17] 1,700~2,000자 5~6문단(수치·Trade-off)+3점 <보기> 300~480자. 문단 끝 '이처럼/결국' AI 요약투 종결 절대 금지. 문단은 빈 줄 하나로만 구분(문장 중간 줄바꿈·한두 문장 토막 문단 금지).
+1) [V3.0 묵직한 4~5문단(문단당 350~450자, 짧은 토막 문단 금지)] [1~3] 1,000~1,200자 4문단(㉠·㉡·㉢ 밑줄, <보기> 1개, 어휘 금지) / [4~9] (가) 1,250자+([A] 포함)+(나) 1,150자+=2,400자+ +(나) 첫 문장 접속부사 금지+<보기> 2개+9번 다의어 / [10~13] 1,700~2,000자 5~6문단(인과·비례식)+지문에는 그림 금지(passage.visual: null, 본문에서 '<그림>' 언급 금지)+3점 <보기> 300~480자에 <그림> 1개 필수(question.visual에 svg 장치 구조·그래프 또는 diagram 과정 흐름, <보기> 글에서 '<그림>' 직접 지칭, 그림과 선지 100% 일치)+13번 바꿔쓰기(ⓐ~ⓔ) / [14~17] 1,700~2,000자 5~6문단(수치·Trade-off)+3점 <보기> 300~480자. 문단 끝 '이처럼/결국' AI 요약투 종결 절대 금지. 문단은 빈 줄 하나로만 구분(문장 중간 줄바꿈·한두 문장 토막 문단 금지).
 2) 영단어 병기 절대 금지(DNA·GDP 등 대문자 약어만 허용). '무조건/완전히/오직/항상/절대' 같은 극단적 오답 표현 금지(인과 역전·조건 누락·주체 치환 등 정교한 함정 출제). 13번 ⓐ~ⓔ는 본문에 각 1회만 표기하고 선지는 본문 단어 그대로 쓰지 말고 다른 한자어/유의어(① ⓐ: 소요(所要)된다)로 제시. 겹낫표(『...』) 금지·작은따옴표('...')만 사용. 발문/선지/box 내 볼드 금지 및 "<보 기>" 띄어쓰기 금지("<보기>"로만 표기). 비기출 발문("ㄱ과 ㄴ의 문맥적 의미...", 포괄적 원리 묻기) 금지. 지문 속 ㉠~㉤/ⓐ~ⓔ는 본문에 <u>로 실제 표기.
 [시드/요청] ${uniquePromptSeed}
 ${userPrompt || ''}
