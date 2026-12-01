@@ -2719,17 +2719,46 @@
       });
     }
     async function cloudFetchAccount(uid) { return null; }
+    // 서버 동기화(Render 대역폭 절약):
+    // - 내용이 마지막으로 보낸 것과 같으면 전송하지 않음 (예전에는 7초마다 전체 state를 무조건 업로드)
+    // - 연속 수정은 3초 동안 모아서 마지막 내용만 1번 전송, 탭을 닫거나 숨길 때 즉시 전송
+    // - pw는 서버가 currentPw 없이는 쓰지 않으므로 보내지 않음
+    let _cloudLastSent = { uid: '', json: '' };
+    let _cloudPending = null;
+    let _cloudTimer = null;
+    function _cloudSendNow(useKeepalive) {
+      if (_cloudTimer) { clearTimeout(_cloudTimer); _cloudTimer = null; }
+      const job = _cloudPending;
+      _cloudPending = null;
+      if (!job || (job.uid === _cloudLastSent.uid && job.json === _cloudLastSent.json)) return Promise.resolve(true);
+      const prev = _cloudLastSent;
+      _cloudLastSent = { uid: job.uid, json: job.json };
+      return fetch(`/api/state/${encodeURIComponent(job.uid)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: job.json,
+        keepalive: Boolean(useKeepalive && job.json.length < 60000)
+      }).then(r => {
+        if (!r.ok && r.status !== 401 && r.status !== 403) _cloudLastSent = prev;
+        return r.ok;
+      }).catch(() => { _cloudLastSent = prev; return false; });
+    }
     async function cloudUpsertAccount(uid, name, pw, userState) {
       if (!USE_LOCAL_NODE_SERVER) return false;
-      try {
-        await fetch(`/api/state/${encodeURIComponent(uid)}`, {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ name, pw, state: userState })
-        });
+      let json = '';
+      try { json = JSON.stringify({ name, state: userState }); } catch (e) { return false; }
+      if (uid === _cloudLastSent.uid && json === _cloudLastSent.json) {
+        _cloudPending = null;
         return true;
-      } catch (e) { return false; }
+      }
+      _cloudPending = { uid, json };
+      if (!_cloudTimer) _cloudTimer = setTimeout(() => _cloudSendNow(false), 3000);
+      return true;
     }
+    window.addEventListener('pagehide', () => { try { _cloudSendNow(true); } catch (e) {} });
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') { try { _cloudSendNow(true); } catch (e) {} }
+    });
     let currentUserId = null;
 
     function getUserStorageKey(uid) {
@@ -7391,10 +7420,16 @@
         modal.classList.remove('flex');
       });
 
+      let _lastStatusSyncAt = 0;
       async function syncSystemStatus() {
         if (typeof USE_LOCAL_NODE_SERVER === 'undefined' || !USE_LOCAL_NODE_SERVER) return;
+        // 백그라운드 탭(최소화·다른 탭)에서는 폴링하지 않음 — 켜 둔 채 방치된 탭의 대역폭 낭비 방지
+        if (document.visibilityState === 'hidden') return;
+        _lastStatusSyncAt = Date.now();
         try {
-          if (currentUserId) {
+          // 접속 표시는 system-status 요청이 서버에서 함께 기록하므로 하트비트는 5분에 1번만
+          if (currentUserId && (!window._smLastHbAt || Date.now() - window._smLastHbAt > 5 * 60 * 1000)) {
+            window._smLastHbAt = Date.now();
             fetch('/api/heartbeat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ userId: currentUserId }) }).catch(() => {});
           }
           const curLoginAt = safeGetItem(LOGIN_AT_KEY) || '0';
@@ -7602,6 +7637,10 @@
       fetchNotices();
       syncSystemStatus();
       setInterval(syncSystemStatus, 60000);
+      // 탭으로 돌아오면 마지막 확인 후 60초가 지났을 때만 즉시 1번 확인
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible' && Date.now() - _lastStatusSyncAt > 60000) syncSystemStatus();
+      });
 
 
       let lastGeneratedKorMock = null;
@@ -7669,7 +7708,7 @@
           return `<p style="text-indent:0;margin:0;padding:0 0 2px 0;text-align:left;word-break:normal;overflow-wrap:break-word;">${inl}</p>`;
           }
           const inl2 = isPassageBody ? autoUnderlineMarkers(fmtInline(t, isPassageBody)) : fmtInline(t);
-          return `<p style="text-indent:1em;margin:0;padding:0 0 5px 0;text-align:justify;word-break:normal;overflow-wrap:break-word;">${inl2}</p>`;
+          return `<p style="text-indent:1em;margin:0;padding:0;text-align:justify;word-break:normal;overflow-wrap:break-word;">${inl2}</p>`;
         };
 
         const fmtBody = (raw) => {
@@ -7888,7 +7927,11 @@
           return '';
         };
 
-        const renderQuestionHtml = (q) => {
+        // 기출 간격: 문항↔문항 50px, 지문 끝↔첫 문항 28px, 문항↔다음 지문 머리글 46px (단에 여유가 있으면 문항 간격을 더 벌림)
+        const KICE_Q_GAP = 50;
+        const KICE_PASSAGE_END_GAP = 28;
+        const KICE_HEADER_TOP_GAP = 46;
+        const renderQuestionHtml = (q, opts) => {
           const no = Number(q.no || 0);
           let stemTxt = String(q.stem || '').replace(/\s*\[[23]점\]\s*/g, ' ').replace(/\s{2,}/g, ' ').trim();
           if (no > 0 && !new RegExp('^' + no + '\\s*[\\.\\)]').test(stemTxt)) {
@@ -7975,6 +8018,7 @@
           });
           const maxChoiceLen = Math.max(0, ...choicesArr.map(c => String(c || '').trim().length));
           let chHtml = '';
+          let choiceRows = null;
           if (choicesArr.length === 5 && maxChoiceLen <= 11 && choicesArr.every(c => !/\n/.test(c))) {
             chHtml = `<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2px 6px;margin-top:3px;font-family:${serifFont};font-size:11.7px;line-height:1.56;">` +
               choicesArr.map(c => `<div style="white-space:nowrap;">${fmtInline(c)}</div>`).join('') +
@@ -7984,19 +8028,25 @@
               choicesArr.map(c => `<div>${fmtInline(c)}</div>`).join('') +
               `</div>`;
           } else {
-            chHtml = `<div style="margin-top:4px;">` + choicesArr.map(c => {
+            choiceRows = choicesArr.map(c => {
               const cm = String(c || '').trim().match(/^([①②③④⑤])\s*([\s\S]*)$/);
               if (cm) {
                 return `<div style="display:flex;align-items:flex-start;gap:4px;font-family:${serifFont};line-height:1.56;margin-top:2px;font-size:11.7px;"><span style="width:1.15em;flex-shrink:0;">${cm[1]}</span><span style="flex:1;text-align:justify;word-break:normal;overflow-wrap:break-word;">${fmtInline(cm[2])}</span></div>`;
               }
               return `<div style="font-family:${serifFont};padding-left:1.35em;text-indent:-1.35em;line-height:1.56;margin-top:2px;font-size:11.7px;text-align:justify;">${fmtInline(c)}</div>`;
-            }).join('') + `</div>`;
+            });
+            chHtml = `<div style="margin-top:4px;">` + choiceRows.join('') + `</div>`;
           }
 
-          return `<div style="margin-top:0;margin-bottom:24px;break-inside:avoid;page-break-inside:avoid;">
-            <div style="font-family:${serifFont};font-weight:500;font-size:11.7px;line-height:1.56;text-align:justify;word-break:normal;overflow-wrap:break-word;">${fmtInline(stemTxt)}${pts}</div>
+          const stemBlock = `<div style="font-family:${serifFont};font-weight:500;font-size:11.7px;line-height:1.56;text-align:justify;word-break:normal;overflow-wrap:break-word;">${fmtInline(stemTxt)}${pts}</div>
             ${standaloneVisHtml}
-            ${boxHtml}
+            ${boxHtml}`;
+          // 단 끝에 큰 공백이 생길 때만 쓰는 분할 조각: [발문+<보기>] / 선지 한 줄씩(격자형 선지는 한 덩어리)
+          if (opts && opts.parts) {
+            return { stemBlock, choiceParts: choiceRows ? choiceRows : (chHtml ? [chHtml] : []), isRowList: Boolean(choiceRows) };
+          }
+          return `<div style="margin-top:0;margin-bottom:${KICE_Q_GAP}px;break-inside:avoid;page-break-inside:avoid;">
+            ${stemBlock}
             ${chHtml}
           </div>`;
         };
@@ -8053,25 +8103,27 @@
               }
             }
           }
-          const hdrHtml = `<div style="font-family:${sansFont};font-weight:700;font-size:12px;margin:24px 0 4px 0;line-height:1.42;break-after:avoid;">${esc(hdrStr.replace(/~/g, '～'))}</div>`;
+          const hdrHtml = `<div style="font-family:${sansFont};font-weight:700;font-size:12px;margin:${KICE_HEADER_TOP_GAP}px 0 4px 0;line-height:1.42;break-after:avoid;">${esc(hdrStr.replace(/~/g, '～'))}</div>`;
           const rawParas = bodyStr.split(/\n+/).map(s => s.trim()).filter(Boolean);
           const paras = [];
-          rawParas.forEach(pr => {
+          rawParas.forEach((pr, rawIdx) => {
             if (pr.length > 340 && !/^\([가나다라]\)/.test(pr) && !/^[―—]/.test(pr)) {
               const sents = pr.match(/[^.!?]+[.!?]+(?:\s|$)/g);
-              if (sents && sents.length >= 3) {
+              // 문장 단위로 잘라 둔 조각은 단을 채우는 데만 쓰고, 같은 단 안에서는 다시 한 문단으로 이어 그린다(pid로 묶음)
+              if (sents && sents.length >= 3 && sents.join('').replace(/\s+/g, '') === pr.replace(/\s+/g, '')) {
+                const pid = `${pIdx}-${rawIdx}`;
                 let buf = '';
                 let isFirstChunk = true;
                 sents.forEach((s) => {
                   if (buf && (buf.length + s.length) > 250) {
-                    paras.push({ text: buf.trim(), cont: !isFirstChunk });
+                    paras.push({ text: buf.trim(), cont: !isFirstChunk, pid });
                     isFirstChunk = false;
                     buf = s;
                   } else {
                     buf += s;
                   }
                 });
-                if (buf.trim()) paras.push({ text: buf.trim(), cont: !isFirstChunk });
+                if (buf.trim()) paras.push({ text: buf.trim(), cont: !isFirstChunk, pid, chunkLast: true });
                 return;
               }
             }
@@ -8099,7 +8151,7 @@
           for (let mi = 0; mi < paras.length; mi++) {
             const cur = paras[mi];
             if (/^\([가나다라]\)$/.test(cur.text) && mi + 1 < paras.length) {
-              mergedParas.push({ label: cur.text, text: paras[mi + 1].text, cont: paras[mi + 1].cont });
+              mergedParas.push({ label: cur.text, text: paras[mi + 1].text, cont: paras[mi + 1].cont, pid: paras[mi + 1].pid, chunkLast: paras[mi + 1].chunkLast });
               mi++;
             } else {
               mergedParas.push(cur);
@@ -8111,14 +8163,26 @@
               const isFirstP = pi === 0;
               const isLastP = (pi === mergedParas.length - 1) && !hasPVis;
               const bTop = isFirstP ? 'border-top:1px solid #111;padding-top:6px;' : 'padding-top:0;';
-              const bBot = isLastP ? 'border-bottom:1px solid #111;padding-bottom:6px;margin-bottom:14px;' : 'padding-bottom:0;';
-              const boxStyle = `display:flow-root;border-left:1px solid #111;border-right:1px solid #111;padding-left:8px;padding-right:8px;background:#fff;${bTop}${bBot}font-family:${serifFont};font-size:11.5px;line-height:1.58;letter-spacing:-0.025em;text-align:justify;`;
+              const bBot = isLastP ? `border-bottom:1px solid #111;padding-bottom:6px;margin-bottom:${KICE_PASSAGE_END_GAP}px;` : 'padding-bottom:0;';
+              const boxCore = `display:flow-root;border-left:1px solid #111;border-right:1px solid #111;padding-left:8px;padding-right:8px;background:#fff;font-family:${serifFont};font-size:11.5px;line-height:1.58;letter-spacing:-0.025em;text-align:justify;`;
+              const boxStyle = boxCore + bTop + bBot;
               const lblHtml = pObj.label ? fmtParagraph(pObj.label, true) : '';
               let innerHtml = fmtParagraph(pr, true);
               if (pObj.cont) innerHtml = innerHtml.replace('text-indent:1em;', 'text-indent:0;');
+              const chunkM = pObj.pid ? innerHtml.match(/^<p style="text-indent:(?:1em|0);[^"]*">([\s\S]*)<\/p>$/) : null;
               units.push({
                 isElective,
                 isPassageStart: isFirstP,
+                bTrim: isLastP ? KICE_PASSAGE_END_GAP : 0,
+                isPassageBody: true,
+                isPassageEnd: isLastP,
+                pid: chunkM ? pObj.pid : null,
+                chunkLast: Boolean(pObj.chunkLast),
+                chunkInner: chunkM ? chunkM[1] : '',
+                cont: Boolean(pObj.cont),
+                boxCore, bTop, bBot,
+                hdr: isFirstP ? hdrHtml : '',
+                lbl: lblHtml,
                 html: (isFirstP ? hdrHtml : '') + `<div style="${boxStyle}">${lblHtml}${innerHtml}</div>`
               });
             });
@@ -8129,8 +8193,8 @@
             const visBoxStyle = paras.length > 0
               ? 'border-left:1px solid #111;border-right:1px solid #111;border-bottom:1px solid #111;padding:2px 8px 6px 8px;margin-bottom:5px;background:#fff;'
               : '';
-            pVisList.forEach(pv => {
-              units.push({ isElective, html: `<div style="${visBoxStyle}">${renderKiceVisual(pv)}</div>` });
+            pVisList.forEach((pv, pvi) => {
+              units.push({ isElective, isPassageBody: paras.length > 0, isPassageEnd: pvi === pVisList.length - 1, html: `<div style="${visBoxStyle}">${renderKiceVisual(pv)}</div>` });
             });
           }
           const qs = (Array.isArray(p.questions) ? [...p.questions] : []).sort((a, b) => Number(a && a.no || 0) - Number(b && b.no || 0));
@@ -8164,31 +8228,27 @@
         const measurer = document.createElement('div');
         measurer.style.cssText = "position:fixed;left:-99999px;top:0;width:89.5mm;visibility:hidden;pointer-events:none;box-sizing:border-box;font-family:'Noto Serif KR','Batang','바탕','Nanum Myeongjo',serif;";
         document.body.appendChild(measurer);
-        const expandedUnits = [];
-        units.forEach(u => {
+        const measureHtml = (html) => {
           const d = document.createElement('div');
           d.style.display = 'flow-root';
-          d.innerHTML = u.html;
+          d.innerHTML = html;
           measurer.appendChild(d);
-          u.h = Math.max(16, d.getBoundingClientRect().height);
-          u.topTrim = u.isGapTarget ? 18 : (u.isPassageStart ? 22 : 0);
-          // If a single question is very tall (> 430px), split into [stem+box] and [choices] so columns never leave huge blank gaps
-          if (u.isGapTarget && u.qObj && u.h > 920) {
-            const qNoC = Object.assign({}, u.qObj, { choices: [] });
-            const topPart = renderQuestionHtml(qNoC);
-            const chOnlyM = u.html.match(/(<div style="margin-top:(?:3|4)px;">[\s\S]*<\/div>)\s*<\/div>\s*$/);
-            if (chOnlyM) {
-              const dTop = document.createElement('div'); dTop.style.display = 'flow-root'; dTop.innerHTML = topPart; measurer.appendChild(dTop);
-              const dBot = document.createElement('div'); dBot.style.display = 'flow-root'; dBot.innerHTML = chOnlyM[1]; measurer.appendChild(dBot);
-              expandedUnits.push({ isElective: u.isElective, isGapTarget: true, h: Math.max(16, dTop.getBoundingClientRect().height), topTrim: 18, html: topPart });
-              expandedUnits.push({ isElective: u.isElective, isGapTarget: false, h: Math.max(16, dBot.getBoundingClientRect().height), topTrim: 0, html: chOnlyM[1] });
-              return;
+          return Math.max(1, d.getBoundingClientRect().height);
+        };
+        units.forEach(u => {
+          u.h = Math.max(16, measureHtml(u.html));
+          u.topTrim = u.isGapTarget ? 0 : (u.isPassageStart ? KICE_HEADER_TOP_GAP - 2 : 0);
+          if (u.isGapTarget) u.bTrim = KICE_Q_GAP;
+          // 큰 문항은 분할 조각을 미리 재 둔다: 단 끝 공백이 클 때 [발문+<보기>(+앞 선지)] / [나머지 선지]로 나눠 이어 배치
+          if (u.isGapTarget && u.qObj && u.h > 150) {
+            const pr = renderQuestionHtml(u.qObj, { parts: true });
+            if (pr && Array.isArray(pr.choiceParts) && pr.choiceParts.length) {
+              const topHtml = `<div style="margin:0;">${pr.stemBlock}</div>`;
+              u.splitTop = { html: topHtml, h: measureHtml(topHtml) };
+              u.splitPieces = pr.choiceParts.map(ph => ({ html: ph, h: measureHtml(ph) }));
             }
           }
-          expandedUnits.push(u);
         });
-        units.length = 0;
-        expandedUnits.forEach(eu => units.push(eu));
         document.body.removeChild(measurer);
 
         // Simulate exact 2-column A4 page filling (1mm ≈ 3.7795px -> 297mm ≈ 1122px; minus padding/header/footer)
@@ -8201,9 +8261,30 @@
         let curIsElec = false;
         let hasElecStarted = false;
 
-        const getColLimit = (isTopHeaderPage) => (isTopHeaderPage ? 972 : 1010);
+        const getColLimit = (isTopHeaderPage) => (isTopHeaderPage ? 936 : 972);
 
-        for (const u of units) {
+        // 단을 넘길 때 남는 공백이 이 값 이상이면 문항을 쪼개 남은 자리를 채운다 (갑작스러운 큰 공백 방지)
+        const SPLIT_MIN_GAP = 56;
+        const advanceColumn = (nextU, isFirstLike) => {
+          if (col === 1) {
+            col = 2;
+          } else {
+            pages.push({ col1: col1Units, col2: col2Units, isElective: curIsElec, isElectiveStart: isFirstLike && curIsElec });
+            col1Units = [];
+            col2Units = [];
+            col = 1;
+            col1H = 0;
+            col2H = 0;
+            curIsElec = nextU.isElective;
+          }
+        };
+        const placeInCur = (u, effH) => {
+          if (col === 1) { col1Units.push(u); col1H += effH; } else { col2Units.push(u); col2H += effH; }
+        };
+
+        const queue = units.slice();
+        for (let qi = 0; qi < queue.length; qi++) {
+          const u = queue[qi];
           if (u.isElective && !hasElecStarted && (col1Units.length > 0 || col2Units.length > 0)) {
             pages.push({ col1: col1Units, col2: col2Units, isElective: curIsElec, isElectiveStart: false });
             col1Units = []; col2Units = [];
@@ -8215,34 +8296,41 @@
 
           const isFirstLike = (pages.length === 0) || (curIsElec && !pages.some(pg => pg.isElective));
           const maxColH = getColLimit(isFirstLike);
+          const curUnits = col === 1 ? col1Units : col2Units;
+          const curH = col === 1 ? col1H : col2H;
+          const effH = curUnits.length === 0 ? Math.max(16, u.h - (u.topTrim || 0)) : u.h;
+          // 단의 마지막 블록은 아래 여백(문항 간격)이 필요 없으므로 맞춤 판정에서 뺀다
+          const fitNeed = Math.max(16, effH - (u.bTrim || 0));
+          const startNeed = u.isPassageStart ? Math.max(fitNeed, 60) : fitNeed;
 
-          const effH1 = col1Units.length === 0 ? Math.max(16, u.h - (u.topTrim || 0)) : u.h;
-          const effH2 = col2Units.length === 0 ? Math.max(16, u.h - (u.topTrim || 0)) : u.h;
-          const minStartNeed1 = u.isPassageStart ? Math.max(effH1, 60) : effH1;
-          const minStartNeed2 = u.isPassageStart ? Math.max(effH2, 60) : effH2;
-          if (col === 1) {
-            if (col1H > 0 && col1H + minStartNeed1 > maxColH) {
-              col = 2;
-              col2H = Math.max(16, u.h - (u.topTrim || 0));
-              col2Units.push(u);
-            } else {
-              col1H += effH1;
-              col1Units.push(u);
-            }
-          } else {
-            if (col2H > 0 && col2H + minStartNeed2 > maxColH) {
-              pages.push({ col1: col1Units, col2: col2Units, isElective: curIsElec, isElectiveStart: isFirstLike && curIsElec });
-              col1Units = [u];
-              col2Units = [];
-              col = 1;
-              col1H = Math.max(16, u.h - (u.topTrim || 0));
-              col2H = 0;
-              curIsElec = u.isElective;
-            } else {
-              col2H += effH2;
-              col2Units.push(u);
+          if (curH === 0 || curH + startNeed <= maxColH) {
+            placeInCur(u, effH);
+            continue;
+          }
+
+          const rem = maxColH - curH;
+          if (u.splitTop && u.splitPieces && rem >= SPLIT_MIN_GAP && u.splitTop.h <= rem) {
+            let used = u.splitTop.h;
+            let k = 0;
+            while (k < u.splitPieces.length && used + u.splitPieces[k].h <= rem) { used += u.splitPieces[k].h; k++; }
+            // 발문만 덩그러니 남기지 않도록: 선지를 최소 1줄 함께 두거나, <보기>까지 들어가 발문 조각이 충분히 클 때만 분할
+            if (k < u.splitPieces.length && (k >= 1 || u.splitTop.h >= 120)) {
+              const rest = u.splitPieces.slice(k);
+              placeInCur({
+                isElective: u.isElective, isGapTarget: true, isSplitHead: true, h: used, topTrim: 0, bTrim: 0,
+                html: `<div style="margin:0;">${u.splitTop.html}${u.splitPieces.slice(0, k).map(x => x.html).join('')}</div>`
+              }, used);
+              queue.splice(qi + 1, 0, {
+                isElective: u.isElective, isGapTarget: true, isSplitTail: true,
+                h: rest.reduce((sum, x) => sum + x.h, 0) + KICE_Q_GAP, topTrim: 0, bTrim: KICE_Q_GAP,
+                html: `<div style="margin-top:0;margin-bottom:${KICE_Q_GAP}px;">${rest.map(x => x.html).join('')}</div>`
+              });
+              advanceColumn(queue[qi + 1], isFirstLike);
+              continue;
             }
           }
+          advanceColumn(u, isFirstLike);
+          qi--; // 새 단 맨 위에서 다시 배치
         }
         if (col1Units.length > 0 || col2Units.length > 0) {
           const isElecStart = curIsElec && !pages.some(pg => pg.isElective);
@@ -8286,11 +8374,30 @@
             </div>`;
           }
 
+          // 같은 문단에서 잘린 조각이 한 단 안에 이어지면 다시 한 문단으로 합쳐 그림 (중간 줄바꿈으로 문단이 쪼개져 보이지 않게)
+          const mergeParagraphChunks = (list) => {
+            const out = [];
+            for (let i = 0; i < list.length; i++) {
+              const u = list[i];
+              if (!u.pid) { out.push(u); continue; }
+              const group = [u];
+              while (i + 1 < list.length && list[i + 1].pid === u.pid) { group.push(list[i + 1]); i++; }
+              const first = group[0];
+              const last = group[group.length - 1];
+              // 단 끝에서 문단이 다음 단으로 이어지면 마지막 줄도 양쪽 정렬해 줄이 끊긴 것처럼 보이지 않게
+              const breaksAtColEnd = i === list.length - 1 && !last.chunkLast;
+              const pStyle = `text-indent:${first.cont ? '0' : '1em'};margin:0;padding:0;text-align:justify;${breaksAtColEnd ? 'text-align-last:justify;' : ''}word-break:normal;overflow-wrap:break-word;`;
+              const html = first.hdr + `<div style="${first.boxCore}${first.bTop}${last.bBot}">${first.lbl}<p style="${pStyle}">${group.map(g => g.chunkInner).join(' ')}</p></div>`;
+              out.push(Object.assign({}, first, { html, h: group.reduce((sum, g) => sum + (g.h || 0), 0), isPassageEnd: last.isPassageEnd, bTrim: last.bTrim, pid: null, chunkLast: last.chunkLast }));
+            }
+            return out;
+          };
           const justifyColHtml = (colUnits, isTopHdr) => {
-            const arr = colUnits || [];
+            const arr = mergeParagraphChunks(colUnits || []);
             if (!arr.length) return '';
             const colH = arr.reduce((s, u, ui) => s + Math.max(16, (u.h || 0) - (ui === 0 ? (u.topTrim || 0) : 0)), 0);
-            const maxH = isTopHdr ? 956 : 992;
+            // 문항 간격을 벌려 채울 목표 높이: 실제 단 높이(약 958/996px)보다 넉넉히 낮게 잡아 측정 오차로 넘치지 않게
+            const maxH = isTopHdr ? 924 : 962;
             const spare = Math.max(0, maxH - colH);
             const blocks = [];
             let pBuf = [];
@@ -8300,15 +8407,30 @@
                 pBuf = [];
               }
             };
-            const pExtra = (arr.every(u => !u.isGapTarget) && arr.length >= 3 && colH >= maxH * 0.65 && spare > 10)
-              ? Math.min(10, Math.floor(spare / (arr.length - 1)))
+            // 문단 사이에는 여백을 넣지 않음 (기출처럼 들여쓰기로만 문단 구분)
+            const pExtra = 0;
+            // 문항이 있는 단은 남는 높이를 문항 사이 간격에 조금씩 나눠 단 아래가 갑자기 비지 않게 함 (간격당 최대 +22px)
+            const gapIdx = arr.map((u, ui) => ((u.isGapTarget && !u.isSplitHead && ui < arr.length - 1) ? ui : -1)).filter(i => i >= 0);
+            const qExtra = (gapIdx.length >= 1 && colH >= maxH * 0.72 && spare > 8)
+              ? Math.min(44, Math.floor(spare / gapIdx.length))
               : 0;
             arr.forEach((u, ui) => {
               let h = u.html;
+              if (qExtra > 0 && gapIdx.includes(ui)) {
+                h = h.replace(`margin-bottom:${KICE_Q_GAP}px;`, `margin-bottom:${KICE_Q_GAP + qExtra}px;`);
+              }
+              // 단의 마지막 블록 아래 여백은 쪽 아래로 밀려나 바닥글을 가리므로 제거
+              if (ui === arr.length - 1) {
+                h = h.replace(`margin-bottom:${KICE_Q_GAP}px;`, 'margin-bottom:0;').replace(`margin-bottom:${KICE_PASSAGE_END_GAP}px;`, 'margin-bottom:0;');
+              }
+              // 앞 단에서 이어지는 지문: 단 맨 위에서 박스 윗변을 닫아 줌
+              if (ui === 0 && u.isPassageBody && !u.isPassageStart) {
+                h = h.replace(/padding-top:0;/, 'border-top:1px solid #111;padding-top:6px;');
+              }
               if (ui === 0) {
                 h = h
                   .replace(/margin-top:28px;/, 'margin-top:2px;')
-                  .replace(/margin:24px 0 4px 0;/, 'margin:2px 0 4px 0;');
+                  .replace(new RegExp('margin:' + KICE_HEADER_TOP_GAP + 'px 0 4px 0;'), 'margin:2px 0 4px 0;');
               }
               if (!u.isGapTarget) {
                 if (pExtra > 0 && ui > 0) h = h.replace(/padding-top:0;/, `padding-top:${pExtra}px;`);
@@ -8319,8 +8441,14 @@
               }
             });
             flushP();
-            const wrapStyle = 'display:flex;flex-direction:column;justify-content:flex-start;';
-            return `<div style="${wrapStyle}">${blocks.map(b => `<div>${b.html}</div>`).join('')}</div>`;
+            // 지문이 다음 단으로 이어지면 박스 좌우 테두리를 단 맨 아래까지 늘리고 아랫변을 닫음 (중간에 박스가 끊겨 보이지 않게)
+            const lastU = arr[arr.length - 1];
+            const continuesBelow = Boolean(lastU && lastU.isPassageBody && !lastU.isPassageEnd);
+            const fillerHtml = continuesBelow
+              ? '<div style="flex:1 1 auto;min-height:0;border-left:1px solid #111;border-right:1px solid #111;border-bottom:1px solid #111;background:#fff;"></div>'
+              : '';
+            const wrapStyle = 'display:flex;flex-direction:column;justify-content:flex-start;height:100%;';
+            return `<div style="${wrapStyle}">${blocks.map(b => `<div>${b.html}</div>`).join('')}${fillerHtml}</div>`;
           };
           const col1Html = justifyColHtml(pgObj.col1, isFirst || pgObj.isElectiveStart);
           const col2Html = justifyColHtml(pgObj.col2, isFirst || pgObj.isElectiveStart);
@@ -8371,6 +8499,8 @@
           let _korWakeLock = null;
           try { if (navigator.wakeLock && navigator.wakeLock.request) _korWakeLock = await navigator.wakeLock.request('screen'); } catch (we) {}
           const mySeq = window._korMockSessionSeq || 0;
+          // 같은 회차 5개 파트가 서버에서 하나의 소재 설계표를 공유하도록 회차 고유 시드를 보냄
+          const examSeed = 'ex' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
           korGenBtn.disabled = true;
           const pWrap = document.getElementById('korMockProgressWrap');
           const pBar = document.getElementById('korMockProgressBar');
@@ -8402,7 +8532,7 @@
                   const sRes = await fetch('/api/korean-mock-generate/start', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ title, elective, userPrompt, userId: uidStr, partKey, fastFallback: attempt >= 3 })
+                    body: JSON.stringify({ title, elective, userPrompt, userId: uidStr, partKey, examSeed, fastFallback: attempt >= 3 })
                   });
                   const sData = await sRes.json().catch(() => ({}));
                   if (!sRes.ok || !sData.ok || !sData.jobId) {
@@ -8642,7 +8772,11 @@
                 rvEl.className = 'mt-3';
                 ansEl.parentNode.insertBefore(rvEl, ansEl);
               }
-              if (rvEl) rvEl.innerHTML = d.claudeReview ? buildClaudeReviewHtml(d.claudeReview) : '';
+              const ovl = (d.qaReport && Array.isArray(d.qaReport.topicOverlaps) && d.qaReport.topicOverlaps) || (Array.isArray(d.topicOverlaps) ? d.topicOverlaps : []);
+              const ovlHtml = ovl.length
+                ? `<div class="rounded-2xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900 mb-2"><strong>소재 중복 확인 필요</strong> — 아래 세트끼리 핵심어가 많이 겹칩니다. 해당 파트만 다시 출제하는 것을 권장합니다.<ul class="mt-1 space-y-0.5">${ovl.map(o => `<li>${escapeHtml(o.a || '')} ↔ ${escapeHtml(o.b || '')}: ${escapeHtml((o.shared || []).join(', '))}</li>`).join('')}</ul></div>`
+                : '';
+              if (rvEl) rvEl.innerHTML = ovlHtml + (d.claudeReview ? buildClaudeReviewHtml(d.claudeReview) : '');
               if (stEl) stEl.textContent = '출제 완료!';
               showToast(`${d.title} 생성이 완료되었습니다!`, 'success');
             } else {

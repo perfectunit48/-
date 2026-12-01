@@ -329,19 +329,47 @@ app.use((req, res, next) => {
   next();
 });
 const zlib = require('zlib');
-// 응답 gzip 압축 미들웨어 (페이지 로딩 속도 및 Core Web Vitals 최적화)
+// 응답 압축 + 조건부 응답 미들웨어 (Render 무료 대역폭 5GB 절약)
+// - Brotli(품질 5, JSON 기준 gzip보다 15~25% 작음) 우선, 없으면 gzip
+// - 주기적으로 불리는 GET JSON(공지·시스템 상태)은 ETag를 달아 내용이 같으면 본문 없이 304만 보냄
+const ETAG_REVALIDATE_PATHS = new Set(['/api/notices', '/api/system-status']);
 app.use((req, res, next) => {
+  if (req.path === '/api/pdf-proxy') return next();
   const accept = String(req.headers['accept-encoding'] || '');
-  if (!accept.includes('gzip') || req.path === '/api/pdf-proxy') return next();
   const origSend = res.send.bind(res);
   res.send = (body) => {
     try {
+      if (typeof body !== 'string' && !Buffer.isBuffer(body)) return origSend(body);
       const ct = String(res.getHeader('Content-Type') || '');
-      if (typeof body === 'string' && body.length > 1024 && /html|json|xml|javascript|text|svg/i.test(ct || 'text/html')) {
-        const gz = zlib.gzipSync(Buffer.from(body, 'utf8'));
-        res.setHeader('Content-Encoding', 'gzip');
-        res.setHeader('Vary', 'Accept-Encoding');
-        return res.end(gz);
+      const isText = /html|json|xml|javascript|text|svg/i.test(ct || 'text/html');
+      if (req.method === 'GET' && res.statusCode === 200 && ETAG_REVALIDATE_PATHS.has(req.path)) {
+        const tag = 'W/"' + crypto.createHash('sha1').update(body).digest('base64').slice(0, 22) + '"';
+        res.setHeader('ETag', tag);
+        res.setHeader('Cache-Control', 'private, no-cache');
+        if (req.headers['if-none-match'] === tag) {
+          res.statusCode = 304;
+          return res.end();
+        }
+      }
+      const len = Buffer.isBuffer(body) ? body.length : Buffer.byteLength(body, 'utf8');
+      if (isText && len > 1024 && !res.getHeader('Content-Encoding')) {
+        const buf = Buffer.isBuffer(body) ? body : Buffer.from(body, 'utf8');
+        if (/\bbr\b/.test(accept) && typeof zlib.brotliCompressSync === 'function') {
+          const br = zlib.brotliCompressSync(buf, {
+            params: { [zlib.constants.BROTLI_PARAM_QUALITY]: len > 2 * 1024 * 1024 ? 3 : 5, [zlib.constants.BROTLI_PARAM_SIZE_HINT]: len }
+          });
+          res.setHeader('Content-Encoding', 'br');
+          res.setHeader('Vary', 'Accept-Encoding');
+          res.removeHeader('Content-Length');
+          return res.end(br);
+        }
+        if (accept.includes('gzip')) {
+          const gz = zlib.gzipSync(buf, { level: 6 });
+          res.setHeader('Content-Encoding', 'gzip');
+          res.setHeader('Vary', 'Accept-Encoding');
+          res.removeHeader('Content-Length');
+          return res.end(gz);
+        }
       }
     } catch (e) {}
     return origSend(body);
@@ -360,6 +388,7 @@ app.get('/sw.js', (req, res) => {
 let CACHED_INDEX_RAW = null;
 let CACHED_INDEX_BR = null;
 let CACHED_INDEX_GZ = null;
+let CACHED_INDEX_ETAG = '"sm-v175"';
 (function precompressIndexHtml() {
   try {
     const pubIdx = path.join(__dirname, 'public', 'index.html');
@@ -376,12 +405,15 @@ let CACHED_INDEX_GZ = null;
       });
     }
     CACHED_INDEX_GZ = zlib.gzipSync(CACHED_INDEX_RAW, { level: 9 });
+    // 배포 내용이 바뀔 때만 ETag가 바뀌도록 파일 해시 사용 (고정 문자열이면 새 배포 후에도 옛 304가 나감)
+    CACHED_INDEX_ETAG = '"sm-' + crypto.createHash('sha1').update(CACHED_INDEX_RAW).digest('hex').slice(0, 16) + '"';
   } catch (e) {}
 })();
 
 app.get(['/', '/index.html'], (req, res) => {
-  const etag = '"sm-v175"';
-  res.setHeader('Cache-Control', 'public, max-age=300, must-revalidate');
+  const etag = CACHED_INDEX_ETAG;
+  // 매번 ETag로 재검증: 바뀐 게 없으면 670KB 대신 304(본문 0바이트)만 전송
+  res.setHeader('Cache-Control', 'no-cache');
   res.setHeader('ETag', etag);
   res.setHeader('Vary', 'Accept-Encoding');
   if (req.headers['if-none-match'] === etag) {
@@ -435,7 +467,36 @@ function getSupabaseHeaders(key, extra = {}) {
   return h;
 }
 
+// ── 계정 메모리 캐시 (Render 단일 인스턴스 write-through) ──
+// 같은 계정을 매 요청마다 Supabase에서 통째로 내려받고, 바뀐 게 없는데도 통째로 다시 올리던 트래픽을 없앤다.
+// (Render 무료 대역폭 5GB + Supabase 무료 egress 절약) 쓰기는 모두 이 서버를 거치므로 캐시가 DB와 일치한다.
+const ACCOUNT_CACHE = new Map(); // userId -> { acc, stateJson, at }
+const ACCOUNT_CACHE_TTL_MS = 10 * 60 * 1000;
+const ACCOUNT_CACHE_MAX = 300;
+function accountCacheGet(userId) {
+  const hit = ACCOUNT_CACHE.get(userId);
+  if (!hit) return null;
+  if (Date.now() - hit.at > ACCOUNT_CACHE_TTL_MS) { ACCOUNT_CACHE.delete(userId); return null; }
+  return hit;
+}
+function accountCachePut(userId, acc, stateJson) {
+  if (!acc) { ACCOUNT_CACHE.delete(userId); return; }
+  const clean = { name: acc.name, pw: acc.pw, state: acc.state || {} };
+  ACCOUNT_CACHE.delete(userId);
+  ACCOUNT_CACHE.set(userId, { acc: clean, stateJson: stateJson || JSON.stringify(clean.state), at: Date.now() });
+  while (ACCOUNT_CACHE.size > ACCOUNT_CACHE_MAX) ACCOUNT_CACHE.delete(ACCOUNT_CACHE.keys().next().value);
+}
+const cloneAccount = (acc) => (acc ? (typeof structuredClone === 'function' ? structuredClone(acc) : JSON.parse(JSON.stringify(acc))) : acc);
+
 async function dbGetAccount(userId) {
+  const hit = accountCacheGet(userId);
+  if (hit) return cloneAccount(hit.acc);
+  const acc = await dbGetAccountRemote(userId);
+  if (acc) accountCachePut(userId, acc);
+  return cloneAccount(acc);
+}
+
+async function dbGetAccountRemote(userId) {
   const sb = getSupabaseCfg();
   if (sb) {
     try {
@@ -461,6 +522,13 @@ async function dbGetAccount(userId) {
 }
 
 async function dbSaveAccount(userId, accountObj) {
+  const nextName = accountObj.name || userId;
+  const nextPw = accountObj.pw || '';
+  const nextStateJson = JSON.stringify(accountObj.state || {});
+  // 바뀐 내용이 없으면 DB에 다시 올리지 않음 (자동 저장·하트비트 중복 업로드 차단)
+  const hit = accountCacheGet(userId);
+  if (hit && hit.acc.name === nextName && hit.acc.pw === nextPw && hit.stateJson === nextStateJson) return true;
+  accountCachePut(userId, { name: nextName, pw: nextPw, state: JSON.parse(nextStateJson) }, nextStateJson);
   const sb = getSupabaseCfg();
   if (sb) {
     try {
@@ -468,7 +536,7 @@ async function dbSaveAccount(userId, accountObj) {
         method: 'POST',
         headers: getSupabaseHeaders(sb.key, {
           'Content-Type': 'application/json',
-          Prefer: 'resolution=merge-duplicates'
+          Prefer: 'resolution=merge-duplicates,return=minimal'
         }),
         body: JSON.stringify({
           user_id: userId,
@@ -484,6 +552,9 @@ async function dbSaveAccount(userId, accountObj) {
     } catch (e) {
       console.error('[Supabase UPSERT]', e.message);
     }
+    // 원격 저장 실패: 다음 저장 때 내용이 같아도 다시 올리도록 중복 생략 표시를 지움
+    const failed = ACCOUNT_CACHE.get(userId);
+    if (failed) failed.stateJson = null;
   }
   const db = readDb();
   db.accounts[userId] = {
@@ -2022,6 +2093,354 @@ function kiceRebalanceAnswers(allQuestions) {
   }
 }
 
+// ── 수식·그리스 문자·아래첨자 변수 차단 ──
+// 'τ_e', 'x_{1}', '$\alpha$', 'σ', 'ΔT' 같은 비기출 수식 표기는 평가원 지문에 나오지 않으므로,
+// LaTeX를 걷어 낸 뒤 남은 변수 기호를 지문 단위로 일관되게 기출식 대문자 기호(P, Q, R ...)로 치환한다.
+const KICE_LATEX_SYMBOLS = {
+  alpha: 'α', beta: 'β', gamma: 'γ', delta: 'δ', Delta: 'Δ', epsilon: 'ε', varepsilon: 'ε', zeta: 'ζ', eta: 'η',
+  theta: 'θ', kappa: 'κ', lambda: 'λ', mu: 'μ', nu: 'ν', xi: 'ξ', pi: 'π', rho: 'ρ', sigma: 'σ', Sigma: 'Σ',
+  tau: 'τ', phi: 'φ', varphi: 'φ', chi: 'χ', psi: 'ψ', omega: 'ω', Omega: 'Ω',
+  times: '×', cdot: '·', div: '÷', le: '≤', leq: '≤', ge: '≥', geq: '≥', neq: '≠', ne: '≠', approx: '≈',
+  to: '→', rightarrow: '→', leftarrow: '←', Rightarrow: '⇒', pm: '±', infty: '∞', propto: '∝', circ: '°',
+  sim: '～', cdots: '…', ldots: '…', quad: ' ', qquad: ' ', left: '', right: ''
+};
+const KICE_SUP = { 0: '⁰', 1: '¹', 2: '²', 3: '³', 4: '⁴', 5: '⁵', 6: '⁶', 7: '⁷', 8: '⁸', 9: '⁹', '-': '⁻', '+': '⁺' };
+const KICE_SUB = { 0: '₀', 1: '₁', 2: '₂', 3: '₃', 4: '₄', 5: '₅', 6: '₆', 7: '₇', 8: '₈', 9: '₉' };
+const KICE_GREEK_CLASS = 'α-ωΑ-Ω';
+const KICE_MATH_VAR_RE = new RegExp(
+  `(?<![A-Za-z0-9가-힣${KICE_GREEK_CLASS}])(?:([A-Za-z${KICE_GREEK_CLASS}])\\s*_\\s*(?:\\{([^{}\\s]{1,8})\\}|([A-Za-z0-9]{1,4}))|(Δ[A-Za-z])|([${KICE_GREEK_CLASS}]))(?![A-Za-z${KICE_GREEK_CLASS}_])`,
+  'g'
+);
+
+function kiceStripLatex(str) {
+  let s = String(str == null ? '' : str);
+  if (!/[\\$^_]/.test(s)) return s;
+  s = s
+    .replace(/\$\$([^$]{1,120})\$\$/g, '$1')
+    .replace(/\$([^$\n]{1,80})\$/g, '$1')
+    .replace(/\\\(|\\\)|\\\[|\\\]/g, '')
+    .replace(/\\(?:text|mathrm|mathit|mathbf|operatorname|textrm|mathsf)\s*\{([^{}]*)\}/g, '$1')
+    .replace(/\\frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}/g, '$1/$2')
+    .replace(/\\sqrt\s*\{([^{}]*)\}/g, '√$1')
+    .replace(/\^\s*\{?\s*\\circ\s*\}?/g, '°')
+    .replace(/\\([A-Za-z]+)/g, (m, name) => (Object.prototype.hasOwnProperty.call(KICE_LATEX_SYMBOLS, name) ? KICE_LATEX_SYMBOLS[name] : ''))
+    .replace(/\^\s*(?:\{([0-9+\-]{1,3})\}|([0-9]))/g, (m, a, b) => String(a || b).split('').map(ch => KICE_SUP[ch] || ch).join(''))
+    // 화학식(CO_2, H_2O)·숫자 아래첨자는 유니코드 아래첨자로 (O₂, H₂O)
+    .replace(/([A-Z])_\{?([0-9]{1,2})\}?(?![0-9])/g, (m, l, d) => l + d.split('').map(ch => KICE_SUB[ch]).join(''));
+  return s;
+}
+
+function kiceDeepMapStrings(obj, fn, depth = 0) {
+  if (depth > 8) return obj;
+  if (typeof obj === 'string') return fn(obj);
+  if (Array.isArray(obj)) return obj.map(v => kiceDeepMapStrings(v, fn, depth + 1));
+  if (obj && typeof obj === 'object') {
+    const out = {};
+    for (const [k, v] of Object.entries(obj)) {
+      if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
+      out[k] = (k === 'answer' || k === 'type' || k === 'range' || k === 'no' || k === 'points' || k === 'chartType') ? v : kiceDeepMapStrings(v, fn, depth + 1);
+    }
+    return out;
+  }
+  return obj;
+}
+
+// 지문 하나(본문 + 문항 + 시각 자료)를 단위로 수식 기호를 정리 — 같은 기호는 지문 전체에서 같은 대문자로 바뀐다.
+function kiceScrubPassageMath(p) {
+  if (!p || typeof p !== 'object') return p;
+  const stripped = kiceDeepMapStrings(p, kiceStripLatex);
+  const tokens = [];
+  const usedLetters = new Set();
+  kiceDeepMapStrings(stripped, (s) => {
+    for (const m of s.matchAll(/(?<![A-Za-z])([A-Z])(?![A-Za-z])/g)) usedLetters.add(m[1]);
+    for (const m of s.matchAll(KICE_MATH_VAR_RE)) {
+      const key = m[1] ? `${m[1]}_${m[2] || m[3]}` : (m[4] || m[5]);
+      // 숫자만 붙은 대문자 아래첨자는 위에서 화학식으로 처리됨, μm 같은 단위는 정규식 뒤 조건으로 제외됨
+      if (key && !tokens.includes(key)) tokens.push(key);
+    }
+    return s;
+  });
+  if (!tokens.length) return stripped;
+  // 모두 모음으로 끝나게 읽히는 글자(피, 큐, 티 ...)만 써서 뒤 조사를 '는/가/를/와/로'로 통일할 수 있게 함
+  const pool = ['P', 'Q', 'T', 'S', 'U', 'V', 'W', 'X', 'Y', 'Z', 'K', 'G', 'H', 'J'].filter(l => !usedLetters.has(l));
+  const labelOf = new Map();
+  tokens.forEach((t, i) => labelOf.set(t, pool[i] || `기호${i + 1}`));
+  const JOSA = { '은': '는', '이': '가', '을': '를', '과': '와', '으로': '로' };
+  return kiceDeepMapStrings(stripped, s => s
+    .replace(KICE_MATH_VAR_RE, (m, l, sb1, sb2, dl, gr) => {
+      const lab = labelOf.get(l ? `${l}_${sb1 || sb2}` : (dl || gr));
+      return lab ? `\u0001${lab}\u0002` : m;
+    })
+    .replace(/\u0001([^\u0002]+)\u0002(으로|은|을|과|이(?![다며고면라]))?/g, (m, lab, j) => {
+      const vowelEnd = /^[A-Z]$/.test(lab);
+      return lab + (j ? (vowelEnd ? JOSA[j] : j) : '');
+    }));
+}
+
+// ── 독서 지문 문단 정리: 기출처럼 묵직한 4~6문단 유지 ──
+// AI가 문장 중간에서 줄을 바꾸거나 한두 문장짜리 토막 문단을 많이 만들면, 지문이 잘게 쪼개져 빈 줄이 많아 보인다.
+// (가)/(나) 표지, [A] 구간, 출처 줄, 각주(*)는 건드리지 않는다.
+function kiceMergeShortParagraphs(body) {
+  const lines = String(body || '').split(/\n+/).map(t => t.trim()).filter(Boolean);
+  const isLabel = (t) => /^\([가나다라]\)$/.test(t);
+  const isSpecial = (t) => isLabel(t) || /^\[[A-D]\]/.test(t) || /^[―\-–—]\s*\S.*「/.test(t) || /^\*/.test(t) || /^<[^>]{1,20}>$/.test(t) || /^\[(?:중략|앞부분|뒷부분)/.test(t);
+  const endsSentence = (t) => /[.?!…][”’"')\]」』]?$/.test(t.replace(/<\/?[a-z]+>/gi, ''));
+  const out = [];
+  for (const t of lines) {
+    const prev = out[out.length - 1];
+    if (prev && !isSpecial(prev) && !isSpecial(t) && (!endsSentence(prev) || (prev.length < 300 && prev.length + t.length <= 650) || (t.length < 120 && prev.length + t.length <= 700))) {
+      out[out.length - 1] = prev + ' ' + t;
+    } else {
+      out.push(t);
+    }
+  }
+  // 표지(가)/(나)로 나뉜 구간마다 일반 문단이 6개를 넘으면 가장 짧은 문단을 이웃과 합침
+  const sections = [];
+  let cur = [];
+  out.forEach(t => { if (isLabel(t) && cur.length) { sections.push(cur); cur = []; } cur.push(t); });
+  if (cur.length) sections.push(cur);
+  const merged = sections.map(sec => {
+    const arr = [...sec];
+    const normalIdx = () => arr.map((t, i) => (isSpecial(t) ? -1 : i)).filter(i => i >= 0);
+    let guard = 0;
+    while (normalIdx().length > 6 && guard++ < 20) {
+      const idx = normalIdx();
+      let k = idx.reduce((best, i) => (arr[i].length < arr[best].length ? i : best), idx[0]);
+      const pos = idx.indexOf(k);
+      const nb = pos === 0 ? idx[1] : (pos === idx.length - 1 ? idx[pos - 1] : (arr[idx[pos - 1]].length <= arr[idx[pos + 1]].length ? idx[pos - 1] : idx[pos + 1]));
+      if (nb === undefined || Math.abs(nb - k) !== 1) break;
+      const [a, b] = nb < k ? [nb, k] : [k, nb];
+      arr.splice(a, 2, arr[a] + ' ' + arr[b]);
+    }
+    return arr;
+  });
+  return merged.flat().join('\n\n');
+}
+// 지문 하나를 출제 결과에 넣기 전 마지막 정리: 독서(1~17번)는 문단 정리 + 공통으로 수식 기호 정리
+function kiceTidyPassage(p) {
+  if (!p || typeof p !== 'object') return p;
+  const qs = Array.isArray(p.questions) ? p.questions : [];
+  const firstNo = Number((qs[0] && qs[0].no) || (String(p.range || '').match(/\d+/) || [0])[0]);
+  const next = (firstNo >= 1 && firstNo <= 17 && p.body) ? Object.assign({}, p, { body: kiceMergeShortParagraphs(p.body) }) : p;
+  return kiceScrubPassageMath(next);
+}
+
+// ── 세트 간 소재 중복 방지: 핵심어 추출 · 겹침 측정 ──
+const KICE_TOPIC_STOP = new Set(['것이다', '것은', '있다', '없다', '한다', '하는', '그러나', '하지만', '때문', '경우', '이러한', '이는', '우리', '사람', '자신', '대한', '통해', '위해', '따라', '또한', '이후', '이때', '다음', '물음', '답하시오', '학생', '내용', '설명', '적절한', '가장', '것으로', '것을', '수있다', '같은', '다른', '어떤', '그것', '이것', '하였다', '했다', '된다', '되는', '있는', '없는', '작가명', '작품명']);
+function kiceTopicKeywords(text, limit = 12) {
+  const freq = new Map();
+  const clean = String(text || '').replace(/<[^>]+>/g, ' ');
+  for (const m of clean.matchAll(/[가-힣]{2,}/g)) {
+    let w = m[0].replace(/(?:에서는|으로써|으로서|에게서|이라는|라는|에서|으로|에게|까지|부터|처럼|보다|이며|이고|하여|하는|하고|했다|한다|된다|되는|되어|이다|은|는|이|가|을|를|의|에|와|과|도|만|로)$/, '');
+    if (w.length < 2 || KICE_TOPIC_STOP.has(w)) continue;
+    freq.set(w, (freq.get(w) || 0) + 1);
+  }
+  return [...freq.entries()].filter(([, c]) => c >= 2).sort((a, b) => b[1] - a[1]).slice(0, limit).map(([w]) => w);
+}
+function kicePassageTopicSummary(p) {
+  if (!p || typeof p !== 'object') return '';
+  const body = String(p.body || '').replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
+  const qText = (Array.isArray(p.questions) ? p.questions : []).map(q => `${q && q.box || ''}`).join(' ');
+  const kws = kiceTopicKeywords(body + ' ' + qText, 6);
+  const range = String(p.range || '').trim() || (p.questions && p.questions[0] ? `[${p.questions[0].no}~]` : '');
+  return `${range} ${body.slice(0, 60)}… (핵심어: ${kws.join(', ') || '-'})`.trim();
+}
+// 같은 회차 안에서 서로 다른 세트 지문끼리 핵심어가 많이 겹치면 경고 목록을 돌려준다.
+function kiceFindTopicOverlaps(passages) {
+  const list = (Array.isArray(passages) ? passages : []).map(p => ({
+    range: String(p && (p.range || p.header) || '').match(/\[[^\]]+\]/) ? String(p.range || p.header).match(/\[[^\]]+\]/)[0] : String(p && p.range || ''),
+    kws: new Set(kiceTopicKeywords(`${p && p.body || ''} ${(p && Array.isArray(p.questions) ? p.questions : []).map(q => q && q.box || '').join(' ')}`, 15))
+  }));
+  const warnings = [];
+  for (let i = 0; i < list.length; i++) {
+    for (let j = i + 1; j < list.length; j++) {
+      const a = list[i].kws, b = list[j].kws;
+      if (a.size < 4 || b.size < 4) continue;
+      const shared = [...a].filter(w => b.has(w));
+      const jac = shared.length / (a.size + b.size - shared.length);
+      if (shared.length >= 4 || jac >= 0.25) {
+        warnings.push({ a: list[i].range, b: list[j].range, shared: shared.slice(0, 6), score: Math.round(jac * 100) / 100 });
+      }
+    }
+  }
+  return warnings;
+}
+
+// 선택과목 세트별 소재 풀 (분야 태그가 서로 다르게 뽑혀 세트끼리 소재가 겹치지 않게 함)
+const KICE_ELECTIVE_TOPIC_POOLS = {
+  hwajak: {
+    speech: [
+      ['생태', '꿀벌 군집 붕괴와 꽃가루받이 생태계'], ['역사', '조선 시대 봉수 제도의 신호 체계'], ['예술', '판소리 고수의 추임새와 장단'],
+      ['기술', '점자 블록과 촉지도 설계 원리'], ['건강', '청소년 수면 위상 지연과 생체 리듬'], ['지리', '해안 사구의 형성과 보전'],
+      ['전통', '전통 한지의 제작 공정과 보존성'], ['언어', '한국 수어의 공간 문법'], ['우주', '우주 쓰레기와 궤도 관리'],
+      ['동물', '철새의 이동 경로와 기착지'], ['건축', '한옥 처마 길이와 일조 조절'], ['디자인', '유니버설 디자인의 일곱 원칙'],
+      ['과학', '번개의 발생 원리와 낙뢰 대피'], ['음식', '장 담그기와 발효 미생물'],
+      ['천문', '일식과 월식이 일어나는 원리'], ['음악', '국악 장단과 서양 박자의 차이'], ['식물', '식물이 겨울을 나는 방법'],
+      ['해양', '갯벌의 정화 기능과 저서 생물'], ['의학', '항생제 내성균의 확산'], ['미술', '민화 속 상징과 길상 의미'],
+      ['기상', '태풍의 이동 경로 예측'], ['문화', '세계 문자 가운데 한글의 과학성'], ['교통', '도로 표지판 글꼴과 가독성'],
+      ['곤충', '개미 사회의 분업 체계'], ['스포츠', '야구공 회전과 공기 저항'], ['고고학', '고인돌을 옮긴 고대인의 기술']
+    ],
+    talk: [
+      ['자치', '학생 자치 법정 도입을 위한 토의'], ['지역', '지역 전통 시장 활성화를 위한 면담'], ['공간', '학교 유휴 교실 활용 방안 토의'],
+      ['노동', '청소년 아르바이트 노동 인권 안내문 작성'], ['안전', '통학로 보행 안전 개선 건의'], ['문화', '마을 문화유산 해설 지도 제작'],
+      ['예산', '동아리 예산 배분 협상'], ['진로', '지역 기업 진로 체험 프로그램 기획'], ['교류', '다문화 학생 또래 멘토링 운영'],
+      ['체육', '교내 스포츠 리그 운영 규정 논의'], ['과학', '학교 기상 관측소 운영 계획'],
+      ['봉사', '지역 아동 센터 학습 봉사 운영 방식 토의'], ['축제', '학교 축제 부스 배정 기준 협의'], ['급식', '잔반 줄이기를 위한 식단 선택제 논의'],
+      ['독서', '학급 문고 운영 방식 토의'], ['디지털', '교내 태블릿 대여 규정 마련 회의'], ['진로', '졸업생 멘토 초청 강연 기획'],
+      ['환경', '학교 텃밭 운영 계획 협의'], ['예술', '교내 벽화 그리기 프로젝트 기획'], ['안전', '지진 대피 훈련 개선 방안 토의'],
+      ['교류', '자매 학교 온라인 교류 행사 기획'], ['언어', '교내 은어·비속어 사용 줄이기 캠페인 논의']
+    ],
+    writing: [
+      ['역사', '교지 기사: 지역 출신 독립운동가의 삶'], ['매체', '비평문: 웹툰의 영상화와 원작 훼손 논란'], ['과학', '설명문: 기상 특보 발령 기준'],
+      ['사회', '논설문: 청소년 정치 참여 연령'], ['경제', '설명문: 지역 화폐의 순환 효과'], ['기술', '건의문: 키오스크 접근성 개선'],
+      ['문화', '소개문: 지역 무형 문화재 장인'], ['환경', '논설문: 빛 공해와 야간 조명 규제'], ['건강', '설명문: 카페인 음료와 청소년 건강'],
+      ['언어', '논설문: 공공 언어의 외국어 남용'],
+      ['동물', '논설문: 유기 동물 입양 활성화'], ['교통', '건의문: 버스 정류장 실시간 안내판 설치'], ['예술', '감상문: 지역 미술관 기획전'],
+      ['과학', '설명문: 미세 플라스틱의 생성과 이동'], ['역사', '기행문: 읍성 답사와 성곽 구조'], ['정보', '논설문: 알고리즘 추천과 확증 편향'],
+      ['식품', '설명문: 식품 표시 기준과 유통 기한'], ['스포츠', '칼럼: 생활 체육 시설 확충'], ['문화', '소개문: 지역 방언 보존 활동'],
+      ['노동', '논설문: 청소년 근로 계약서 작성의 중요성'], ['건축', '설명문: 경사로와 무장애 건축'], ['농업', '설명문: 스마트 농장의 원리']
+    ]
+  },
+  eonmae: {
+    grammar: ['음운의 교체와 축약의 구별', '관형사형 어미와 시제 해석', '피동·사동 표현의 형성 방식', '주체·객체·상대 높임의 실현',
+      '단어 형성(합성·파생)과 품사 통용', '문장의 짜임과 안긴문장', '중세 국어의 모음 조화와 격 조사', '부정 표현의 종류와 의미',
+      '용언의 활용과 불규칙 활용', '중의적 표현과 해소 방법', '시간 표현과 동작상', '인용 표현과 직접·간접 인용',
+      '사잇소리 현상과 사이시옷 표기', '두음 법칙과 표기', '중세 국어의 어순과 의문문', '담화의 응집성과 지시 표현',
+      '문장 성분의 생략과 호응', '외래어 표기법의 원칙'],
+    media: [
+      ['지역', '지역 방송 뉴스: 도심 열섬 완화 녹지 사업'], ['과학', '과학 유튜브 채널: 해파리 대량 발생 원인'], ['역사', '박물관 누리집: 신라 금관 특별전'],
+      ['교통', '시청 누리 소통망: 심야 버스 노선 개편'], ['문화', '라디오 인터뷰: 지역 출판사의 그림책 제작'], ['경제', '경제 기사: 구독 경제 서비스의 확산'],
+      ['건강', '보건소 카드 뉴스: 폭염 온열 질환 예방'], ['기술', '기술 블로그: 공유 전동 킥보드 안전 규정'], ['예술', '전시 안내 영상: 미디어 아트 전시'],
+      ['스포츠', '학교 방송: 교내 체육 대회 규칙 변경'], ['생태', '환경 단체 게시판: 갯벌 생태 탐방 프로그램'],
+      ['안전', '소방서 누리집: 겨울철 화재 예방 안내'], ['진로', '청소년 진로 박람회 안내 영상'], ['농업', '지역 농산물 직거래 장터 홍보 게시글'],
+      ['천문', '과학관 블로그: 유성우 관측 안내'], ['언어', '국립 기관 누리 소통망: 우리말 다듬기 공모'], ['복지', '주민 센터 안내문: 어르신 디지털 교육'],
+      ['역사', '지역 신문 기사: 근대 건축물 보존 논란'], ['동물', '동물 보호 단체 카드 뉴스: 반려동물 등록제'], ['음악', '팟캐스트: 지역 청소년 오케스트라'],
+      ['정보', '보안 업체 블로그: 피싱 문자 구별법'], ['관광', '군청 누리집: 둘레길 개통 안내']
+    ]
+  }
+};
+
+// 같은 회차(examSeed)의 5개 파트 작업이 동일한 소재 설계표를 공유하도록 하는 저장소 (30분 유지)
+if (!global._korMockExamPlans) global._korMockExamPlans = new Map();
+// ── 출제 이력 영구 저장: 모의고사를 100회 넘게 만들어도 같은 소재·작품·조합이 반복되지 않게 ──
+// 서버 메모리만 쓰면 Render 재시작·재배포 때 이력이 사라지므로 Supabase의 __sys_mock_history__ 행에 보관한다.
+// (dbGetAccount/dbSaveAccount 캐시를 타므로 읽기는 거의 공짜, 쓰기는 파트 완료 후 몰아서 1번)
+const MOCK_HISTORY_ID = '__sys_mock_history__';
+const MOCK_HISTORY_LIMITS = { seeds: 400, topics: 120, works: 400, combos: 1000, bankUse: 300 };
+let MOCK_HISTORY = null;
+let _mockHistoryLoading = null;
+async function loadMockHistory() {
+  if (MOCK_HISTORY) return MOCK_HISTORY;
+  if (!_mockHistoryLoading) {
+    _mockHistoryLoading = (async () => {
+      let st = {};
+      try { const rec = await dbGetAccount(MOCK_HISTORY_ID); st = (rec && rec.state && typeof rec.state === 'object') ? rec.state : {}; } catch (e) {}
+      const arr = (v) => (Array.isArray(v) ? v.filter(x => typeof x === 'string').slice(-5000) : []);
+      MOCK_HISTORY = { seeds: arr(st.seeds), topics: arr(st.topics), works: arr(st.works), combos: arr(st.combos), bankUse: arr(st.bankUse) };
+      return MOCK_HISTORY;
+    })();
+  }
+  return _mockHistoryLoading;
+}
+let _mockHistorySaveTimer = null;
+function saveMockHistorySoon() {
+  if (!MOCK_HISTORY) return;
+  for (const [k, lim] of Object.entries(MOCK_HISTORY_LIMITS)) {
+    if (MOCK_HISTORY[k].length > lim) MOCK_HISTORY[k] = MOCK_HISTORY[k].slice(-lim);
+  }
+  if (_mockHistorySaveTimer) clearTimeout(_mockHistorySaveTimer);
+  _mockHistorySaveTimer = setTimeout(() => {
+    _mockHistorySaveTimer = null;
+    dbSaveAccount(MOCK_HISTORY_ID, { name: 'SYSTEM_MOCK_HISTORY', pw: '', state: MOCK_HISTORY }).catch(() => {});
+  }, 3000);
+}
+// 문학 출처 줄("- 작가, 「작품」")에서 작품 목록을 뽑는다
+function kiceExtractWorks(passages) {
+  const out = [];
+  (Array.isArray(passages) ? passages : []).forEach(p => {
+    for (const m of String(p && p.body || '').matchAll(/[―\-–—]\s*([^\n,「」]{1,20}),\s*「([^」\n]{1,30})」/g)) {
+      out.push(`${m[1].trim()}, 「${m[2].trim()}」`);
+    }
+  });
+  return out;
+}
+function kiceRememberTopics(plan, partKey, passages) {
+  const sums = (Array.isArray(passages) ? passages : []).map(kicePassageTopicSummary).filter(Boolean);
+  if (plan && partKey) plan.done[partKey] = sums;
+  if (!MOCK_HISTORY) return;
+  MOCK_HISTORY.topics.push(...sums);
+  for (const w of kiceExtractWorks(passages)) {
+    MOCK_HISTORY.works = MOCK_HISTORY.works.filter(x => x !== w);
+    MOCK_HISTORY.works.push(w);
+  }
+  saveMockHistorySoon();
+}
+
+// 로컬 뱅크: 회차 전체 조합(세트별 변형 id)을 미리 정한다.
+// 이미 낸 조합은 다시 내지 않고, 최근에 쓴 변형일수록 뒤로 미루며, 같은 회차 안에서 소재 태그가 겹치지 않게 한다.
+let _kiceBankCache = null;
+function kiceLoadBankSets() {
+  if (_kiceBankCache) return _kiceBankCache;
+  try {
+    const data = JSON.parse(fs.readFileSync(path.join(__dirname, 'kice_local_bank.json'), 'utf8'));
+    _kiceBankCache = (data && data._sets) || {};
+  } catch (e) { _kiceBankCache = {}; }
+  return _kiceBankCache;
+}
+function kicePlanBankCombo(elective, hist) {
+  const bank = kiceLoadBankSets();
+  const partKeys = ['p1', 'p2', 'p3_lit1', 'p4_lit2', `p5_elec_${elective}`];
+  const slots = [];
+  partKeys.forEach(k => {
+    const byRange = bank[k] || {};
+    Object.keys(byRange).sort((a, b) => Number((a.match(/\d+/) || [99])[0]) - Number((b.match(/\d+/) || [99])[0]))
+      .forEach(rng => slots.push({ key: k, rng, variants: (byRange[rng] || []).filter(v => v && v.id) }));
+  });
+  if (!slots.length || slots.some(s => !s.variants.length)) return null;
+  const usedCombos = new Set(hist.combos);
+  // 최근 12회 조합과 세트별로 얼마나 겹치는지(최근일수록 무겁게) — 1·3·5회가 같아지는 교대 반복을 막음
+  const recentCombos = hist.combos.slice(-12).map(sig => new Set(sig.split('|')));
+  const overlapCost = (ids) => recentCombos.reduce((sum, set, i) => {
+    const same = ids.filter(id => set.has(id)).length;
+    const weight = (i + 1) / recentCombos.length;
+    return sum + weight * same * same;
+  }, 0);
+  const useCount = {};
+  hist.bankUse.forEach(id => { useCount[id] = (useCount[id] || 0) + 1; });
+  let best = null;
+  for (let attempt = 0; attempt < 300; attempt++) {
+    const usedTags = new Set();
+    const ids = [];
+    let clash = 0;
+    let usage = 0;
+    for (const slot of slots) {
+      const order = [...slot.variants].sort(() => Math.random() - 0.5);
+      // 같은 회차 안에서 소재 태그가 겹치지 않는 변형을 우선 (모두 겹치면 가장 덜 겹치는 것)
+      let pick = null;
+      let pickClash = 1e9;
+      for (const v of order) {
+        const c = (v.tags || []).map(String).filter(t => usedTags.has(t)).length;
+        if (c < pickClash) { pick = v; pickClash = c; }
+        if (c === 0) break;
+      }
+      (pick.tags || []).forEach(t => usedTags.add(String(t)));
+      ids.push(pick.id);
+      clash += pickClash;
+      usage += useCount[pick.id] || 0;
+    }
+    const sig = ids.join('|');
+    const fresh = !usedCombos.has(sig);
+    const cost = clash * 100 + overlapCost(ids) + usage * 0.02 + Math.random() * 0.01;
+    if (!best || (fresh && !best.fresh) || (fresh === best.fresh && cost < best.cost)) best = { sig, ids, cost, fresh };
+  }
+  const idsByKey = {};
+  slots.forEach((slot, i) => {
+    const pk = slot.key.startsWith('p5_elec_') ? 'p5_elec' : slot.key;
+    (idsByKey[pk] = idsByKey[pk] || []).push(best.ids[i]);
+  });
+  return { sig: best.sig, idsByKey, fresh: best.fresh, saved: false };
+}
+
 // 소설([18~21], [27~30])·수필([22~26] (다)) 출처는 지문 맨 마지막 줄에 1회만, '계열/창작/재구성' 표기 제거
 function kiceEnforceAttribution(rawBody, firstQNum) {
   const ATTR_RE = /^\s*[―\-–—]\s*[^\n]+「[^」]+」/;
@@ -2064,7 +2483,7 @@ function kiceNormalizePoints(flatQs) {
   flatQs.forEach(q => { if (Number(q.points) !== 3) q.points = 2; });
 }
 
-async function runHighQualityKoreanMockJob(jobId, { title, elective, userPrompt, apiKey, partKey = '', fastFallback = false }) {
+async function runHighQualityKoreanMockJob(jobId, { title, elective, userPrompt, apiKey, partKey = '', fastFallback = false, examSeed = '' }) {
   const job = KOREAN_MOCK_JOBS[jobId];
   try {
   const updateJob = (pct, msg) => {
@@ -2074,39 +2493,65 @@ async function runHighQualityKoreanMockJob(jobId, { title, elective, userPrompt,
     job.updatedAt = Date.now();
   };
 
-  if (!global._korMockRecentSeeds) global._korMockRecentSeeds = [];
+  // 출제 이력(Supabase 영구 저장)을 먼저 불러온 뒤 소재를 고른다 — 재시작·재배포 후에도 최근 소재를 피함
+  const mockHist = await loadMockHistory();
+  // 가장 오래 안 쓴 소재(LRU)부터 고름: 후보를 다 써도 직전에 쓴 소재가 바로 다시 나오지 않음
   const pickFresh = (pool, count = 1) => {
-    const recent = new Set(global._korMockRecentSeeds);
-    const avail = pool.filter(x => !recent.has(x));
-    const src = avail.length >= count ? avail : pool;
-    const shuffled = [...src].sort(() => Math.random() - 0.5);
-    const chosen = shuffled.slice(0, count);
-    global._korMockRecentSeeds.push(...chosen);
-    if (global._korMockRecentSeeds.length > 40) {
-      global._korMockRecentSeeds = global._korMockRecentSeeds.slice(-40);
-    }
+    const seeds = mockHist.seeds;
+    const lastUse = (x) => seeds.lastIndexOf(x);
+    const ranked = [...new Set(pool)]
+      .map(x => ({ x, r: lastUse(x), k: Math.random() }))
+      .sort((a, b) => (a.r - b.r) || (a.k - b.k));
+    const neverUsed = ranked.filter(o => o.r < 0);
+    const oldestBand = neverUsed.length >= count ? neverUsed : ranked.slice(0, Math.max(count, Math.ceil(ranked.length / 3)));
+    const chosen = oldestBand.sort(() => Math.random() - 0.5).slice(0, count).map(o => o.x);
+    seeds.push(...chosen);
     return chosen;
   };
+  const pickReadingTopics = () => {
   const [tTheory] = pickFresh([
     '독서의 인지적 과정과 스키마', '비판적 읽기와 논증 타당성 평가', '매체 환경 변화와 심층 독해 전략',
     '상호텍스트적 읽기와 의미 재구성', '독해 중 자기 점검과 추론 조정', '통합적 읽기와 관점 비교 전략',
-    '어휘 추론과 문맥적 의미 구성', '질문 생성을 통한 능동적 독해'
+    '어휘 추론과 문맥적 의미 구성', '질문 생성을 통한 능동적 독해', '다문서 읽기와 출처 평가',
+    '읽기 동기와 자기 효능감', '요약하기 전략과 중심 내용 파악', '독서 토론과 사회적 의미 구성',
+    '디지털 하이퍼텍스트 읽기의 비선형성', '읽기 목적에 따른 훑어 읽기와 정독', '독서와 공감 능력의 관계',
+    '글의 구조 파악과 도식화 전략', '배경지식 활성화와 예측하기', '독서 일지와 반성적 읽기',
+    '시각 자료가 포함된 복합 양식 텍스트 읽기', '고전 읽기와 시대 맥락 이해', '독서 습관 형성과 환경',
+    '추론적 읽기와 생략된 전제 복원', '필자의 의도와 관점 파악하기', '읽기 부진의 원인과 처방'
   ], 1);
   const [tHum] = pickFresh([
     '조선 후기 실학파의 인식론과 이용후생(가)/(나)', '고대 동양의 예악 사상과 근대 시민 윤리(가)/(나)',
     '현상학과 해석학의 의미 이해 이론(가)/(나)', '언어철학의 지시 이론과 화용론(가)/(나)',
     '미학에서의 숭고 개념과 현대 예술론(가)/(나)', '역사 서술의 객관성과 사료 해석(가)/(나)',
     '근대 자연법 사상과 사회계약론(가)/(나)', '불교의 연기설과 중도 사상의 인식론(가)/(나)',
-    '과학철학의 반증주의와 패러다임 전환(가)/(나)', '유가와 도가의 자연관 및 수양론 비교(가)/(나)'
+    '과학철학의 반증주의와 패러다임 전환(가)/(나)', '유가와 도가의 자연관 및 수양론 비교(가)/(나)',
+    '정약용의 수기치인론과 실천 윤리(가)/(나)', '공리주의의 쾌락 계산과 롤스의 정의론(가)/(나)',
+    '흄의 인과 회의론과 칸트의 선험적 종합 판단(가)/(나)', '아리스토텔레스의 덕 윤리와 스토아 학파(가)/(나)',
+    '맹자의 성선설과 순자의 성악설(가)/(나)', '데카르트의 심신 이원론과 현대 심리철학(가)/(나)',
+    '사진의 등장과 회화의 재현 개념 변화(가)/(나)', '근대 음악의 조성 체계와 무조 음악(가)/(나)',
+    '역사학의 미시사와 거시사 방법론(가)/(나)', '주희의 이기론과 왕수인의 심즉리(가)/(나)',
+    '플라톤의 이데아론과 예술 모방론 비판(가)/(나)', '홉스와 로크의 자연 상태와 국가론(가)/(나)',
+    '박물관의 기능 변화와 문화재 반환 논쟁(가)/(나)', '근대 건축의 기능주의와 포스트모더니즘(가)/(나)',
+    '언어 상대성 가설과 보편 문법론(가)/(나)', '기억의 사회학과 집단 기억의 형성(가)/(나)',
+    '동학의 인내천 사상과 근대 평등 의식(가)/(나)', '영화 몽타주 이론과 롱테이크 미학(가)/(나)',
+    '밀의 자유론과 해악의 원리(가)/(나)', '노장 사상의 무위와 현대 생태 철학(가)/(나)'
   ], 1);
   const [tSci] = pickFresh([
     '능동 소음 제어(노이즈 캔슬링)와 파동 간섭 원리', '게코 도마뱀 발바닥과 반데르발스 힘 생체 모방',
     '유전자 가위(CRISPR)의 표적 인식과 염기 편집', 'GPS 위성 원자시계와 상대성 이론 시간 보정',
-    '전고체 배터리 전해질과 이온 전도 메커니즘', 'MRI 핵자기 공명과 T1/T2 이완 시간 영상화',
+    '전고체 배터리 전해질과 이온 전도 메커니즘', 'MRI 핵자기 공명과 이완 시간 영상화',
     '해수 담수화 역삼투압 막과 삼투 현상 제어', '초전도체의 마이스너 효과와 자기 부상 원리',
     '항공기 날개 양력과 베르누이·받음각 원리', '블록체인 영지식 증명과 암호학적 검증',
     '지진파 P파·S파 굴절과 지구 내부 층상 구조', '효소의 알로스테릭 조절과 대사 경로 피드백',
-    '광촉매 반응과 수질 정화 산화·환원 원리', '음성 인식 멜-스펙트로그램과 음향 모델링'
+    '광촉매 반응과 수질 정화 산화·환원 원리', '음성 인식 멜-스펙트로그램과 음향 모델링',
+    '혈액 응고의 연쇄 반응과 혈전 용해', '면역 기억과 백신의 항체 형성 원리', '식물의 굴광성과 옥신 이동',
+    '열화상 카메라와 적외선 복사 측정', '디지털 이미지 압축과 주파수 변환', 'OLED 발광 원리와 화소 구동 방식',
+    '자율 주행차의 라이다 거리 측정', '하수 처리의 미생물 활성 슬러지 공정', '인공 신경망의 역전파 학습',
+    '풍력 발전기 블레이드와 베츠 한계', '정전기 집진기와 미세 먼지 포집', '수소 연료 전지의 전기 화학 반응',
+    '탄소 연대 측정과 방사성 붕괴', '심장 박동 조율과 전기 신호 전도', '반도체 도핑과 PN 접합 다이오드',
+    '전자레인지 마이크로파와 물 분자 회전', '해양 산성화와 산호 백화 현상', '압전 소자와 센서의 원리',
+    '오류 정정 부호와 데이터 전송 신뢰성', '빙하 코어 분석과 고기후 복원', '근육 수축의 활주설과 칼슘 이온',
+    '무선 충전의 전자기 유도와 공진'
   ], 1);
   const [tLaw] = pickFresh([
     '행정행위의 부관과 비례의 원칙', '계약 해제와 원상회복 의무 및 손해배상',
@@ -2114,13 +2559,88 @@ async function runHighQualityKoreanMockJob(jobId, { title, elective, userPrompt,
     '채권자취소권과 사해행위의 성립 요건', '공정거래법상 시장 지배적 지위 남용 규제',
     '형사소송상 위법수집증거 배제 법칙과 독수과실', '환경오염 외부효과와 피구세·배출권 거래제',
     '정보 비대칭과 역선택·도덕적 해이 해결 기제', '행정소송상 처분성과 원고적격 판단 기준',
-    '환율 변동과 경상수지 J-커브 효과', '민법상 표현대리와 거래 안전 보호 법리'
+    '환율 변동과 경상수지 J-커브 효과', '민법상 표현대리와 거래 안전 보호 법리',
+    '소멸 시효 제도와 권리 위에 잠자는 자', '부당 이득 반환과 선의의 수익자', '불법 행위의 과실 책임과 무과실 책임',
+    '헌법 소원과 기본권 침해의 구제', '보험의 대수의 법칙과 보험료 산정', '게임 이론의 죄수의 딜레마와 협력',
+    '기회비용과 매몰 비용의 의사 결정', '최저 임금제와 노동 시장 균형', '조세의 귀착과 탄력성',
+    '공공재의 무임승차와 공급 방식', '독점적 경쟁 시장과 제품 차별화', '채권 금리와 가격의 역관계',
+    '국제 무역의 비교 우위와 관세 효과', '행동 경제학의 손실 회피와 넛지', '개인 정보 자기 결정권과 정보 이용 동의',
+    '상속의 유류분 제도', '임대차 보호법과 대항력', '집단 소송과 대표 당사자', '인플레이션 기대와 필립스 곡선',
+    '플랫폼 노동과 근로자성 판단'
   ], 1);
+  return { tTheory, tHum, tSci, tLaw };
+  };
+
+  // 선택과목 세트별 소재: 분야 태그가 서로 겹치지 않게 뽑음
+  const pickElectiveTopics = () => {
+    const pickTagged = (pool, banTags) => {
+      const allowed = pool.filter(([tag]) => !banTags.has(tag));
+      const [title] = pickFresh((allowed.length ? allowed : pool).map(([, t]) => t), 1);
+      const hit = pool.find(([, t]) => t === title);
+      if (hit) banTags.add(hit[0]);
+      return title;
+    };
+    const ban = new Set();
+    if (elective === '언어와 매체') {
+      const P = KICE_ELECTIVE_TOPIC_POOLS.eonmae;
+      const [g] = pickFresh(P.grammar, 1);
+      return { '35~36': `문법 지문 — ${g}`, '40~43': pickTagged(P.media, ban), '44~45': pickTagged(P.media, ban) };
+    }
+    const P = KICE_ELECTIVE_TOPIC_POOLS.hwajak;
+    return { '35~37': pickTagged(P.speech, ban), '38~42': pickTagged(P.talk, ban), '43~45': pickTagged(P.writing, ban) };
+  };
+
+  const safeSeed = /^[A-Za-z0-9_-]{6,48}$/.test(String(examSeed || '')) ? String(examSeed) : '';
+  for (const [k, v] of global._korMockExamPlans) { if (Date.now() - v.createdAt > 30 * 60 * 1000) global._korMockExamPlans.delete(k); }
+  let examPlan = safeSeed ? global._korMockExamPlans.get(`${safeSeed}|${elective}`) : null;
+  if (!examPlan) {
+    // 문학 4세트에 서로 다른 정서·주제를 배정 (한 회차에 고독·유랑 같은 주제가 여러 세트에 겹치지 않게)
+    const LIT_THEMES = {
+      '[18~21] 현대소설': ['가족과 생계의 갈등', '도시 서민의 세태', '전쟁과 이산의 상처', '산업화와 고향 상실', '지식인의 무기력과 자기 풍자', '유년의 성장과 깨달음', '노동 현장의 인간관계'],
+      '[22~26] 갈래 복합': ['강호 한정과 안빈낙도', '임과의 이별과 그리움', '세태 비판과 풍자', '사물에서 얻는 삶의 이치', '유배와 연군', '농촌의 노동과 공동체'],
+      '[27~30] 고전소설': ['영웅의 일대기와 군담', '애정 전기와 시련', '가정 내 갈등(계모·처첩)', '풍자와 해학의 판소리계', '몽유와 각성', '송사와 정의 실현'],
+      '[31~34] 현대시': ['역사 현실과 저항 의지', '상실과 애도', '자연과 생명의 경이', '도시 문명 비판', '자아 성찰과 부끄러움', '공동체와 연대']
+    };
+    const litThemes = {};
+    for (const [setName, pool] of Object.entries(LIT_THEMES)) {
+      const usedNow = new Set(Object.values(litThemes));
+      const [pick] = pickFresh(pool.filter(t => !usedNow.has(t)), 1);
+      litThemes[setName] = pick;
+    }
+    examPlan = {
+      createdAt: Date.now(), reading: pickReadingTopics(), electiveTopics: pickElectiveTopics(), litThemes, done: {}, usedTags: [],
+      recentAtStart: mockHist.topics.slice(-12),
+      recentWorks: mockHist.works.slice(-80),
+      // 로컬 뱅크로 대체될 때 쓸 회차 전체 조합(이미 낸 조합은 제외)
+      bankPlan: kicePlanBankCombo(elective, mockHist)
+    };
+    if (safeSeed) global._korMockExamPlans.set(`${safeSeed}|${elective}`, examPlan);
+    saveMockHistorySoon();
+  }
+  const { tTheory, tHum, tSci, tLaw } = examPlan.reading;
+  const elecPlanText = Object.entries(examPlan.electiveTopics).map(([r, t]) => `[${r}] ${t}`).join(', ');
+  const litPlanText = Object.entries(examPlan.litThemes || {}).map(([r, t]) => `${r}=${t}`).join(' / ');
+  const doneOthers = Object.entries(examPlan.done).filter(([k]) => k !== partKey).flatMap(([, v]) => v);
+  const recentTopics = (examPlan.recentAtStart || []).slice(-10);
+  const recentWorks = examPlan.recentWorks || [];
 
   const uniquePromptSeed = `출제 고유 시드: ${Date.now()}-${Math.floor(Math.random()*100000)}
 [V4.1 제재 완전 개방 및 재탕 금지 원칙]
 - 고정 예시나 이전 회차 단골 소재(초인지 독서, 칸트/매킨타이어 윤리, 능동 소음 제어, 중고차 역선택, 달밤, 소대성전, 남신의주 유동 박시봉방, 나그네, 어부사시사, 슬견설, 음운변동 보옵시고, 반도체 EUV)는 절대 다시 출제하지 마세요.
-- 인문·사회·과학·기술·예술·한국문학사의 방대한 영역에서 매 회차 완전히 새로운 학술 제재와 실존 문학 작품을 독립적으로 발굴해 출제하세요(참고 방향: 독서=${tTheory}, 인문=${tHum}, 과학=${tSci}, 사회=${tLaw}).`;
+- 인문·사회·과학·기술·예술·한국문학사의 방대한 영역에서 매 회차 완전히 새로운 학술 제재와 실존 문학 작품을 독립적으로 발굴해 출제하세요.
+[이번 회차 세트별 소재 설계표 — 세트끼리 소재 중복 절대 금지]
+- 독서 이론[1~3]=${tTheory} / 인문[4~9]=${tHum} / 과학·기술[10~13]=${tSci} / 사회[14~17]=${tLaw} / 선택과목(${elective})=${elecPlanText}
+- 문학 세트별 정서·주제: ${litPlanText} — 이 주제에 맞는 실존 작품을 고르고, 네 문학 세트가 같은 정서(예: 고독·유랑·향수)를 반복하지 않게 하세요.
+- 각 세트는 자기 칸의 소재만 쓰고, 다른 세트의 소재·사례·핵심 용어·결론을 끌어오지 마세요. 두 세트가 같은 대상(예: 일회용 컵·텀블러, 동네 서점, 도서관, 급식, 스마트폰 사용)을 다루는 일이 없어야 합니다.
+- 선택과목 안에서도 발표·대화·초고·매체 자료가 각각 다른 대상과 상황을 다뤄야 합니다(한 세트의 캠페인·행사를 다른 세트에서 다시 쓰지 말 것).
+- 분야가 최근 회차와 비슷하더라도 사례·논지 전개·구체 수치·결론은 완전히 새로 써야 합니다(같은 개념 설명·같은 예시 반복 금지).${doneOthers.length ? `
+[같은 회차에서 이미 완성된 다른 세트 — 이 소재·사례와 겹치지 말 것]
+${doneOthers.map(t => '- ' + t).join(String.fromCharCode(10))}` : ''}${recentTopics.length ? `
+[최근 회차에 출제된 지문 — 같은 소재·사례 재사용 금지]
+${recentTopics.map(t => '- ' + t).join(String.fromCharCode(10))}` : ''}${recentWorks.length ? `
+[최근 회차에 출제된 문학 작품 — 다시 출제 금지(같은 작가의 다른 작품은 가능)]
+${recentWorks.join(' / ')}` : ''}
+[표기 금지] 수식·LaTeX(달러 기호로 감싼 수식, 역슬래시 명령어 등)·그리스 문자(α, β, τ, σ, λ, θ, Δ 등)·아래첨자 변수(τ_e, x_1, v_0 등)를 쓰지 마세요. 과학·기술·경제 지문도 개념은 우리말 명칭('임계 응력', '기준 온도', '한계 비용')으로 서술하고, 꼭 기호가 필요하면 평가원처럼 대문자 한 글자(A, B, P, Q)만 쓰세요.`;
 
   const commonPolicy = `당신은 한국교육과정평가원(KICE) 수능 국어 영역 수석 출제위원입니다.
 2017~2027학년도 수능(특히 최신 2027학년도 수능 국어)의 출제 기조, 실제 수능 지문 분량과 논리 밀도, 선지 함정 패턴(인과 역전, 조건 누락, 범위 확대/축소, 개념 뒤바꾸기, <보 기> 외적 준거 적용), 시각 자료(도표·그래프·매체 화면) 활용 방식을 극한으로 정밀하게 반영해 출제하세요.
@@ -2167,7 +2687,8 @@ async function runHighQualityKoreanMockJob(jobId, { title, elective, userPrompt,
 
 [시의적절한 시각 자료(visual) 및 기출 정합성 필수 지침]
 - 실제 평가원 기출처럼 **표·그래프·도식 아래에는 절대 '출처: ...' 문구를 넣지 마세요** (caption 필드 사용 금지). 문학 작품 끝의 '― 작가명, 「작품명」'만 표기합니다.
-- 독서 지문(passage.visual)에는 굳이 그림·도식을 넣지 마세요(기본값 null). 문항 풀이에 그림·표·그래프가 꼭 필요한 경우에만 해당 문항의 <보 기>(question.visual) 안에만 간결하게 넣으세요.
+- **[10~13] 과학·기술 지문에는 실제 기출처럼 원리·구조·과정을 보여 주는 <그림>을 반드시 1개 넣으세요.** passage.visual에 {"type":"svg","title":"<그림> 제목","svg":"<svg viewBox=...>...</svg>"}(장치 구조·단면·그래프) 또는 {"type":"diagram","title":"<그림> 제목","nodes":[최대 4단계],"edges":[...]}(과정 흐름)로 넣고, 본문에서 '<그림>은 ~을 나타낸 것이다'처럼 그림을 직접 가리키세요. 12번 [3점] <보기>에도 그림·그래프를 활용할 수 있습니다. 나머지 독서 지문은 그림 없이(passage.visual: null) 출제하세요.
+- **독서 지문 문단 규칙(기출 기준)**: 문단은 빈 줄 하나로만 구분하고 문장 중간에서 줄을 바꾸지 마세요. 한두 문장짜리 토막 문단 금지, 한 지문은 4~6문단((가)/(나)는 각각 3~4문단), 문단당 5~8문장으로 묵직하게 쓰세요.
 - 화법과 작문([35~37] 발표, [43~45] 자료 활용)과 언어와 매체([40~45] 누리 소통망 대화방·인터넷 게시판/기사)에는 실제 기출처럼 visual을 적극 활용하세요.
 - <보 기>(box) 텍스트 안에는 절대 'labels:', 'series:', 'values:', 'chartType:' 같은 영문 JSON 속성명을 쓰지 말고 순수 한국어 설명만 적으세요.
 - [40~45] 매체·화작 세트에서 발문이 (가)·(나)를 언급할 때는 반드시 passage.body에도 (가)·(나)의 실제 지문/소개/대화 내용을 충실히 채워 비어 있지 않게 하세요.
@@ -2248,7 +2769,7 @@ ${userPrompt || '2027학년도 수능 국어와 동등한 최고 난이도·완�
           explain: String(q.explain || '').trim() || `정답: ${q.answer || ''}`
         };
       });
-      return { ...p, header, visual, questions };
+      return kiceTidyPassage({ ...p, header, visual, questions });
     });
   };
 
@@ -2317,11 +2838,11 @@ ${userPrompt || '2027학년도 수능 국어와 동등한 최고 난이도·완�
   // Pass 1: Draft + Pass 2: KICE Review Committee Refinement (self-critique, expand short texts, fix dual-answers, verify visuals & modern formatting)
   const draftAndRefinePart = async (partName, partDesc, expectedRange, customBudget = 384, shardIndex = -1) => {
     const isReadPart = /^독서/.test(partName);
-    const isLitPart = /소설|갈래|현대시/.test(partName);
+    const isLitPart = /문학|소설|갈래|현대시/.test(partName);
     const leanPolicy = isReadPart
       ? `당신은 KICE 수능 국어 독서 출제위원입니다(1컷 84~91점, [3점] 포함).
 [필수 규칙]
-1) [V3.0 묵직한 4~5문단(문단당 350~450자, 짧은 토막 문단 금지)] [1~3] 1,000~1,200자 4문단(㉠·㉡·㉢ 밑줄, <보기> 1개, 어휘 금지) / [4~9] (가) 1,250자+([A] 포함)+(나) 1,150자+=2,400자+ +(나) 첫 문장 접속부사 금지+<보기> 2개+9번 다의어 / [10~13] 1,700~2,000자 5~6문단(인과·비례식)+3점 <보기> 300~480자+SVG(visual:{"type":"svg",...}, 그림 변수와 선지 100% 일치)+13번 바꿔쓰기(ⓐ~ⓔ) / [14~17] 1,700~2,000자 5~6문단(수치·Trade-off)+3점 <보기> 300~480자. 문단 끝 '이처럼/결국' AI 요약투 종결 절대 금지.
+1) [V3.0 묵직한 4~5문단(문단당 350~450자, 짧은 토막 문단 금지)] [1~3] 1,000~1,200자 4문단(㉠·㉡·㉢ 밑줄, <보기> 1개, 어휘 금지) / [4~9] (가) 1,250자+([A] 포함)+(나) 1,150자+=2,400자+ +(나) 첫 문장 접속부사 금지+<보기> 2개+9번 다의어 / [10~13] 1,700~2,000자 5~6문단(인과·비례식)+passage.visual에 <그림> 1개 필수(svg 장치 구조·그래프 또는 diagram 과정 흐름, 본문에서 '<그림>' 직접 지칭)+3점 <보기> 300~480자(그림과 선지 100% 일치)+13번 바꿔쓰기(ⓐ~ⓔ) / [14~17] 1,700~2,000자 5~6문단(수치·Trade-off)+3점 <보기> 300~480자. 문단 끝 '이처럼/결국' AI 요약투 종결 절대 금지. 문단은 빈 줄 하나로만 구분(문장 중간 줄바꿈·한두 문장 토막 문단 금지).
 2) 영단어 병기 절대 금지(DNA·GDP 등 대문자 약어만 허용). '무조건/완전히/오직/항상/절대' 같은 극단적 오답 표현 금지(인과 역전·조건 누락·주체 치환 등 정교한 함정 출제). 13번 ⓐ~ⓔ는 본문에 각 1회만 표기하고 선지는 본문 단어 그대로 쓰지 말고 다른 한자어/유의어(① ⓐ: 소요(所要)된다)로 제시. 겹낫표(『...』) 금지·작은따옴표('...')만 사용. 발문/선지/box 내 볼드 금지 및 "<보 기>" 띄어쓰기 금지("<보기>"로만 표기). 비기출 발문("ㄱ과 ㄴ의 문맥적 의미...", 포괄적 원리 묻기) 금지. 지문 속 ㉠~㉤/ⓐ~ⓔ는 본문에 <u>로 실제 표기.
 [시드/요청] ${uniquePromptSeed}
 ${userPrompt || ''}
@@ -2329,7 +2850,7 @@ JSON(header·visual:null·points·①~⑤번호 생략 가능—서버 자동 �
       : (isLitPart
         ? `당신은 KICE 수능 국어 문학 출제위원입니다(1컷 84~91점, [3점] 포함).
 [필수 규칙]
-1) 절대 '○○ 계열 창작 재구성'을 지어내지 말고, 반드시 한국 문학사에 실존하는 기성 작가의 실제 작품 원문(예: 이태준 「달밤」·「돌다리」, 이규보 「슬견설」, 백석 「여승」, 박목월 「나그네」 등)만 인용하며 정확한 '- 작가명, 「작품명」 -'을 표기(AI 창작 가짜 시/소설·유파 오기 절대 금지), 단 기출 빈출작(레디메이드 인생·무진기행·장마·메밀꽃 필 무렵·봄봄·동백꽃·소나기·운수 좋은 날·날개·광장·난장이가 쏘아올린 작은 공·서시·별 헤는 밤·진달래꽃·사미인곡·속미인곡·관동별곡·춘향전·심청전·흥부전·홍길동전·구운몽·유충렬전 금지). 모든 개별 작품 끝에 "- 작가명, 「작품명」 -" 필수.
+1) 절대 '○○ 계열 창작 재구성'을 지어내지 말고, 반드시 한국 문학사에 실존하는 기성 작가의 실제 작품 원문만 인용하며(이 프롬프트에 예시 작품을 두지 않음 — 매 회차 직접 새로 선정, 직전 회차 단골작 「달밤」·「슬견설」·「나그네」·「어부사시사」·「소대성전」·「남신의주 유동 박시봉방」 재사용 금지) 정확한 '- 작가명, 「작품명」 -'을 표기(AI 창작 가짜 시/소설·유파 오기 절대 금지), 단 기출 빈출작(레디메이드 인생·무진기행·장마·메밀꽃 필 무렵·봄봄·동백꽃·소나기·운수 좋은 날·날개·광장·난장이가 쏘아올린 작은 공·서시·별 헤는 밤·진달래꽃·사미인곡·속미인곡·관동별곡·춘향전·심청전·흥부전·홍길동전·구운몽·유충렬전 금지). 모든 개별 작품 끝에 "- 작가명, 「작품명」 -" 필수.
 2) [V3.0 문학 절대 규격(소설 출처는 반드시 지문 맨 끝 1회만, PUA 옛한글 ☒ 금지·표준 한글 자모 사용)] [18~21] 현대소설·[27~30] 고전소설 각 1,850~2,200자(원문 호흡 대화·심리 유지). [22~26] 총 1,600~1,900자((가) 연시조 3~4수/가사 12행+ + (나) 시조/한시 + (다) 고전수필 950~1,200자). [31~34] 짧은 시 2편 금지! 반드시 패턴A(28~45행 장시 1편+단시 1편) 또는 패턴B(시2편+평론/수필 800자+).
 3) 지문 핵심 시어·구절 4~8개는 <b>...</b> 진하게. 발문·<보기>·선지 내 볼드 금지·작은따옴표('...')만 사용(겹낫표·슬래시(/)·"<보 기>" 띄어쓰기 금지).
 4) '무조건/완전히/오직/절대' 같은 뻔한 극단적 오답 금지. 금지 유형: 문학 문맥적 의미(① (가)의 발치:...), 이질적인 것은?, ⓐ~ⓔ 감상노트, 비대칭 비교("(가)의 '그러나'와 (나)의 시상 전개..."). 인라인 밑줄 문장은 ㉠ <u>...</u> 사용([A]는 여러 줄 대괄호 구간만).
@@ -2341,6 +2862,7 @@ JSON(header·visual:null·points·①~⑤번호 생략 가능—서버 자동 �
 1) 선택과목 35~45번(총 11문항)을 1문항도 빠짐없이 출제하세요.
 2) 발문·<보기>·선지 내 볼드 금지·작은따옴표('...')만 사용(겹낫표·"<보 기>" 띄어쓰기 금지, "<보기>"로만 표기). 표·그래프 아래 '출처:' 금지.
 3) 자료 2개 이상([자료 1], [자료 2])은 반드시 question.visuals 배열에 분리하고, 단일 자료는 visual(chart|diagram|table|chat|webpage)에 넣으세요. [40~45]·[44~45]에서 '아래 ~를 참고하시오' 같은 빈 플레이스홀더만 쓰지 말고, 반드시 (가)/(나) 본문·요약카드·시각자료에 실제 수치와 구체적 내용을 꽉 채우세요. 35~39번 문법은 고3 수능 수준의 복합 음운 변동·다층 복합어·정확한 중세 국어 옛한글을 사용하고, 대화방(chat)은 실제 고등학생 말투로 자연스럽게 작성하세요.
+[시드/소재 설계] ${uniquePromptSeed}
 [추가 요청] ${userPrompt || '2027학년도 수능 수준'}
 JSON(header·visual:null·points·①~⑤번호 생략 가능—서버 자동 조립): {"passages":[{"range":"[35~37]","body":"본문(\\n\\n 문단 구분)","questions":[{"no":35,"stem":"35. 발문","box":"","choices":["선지1","선지2","선지3","선지4","선지5"],"answer":"③","explain":"핵심 근거(15자)"}]}]}`);
     const blueprint = kiceBlueprintFor(expectedRange || partName, elective);
@@ -2473,15 +2995,25 @@ ${existingSummary}
       if (!Array.isArray(pRes) || pRes.length === 0) {
         try {
           const { spawnSync } = require('child_process');
-          const pyBank = spawnSync('python3', [path.join(__dirname, 'mock_engine.py')], {
-            input: JSON.stringify({ mode: 'local_bank', partKey, elective }),
-            encoding: 'utf8',
-            timeout: 3000
-          });
+          // 같은 회차에서 이미 쓴 소재 태그를 넘겨, 로컬 뱅크도 세트끼리 소재가 겹치지 않는 변형을 고르게 함
+          if (!Array.isArray(examPlan.usedTags)) examPlan.usedTags = [];
+          const bankPlan = examPlan.bankPlan;
+          const forceIds = (bankPlan && bankPlan.idsByKey && bankPlan.idsByKey[partKey]) || [];
+          const bankInput = JSON.stringify({ mode: 'local_bank', partKey, elective, avoidTags: examPlan.usedTags, forceIds });
+          let pyBank = null;
+          for (const pyBin of ['python3', 'python']) {
+            pyBank = spawnSync(pyBin, [path.join(__dirname, 'mock_engine.py')], { input: bankInput, encoding: 'utf8', timeout: 6000, env: { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1' } });
+            if (pyBank && pyBank.status === 0 && pyBank.stdout) break;
+          }
           if (pyBank && pyBank.status === 0 && pyBank.stdout) {
             const parsedBank = JSON.parse(pyBank.stdout.trim());
             if (parsedBank && parsedBank.ok && Array.isArray(parsedBank.passages) && parsedBank.passages.length > 0) {
               pRes = parsedBank.passages;
+              if (Array.isArray(parsedBank.tags)) examPlan.usedTags.push(...parsedBank.tags);
+              // 이 회차 조합과 쓴 변형을 이력에 남겨 다음 회차에 같은 조합이 다시 나오지 않게 함
+              if (bankPlan && !bankPlan.saved) { bankPlan.saved = true; mockHist.combos.push(bankPlan.sig); }
+              if (Array.isArray(parsedBank.ids)) mockHist.bankUse.push(...parsedBank.ids.filter(Boolean));
+              saveMockHistorySoon();
             }
           }
         } catch (be) {}
@@ -2493,6 +3025,7 @@ ${existingSummary}
         return;
       }
       pRes = hydratePassagesLocally(pRes);
+      try { kiceRememberTopics(examPlan, partKey, pRes); } catch (te) {}
       job.status = 'done';
       job.pct = 100;
       job.msg = `${pName} 완료`;
@@ -2626,7 +3159,7 @@ ${existingSummary}
           if (fallbackWordM) rawBody = rawBody.replace(fallbackWordM[1], `ⓐ${fallbackWordM[1]}`);
         }
       }
-      p = Object.assign({}, p, { header: rawHdr, body: rawBody });
+      p = kiceTidyPassage(Object.assign({}, p, { header: rawHdr, body: rawBody }));
       const qs = Array.isArray(p.questions) ? p.questions.map(q => {
         const no = Number(q.no || 0);
         if (no < 1 || no > 45 || seenGlobal.has(no)) return null;
@@ -3141,7 +3674,7 @@ app.post('/api/korean-mock-generate/start', (req, res) => {
   if (!apiKey) {
     return res.status(503).json({ ok: false, error: 'GEMINI_API_KEY가 설정되어 있지 않습니다.' });
   }
-  const { title = 'AI 자체제작 모의고사 1회', elective = '화법과 작문', userPrompt = '', partKey = '', fastFallback = false } = req.body || {};
+  const { title = 'AI 자체제작 모의고사 1회', elective = '화법과 작문', userPrompt = '', partKey = '', fastFallback = false, examSeed = '' } = req.body || {};
   const jobId = 'kmock_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8);
   KOREAN_MOCK_JOBS[jobId] = {
     id: jobId,
@@ -3157,7 +3690,7 @@ app.post('/api/korean-mock-generate/start', (req, res) => {
   for (const [k, v] of Object.entries(KOREAN_MOCK_JOBS)) {
     if (Date.now() - v.createdAt > 3600000) delete KOREAN_MOCK_JOBS[k];
   }
-  runHighQualityKoreanMockJob(jobId, { title, elective, userPrompt, apiKey, partKey, fastFallback: Boolean(fastFallback) });
+  runHighQualityKoreanMockJob(jobId, { title, elective, userPrompt, apiKey, partKey, fastFallback: Boolean(fastFallback), examSeed: String(examSeed || '').slice(0, 48) });
   res.json({ ok: true, jobId });
 });
 
@@ -3254,7 +3787,7 @@ app.post('/api/korean-mock-generate/finalize', async (req, res) => {
         let choices = (Array.isArray(q.choices) ? q.choices : []).map(c => String(c || '').replace(/<\s*보\s*기\s*>/g, '<보기>').replace(/'([^'\n]+?)\s*\/\s*([^'\n]+?)'/g, "'$1 $2'"));
         return Object.assign({}, q, { no, stem, box, visual: qVisual, visuals: qVisuals, choices });
       }).filter(Boolean).sort((a, b) => a.no - b.no);
-      return Object.assign({}, p, { header: rawHdr, body: rawBody, questions: qs });
+      return kiceTidyPassage(Object.assign({}, p, { header: rawHdr, body: rawBody, questions: qs }));
     }).filter(p => p.questions.length > 0 || (p.body && p.body.length > 50))
       .sort((a, b) => ((a.questions[0] && a.questions[0].no) || 99) - ((b.questions[0] && b.questions[0].no) || 99));
     // Deduplicate ⓐ~ⓔ in 바꿔 쓰기 passages & fix bold-only ⓐ target word
@@ -3308,7 +3841,13 @@ app.post('/api/korean-mock-generate/finalize', async (req, res) => {
         }
       } catch (e) {}
     }
-    return res.json({ ok: true, title, elective, passages, qaReport, claudeReviewAvailable: Boolean(getAnthropicKey()) });
+    let topicOverlaps = [];
+    try { topicOverlaps = kiceFindTopicOverlaps(passages); } catch (oe) {}
+    if (topicOverlaps.length) {
+      qaReport = qaReport && typeof qaReport === 'object' ? qaReport : {};
+      qaReport.topicOverlaps = topicOverlaps;
+    }
+    return res.json({ ok: true, title, elective, passages, qaReport, topicOverlaps, claudeReviewAvailable: Boolean(getAnthropicKey()) });
   } catch (e) {
     return res.status(500).json({ ok: false, error: '최종 조판 중 오류: ' + (e.message || '') });
   }
@@ -4238,16 +4777,18 @@ app.post('/api/essay-studio-chat', async (req, res) => {
 });
 
 
-async function dbListAllRows() {
+async function dbListAllRows(light = false) {
   const sb = getSupabaseCfg();
   if (sb) {
     try {
-      const r = await fetch(`${sb.url}/rest/v1/tutor_accounts?select=*`, {
+      // light: 관리자 계정 목록용 — 전체 state(첨삭 이미지·대화 기록) 대신 학생 목록만 받아 Supabase egress 절약
+      const sel = light ? 'user_id,name,updated_at,students:state->students' : '*';
+      const r = await fetch(`${sb.url}/rest/v1/tutor_accounts?select=${sel}`, {
         headers: getSupabaseHeaders(sb.key)
       });
       if (r.ok) {
         const rows = await r.json();
-        if (Array.isArray(rows)) return rows;
+        if (Array.isArray(rows)) return light ? rows.map(row => ({ ...row, state: { students: Array.isArray(row.students) ? row.students : [] } })) : rows;
       }
     } catch (e) {
       console.error('[Supabase LIST]', e.message);
@@ -4264,6 +4805,7 @@ async function dbListAllRows() {
 }
 
 async function dbDeleteAccount(userId) {
+  ACCOUNT_CACHE.delete(userId);
   const sb = getSupabaseCfg();
   if (sb) {
     try {
@@ -4340,7 +4882,8 @@ async function recordUserSeen(userId, forcePersist = false) {
   const now = Date.now();
   ONLINE_HEARTBEATS[uid] = now;
   const lastWrite = LAST_DB_HB_WRITE[uid] || 0;
-  if (!forcePersist && (now - lastWrite) < 20000) return;
+  // 접속 표시는 메모리(ONLINE_HEARTBEATS)로 충분하므로 DB 기록은 로그인 시 + 사용자당 5분에 1번만
+  if ((now - lastWrite) < (forcePersist ? 60000 : 5 * 60 * 1000)) return;
   LAST_DB_HB_WRITE[uid] = now;
   try {
     const rec = await dbGetAccount('__sys_heartbeats__');
@@ -4356,7 +4899,7 @@ async function recordUserSeen(userId, forcePersist = false) {
 app.post('/api/heartbeat', async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   const { userId = '' } = req.body || {};
-  if (userId) await recordUserSeen(userId, true);
+  if (userId) recordUserSeen(userId, false).catch(() => {});
   res.json({ ok: true });
 });
 
@@ -4367,12 +4910,7 @@ app.get('/api/system-status', async (req, res) => {
   const loginAt = Number(req.query.loginAt || 0);
   let forceLogout = false;
   if (rawUserId) {
-    await recordUserSeen(rawUserId, false);
-    try {
-      const loRec = await dbGetAccount('__sys_logout_epochs__');
-      const loAt = Number((loRec && loRec.state && loRec.state[rawUserId]) || 0);
-      forceLogout = false;
-    } catch (e) {}
+    recordUserSeen(rawUserId, false).catch(() => {});
   }
   const rec = await dbGetAccount('__sys_maintenance__');
   const st = (rec && rec.state) ? rec.state : {};
@@ -4422,9 +4960,9 @@ app.post('/api/report-error', async (req, res) => {
 app.get('/api/admin/accounts', async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   if (!requireAdmin(req, res)) return;
-  const rows = await dbListAllRows();
-  const hbRow = rows.find(r => r.user_id === '__sys_heartbeats__');
-  const persistedHb = (hbRow && hbRow.state && typeof hbRow.state === 'object') ? hbRow.state : {};
+  const rows = await dbListAllRows(true);
+  const hbRec = await dbGetAccount('__sys_heartbeats__');
+  const persistedHb = (hbRec && hbRec.state && typeof hbRec.state === 'object') ? hbRec.state : {};
   const now = Date.now();
   const accounts = rows
     .filter(r => !String(r.user_id || '').startsWith('__sys_') && String(r.user_id || '').toLowerCase() !== 'jace48')
