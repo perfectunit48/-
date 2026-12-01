@@ -6,7 +6,6 @@ Dedicated Python 3 Concurrent Gemini Engine & CSAT Validator (mock_engine.py)
 """
 import concurrent.futures
 import os
-import random
 import shutil
 import subprocess
 import json
@@ -142,96 +141,6 @@ def run_c_fast_qa(text: str) -> dict:
         except Exception:
             pass
     return {"ok": True, "fallback": "python", "bytes": len(text.encode("utf-8"))}
-
-
-def _range_start(rng: str) -> int:
-    m = re.search(r"\d+", str(rng))
-    return int(m.group(0)) if m else 99
-
-
-def _shuffle_choices(passages: list) -> None:
-    circ = ["①", "②", "③", "④", "⑤"]
-    for p in passages:
-        for q in p.get("questions") or []:
-            choices = q.get("choices") or []
-            ans = str(q.get("answer") or "").strip()
-            if len(choices) == 5 and ans in circ and "바꿔 쓰기" not in str(q.get("stem") or ""):
-                old_idx = circ.index(ans)
-                stripped = [re.sub(r"^\s*[①②③④⑤]\s*", "", str(c)).strip() for c in choices]
-                perm = list(range(5))
-                random.shuffle(perm)
-                q["choices"] = [f"{circ[i]} {stripped[perm[i]]}" for i in range(5)]
-                q["answer"] = circ[perm.index(old_idx)]
-
-
-def load_from_local_bank(part_key: str, elective: str, avoid_tags=None, force_ids=None) -> dict:
-    """로컬 출제 뱅크에서 한 파트를 조립한다.
-
-    뱅크(_format 2)는 세트(range)마다 여러 변형을 가지며, 각 변형에는 소재 태그가 있다.
-    세트마다 (1) 같은 회차의 다른 세트와 태그가 겹치지 않고 (2) 최근 회차에 쓰지 않은 변형을 우선 고른다.
-    force_ids가 주어지면(서버가 회차 전체 조합을 미리 정해 둔 경우) 해당 id의 변형을 그대로 쓴다.
-    반환: {"passages": [...], "tags": [이번에 쓴 태그], "ids": [고른 변형 id]}
-    """
-    forced = set(str(x) for x in (force_ids or []))
-    base_dir = os.path.dirname(os.path.abspath(__file__))
-    key = f"{part_key}_{elective}" if part_key == "p5_elec" else part_key
-    try:
-        with open(os.path.join(base_dir, "kice_local_bank.json"), "r", encoding="utf-8") as f:
-            data = json.load(f)
-    except Exception:
-        return {"passages": [], "tags": [], "ids": []}
-    sets = (data.get("_sets") or {}).get(key) if isinstance(data, dict) else None
-    if not isinstance(sets, dict) or not sets:
-        return {"passages": [], "tags": [], "ids": []}
-
-    hist_path = os.path.join(base_dir, "kice_bank_history.json")
-    try:
-        with open(hist_path, "r", encoding="utf-8") as hf:
-            hist = json.load(hf) or {}
-        if not isinstance(hist, dict):
-            hist = {}
-    except Exception:
-        hist = {}
-
-    used = set(str(t) for t in (avoid_tags or []))
-    chosen, ids, new_tags = [], [], set()
-    for rng in sorted(sets.keys(), key=_range_start):
-        cands = [c for c in sets[rng] if isinstance(c, dict)]
-        if not cands:
-            continue
-        recent = hist.get(f"{key}{rng}") or []
-        if not isinstance(recent, list):
-            recent = []
-
-        def penalty(c):
-            tags = set(str(t) for t in (c.get("tags") or []))
-            score = 10 * len(tags & used)          # 같은 회차 다른 세트와 소재 겹침
-            if recent and c.get("id") == recent[-1]:
-                score += 4                          # 직전 회차에 쓴 변형
-            elif c.get("id") in recent:
-                score += 2                          # 최근 3회 안에 쓴 변형
-            return score + random.random()
-
-        forced_pick = [c for c in cands if str(c.get("id")) in forced]
-        pick = forced_pick[0] if forced_pick else min(cands, key=penalty)
-        tags = [str(t) for t in (pick.get("tags") or [])]
-        used.update(tags)
-        new_tags.update(tags)
-        ids.append(pick.get("id"))
-        recent = [x for x in recent if x != pick.get("id")] + [pick.get("id")]
-        hist[f"{key}{rng}"] = recent[-3:]
-        p = json.loads(json.dumps(pick, ensure_ascii=False))
-        p.pop("id", None)
-        p.pop("tags", None)
-        chosen.append(p)
-
-    try:
-        with open(hist_path, "w", encoding="utf-8") as hf:
-            json.dump(hist, hf, ensure_ascii=False)
-    except Exception:
-        pass
-    _shuffle_choices(chosen)
-    return {"passages": chosen, "tags": sorted(new_tags), "ids": ids}
 
 
 KICE_3PT_TARGETS = {6, 8, 12, 17, 21, 25, 30, 34, 39, 44}
@@ -425,10 +334,6 @@ def main():
         return
 
     mode = payload.get("mode", "")
-    if mode == "local_bank":
-        res_bank = load_from_local_bank(payload.get("partKey", ""), payload.get("elective", "화법과 작문"), payload.get("avoidTags") or [], payload.get("forceIds") or [])
-        print(json.dumps({"ok": len(res_bank["passages"]) > 0, **res_bank}, ensure_ascii=False))
-        return
     if mode == "audit":
         print(json.dumps(audit_korean_mock_quality(payload.get("passages") or []), ensure_ascii=False))
         return

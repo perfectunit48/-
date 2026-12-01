@@ -2440,6 +2440,7 @@
           <i data-lucide="bug" class="w-4 h-4"></i>
           <span>다른 계정 오류 확인</span>
         </button>
+        <button type="button" id="openBandwidthBtn" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-700 text-xs font-bold transition"><i data-lucide="gauge" class="w-4 h-4"></i><span>대역폭 사용량</span></button>
         <button type="button" id="refreshDevAccountsBtn" class="px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50">새로고침</button>
       </div>
     </div>
@@ -2466,7 +2467,7 @@
   <div id="otherErrorsModal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-[72] hidden items-center justify-center p-4">
     <div class="bg-white rounded-2xl max-w-lg w-full max-h-[82vh] flex flex-col p-5 shadow-xl">
       <div class="flex items-center justify-between pb-3 border-b border-slate-100">
-        <h3 class="text-base font-bold text-slate-900">다른 계정 오류 로그</h3>
+        <h3 id="otherErrorsTitle" class="text-base font-bold text-slate-900">다른 계정 오류 로그</h3>
         <button type="button" id="closeOtherErrorsBtn" class="p-1 rounded-lg hover:bg-slate-100 text-slate-500">
           <i data-lucide="x" class="w-5 h-5"></i>
         </button>
@@ -6227,7 +6228,9 @@
           const pagesEl = box.querySelector('.pdfjs-pages');
           try {
             const loadingTask = window.pdfjsLib.getDocument(proxyUrl);
+            box._pdfTask = loadingTask; // 대체 주소로 바꿀 때 이전 다운로드를 끊어 같은 PDF를 두 번 받지 않게 (Render 대역폭)
             const pdf = await loadingTask.promise;
+            if (box.dataset.proxyUrl !== proxyUrl) continue; // 이미 다른 주소로 전환된 뷰어
             const total = pdf.numPages;
             const containerW = Math.max(280, (pagesEl.clientWidth || 640) - 24);
             const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
@@ -6248,6 +6251,7 @@
             }
             statusEl.textContent = `총 ${total}페이지 전체 표시 완료`;
           } catch (err) {
+            if (box.dataset.proxyUrl !== proxyUrl) continue; // 대체 주소로 전환하며 일부러 끊은 다운로드
             statusEl.textContent = '미리보기를 불러오지 못했습니다. 상단 [PDF 열기 · 받기] 버튼을 눌러 주세요.';
             recordDebugLog('ERROR', 'PDF 미리보기', err && err.message ? err.message : String(err));
           }
@@ -7601,8 +7605,43 @@
         pendingDeleteAccountId = '';
         loadDevAccounts();
       });
+      // 대역폭 사용량: 서버가 날짜·기능별로 센 실제 전송량 (같은 모달 재사용)
+      document.getElementById('openBandwidthBtn').addEventListener('click', async () => {
+        if (!isJace48()) return;
+        const el = document.getElementById('otherErrorsList');
+        const ttl = document.getElementById('otherErrorsTitle');
+        if (ttl) ttl.textContent = 'Render 대역폭 사용량';
+        el.innerHTML = '<div class="py-8 text-center text-xs text-slate-400">불러오는 중...</div>';
+        otherErrorsModal.classList.remove('hidden');
+        otherErrorsModal.classList.add('flex');
+        try {
+          const r = await fetch('/api/admin/bandwidth');
+          const d = await r.json();
+          if (!d || !d.ok) throw new Error((d && d.error) || '조회 실패');
+          const LABEL = { pdf: '기출 PDF 미리보기', page: '페이지 로딩', mock: '모의고사 출제 응답', api: '기타 기능(저장·공지 등)', static: '아이콘·기타 파일', ai_out: 'AI로 보낸 요청', db_out: 'DB로 보낸 요청' };
+          const mb = (b) => (Number(b || 0) / 1048576).toFixed(1) + 'MB';
+          const t = d.monthTotals || {};
+          const groups = Object.keys(LABEL).filter(k => t[k]);
+          const total = groups.reduce((a, k) => a + Number(t[k] || 0), 0);
+          const pct = Math.min(100, Math.round((total / d.limitBytes) * 100));
+          const exams = Number(t.exams || 0);
+          const perExam = exams ? (Number(t.mock || 0) + Number(t.ai_out || 0)) / exams : 0;
+          el.innerHTML = `
+            <div class="rounded-xl border border-slate-200 p-3 text-xs space-y-2">
+              <div class="flex justify-between font-bold text-slate-800"><span>${escapeHtml(d.month)} 누적</span><span>${mb(total)} / 5GB (${pct}%)</span></div>
+              <div class="h-2 rounded-full bg-slate-100 overflow-hidden"><div class="h-full ${pct >= 80 ? 'bg-rose-500' : pct >= 50 ? 'bg-amber-500' : 'bg-emerald-500'}" style="width:${pct}%"></div></div>
+              <ul class="space-y-0.5">${groups.sort((a, b) => t[b] - t[a]).map(k => `<li class="flex justify-between"><span>${LABEL[k]}</span><span class="font-semibold">${mb(t[k])}</span></li>`).join('')}</ul>
+              ${exams ? `<div class="pt-1 border-t border-slate-100 text-slate-600">이번 달 모의고사 ${exams}회 · 1회당 약 ${(perExam / 1048576).toFixed(2)}MB (출제 응답 + AI 요청 기준)</div>` : ''}
+              <p class="text-[11px] text-slate-400">이 서버가 직접 센 값이라 Render 청구서와 조금 다를 수 있습니다. 측정은 이 기능을 넣은 날부터 시작됩니다.</p>
+            </div>`;
+        } catch (e) {
+          el.innerHTML = `<div class="py-8 text-center text-xs text-rose-500">불러오지 못했습니다. (${escapeHtml(e.message || '')})</div>`;
+        }
+      });
       document.getElementById('openOtherErrorsBtn').addEventListener('click', async () => {
         if (!isJace48()) return;
+        const ttlE = document.getElementById('otherErrorsTitle');
+        if (ttlE) ttlE.textContent = '다른 계정 오류 로그';
         const el = document.getElementById('otherErrorsList');
         el.innerHTML = '<div class="py-8 text-center text-xs text-slate-400">오류 로그 불러오는 중...</div>';
         otherErrorsModal.classList.remove('hidden');
@@ -8501,6 +8540,7 @@
           const mySeq = window._korMockSessionSeq || 0;
           // 같은 회차 5개 파트가 서버에서 하나의 소재 설계표를 공유하도록 회차 고유 시드를 보냄
           const examSeed = 'ex' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+          window._korMissingPartsMsg = '';
           korGenBtn.disabled = true;
           const pWrap = document.getElementById('korMockProgressWrap');
           const pBar = document.getElementById('korMockProgressBar');
@@ -8545,16 +8585,19 @@
                   let lastSeenPct = -1;
                   let lastSeenMsg = '';
                   let failCnt = 0;
+                  let lastUpdatedAt = 0;
                   while (true) {
-                    await new Promise(r => setTimeout(r, 1000));
+                    // 롱폴링: 서버가 진행 상황이 바뀔 때까지(최대 20초) 응답을 붙잡으므로 요청 간격은 3초면 충분 (Render 대역폭 절약)
+                    await new Promise(r => setTimeout(r, 3000));
                     if (mySeq !== window._korMockSessionSeq) throw new Error('CANCELLED');
-                    if (Date.now() - lastActivityAt > 110000 || Date.now() - partStartedAt > 240000) {
+                    // Claude 출제위원은 한 파트에 3~6분 걸릴 수 있어 총 대기 시간을 넉넉히 (무응답 110초 감시는 유지)
+                    if (Date.now() - lastActivityAt > 110000 || Date.now() - partStartedAt > 480000) {
                       if (attempt < 3) break;
                       throw new Error(`${label} 응답 시간 초과`);
                     }
                     let pRes = null, pData = {};
                     try {
-                      pRes = await fetch(`/api/korean-mock-generate/status/${encodeURIComponent(jId)}?userId=${encodeURIComponent(uidStr)}`);
+                      pRes = await fetch(`/api/korean-mock-generate/status/${encodeURIComponent(jId)}?wait=1&since=${lastUpdatedAt}`);
                       pData = await pRes.json().catch(() => ({}));
                     } catch (ne) {
                       failCnt++;
@@ -8579,6 +8622,7 @@
                       break;
                     }
                     failCnt = 0;
+                    if (pData.updatedAt) lastUpdatedAt = Number(pData.updatedAt) || lastUpdatedAt;
                     if ((pData.pct && Number(pData.pct) !== lastSeenPct) || (pData.msg && pData.msg !== lastSeenMsg)) {
                       lastActivityAt = Date.now();
                       lastSeenPct = Number(pData.pct || 0);
@@ -8650,11 +8694,18 @@
             };
             await Promise.all([runWorker(0), runWorker(400), runWorker(800)]);
 
-            const failedParts = partQueue.filter(([pk]) => !Array.isArray(completedMap[pk]) || completedMap[pk].length === 0);
-            if (failedParts.length > 0 && failedParts.length < totalParts) {
-              setGenProgress(88, `미완료 ${failedParts.length}개 파트 한도 회복 후 자동 재출제 중...`);
-              await new Promise(r => setTimeout(r, 6000));
-              for (const [pk, lbl] of failedParts) {
+            // 실패한 파트는 무료 API 분당 한도가 풀리도록 기다렸다가 다시 출제 (최대 3라운드, 라운드마다 대기 시간 증가)
+            // 문제 모음집 대체가 없으므로, 여기서도 실패하면 어떤 파트가 왜 비었는지 분명히 알린다
+            const RECOVERY_WAITS = [8, 45, 75];
+            for (let round = 0; round < RECOVERY_WAITS.length; round++) {
+              const stillFailed = partQueue.filter(([pk]) => !Array.isArray(completedMap[pk]) || completedMap[pk].length === 0);
+              if (stillFailed.length === 0) break;
+              for (let left = RECOVERY_WAITS[round]; left > 0; left--) {
+                if (mySeq !== window._korMockSessionSeq) throw new Error('CANCELLED');
+                setGenProgress(88, `무료 AI 한도 회복 대기 중 — ${left}초 후 미완료 ${stillFailed.length}개 파트 다시 출제 (${round + 1}/${RECOVERY_WAITS.length}회차)`);
+                await new Promise(r => setTimeout(r, 1000));
+              }
+              for (const [pk, lbl] of stillFailed) {
                 if (mySeq !== window._korMockSessionSeq) throw new Error('CANCELLED');
                 try {
                   const recRes = await runSinglePartWithRetry(pk, lbl);
@@ -8665,8 +8716,18 @@
                   }
                 } catch (recErr) {
                   if (recErr && recErr.message === 'CANCELLED') throw recErr;
+                  window._korLastPartErr = (recErr && recErr.message) || window._korLastPartErr || '';
                 }
               }
+            }
+            const finalFailed = partQueue.filter(([pk]) => !Array.isArray(completedMap[pk]) || completedMap[pk].length === 0);
+            if (finalFailed.length > 0) {
+              const quotaLike = /429|한도|quota|RESOURCE_EXHAUSTED/i.test(String(window._korLastPartErr || ''));
+              window._korMissingPartsMsg = `${finalFailed.map(([, l]) => l).join(', ')} 출제에 실패했습니다. ` + (quotaLike
+                ? '무료 AI 사용 한도에 걸린 것으로 보입니다. 분당 한도라면 몇 분 뒤, 하루 한도라면 한국 시간 오후 5시 무렵(여름철 오후 4시) 초기화된 뒤 다시 만들면 됩니다.'
+                : `원인: ${String(window._korLastPartErr || '알 수 없음').slice(0, 160)}`);
+            } else {
+              window._korMissingPartsMsg = '';
             }
 
             const allRaw = [
@@ -8776,9 +8837,18 @@
               const ovlHtml = ovl.length
                 ? `<div class="rounded-2xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900 mb-2"><strong>소재 중복 확인 필요</strong> — 아래 세트끼리 핵심어가 많이 겹칩니다. 해당 파트만 다시 출제하는 것을 권장합니다.<ul class="mt-1 space-y-0.5">${ovl.map(o => `<li>${escapeHtml(o.a || '')} ↔ ${escapeHtml(o.b || '')}: ${escapeHtml((o.shared || []).join(', '))}</li>`).join('')}</ul></div>`
                 : '';
-              if (rvEl) rvEl.innerHTML = ovlHtml + (d.claudeReview ? buildClaudeReviewHtml(d.claudeReview) : '');
+              const missHtml = window._korMissingPartsMsg
+                ? `<div class="rounded-2xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-900 mb-2"><strong>일부 파트 미완성</strong> — ${escapeHtml(window._korMissingPartsMsg)}</div>`
+                : '';
+              // 무료 AI가 정답 키를 보지 않고 다시 푼 결과 (자동 수정은 하지 않고 확인 목록만)
+              const sc = (d.qaReport && d.qaReport.selfCheck) || null;
+              const scHtml = sc
+                ? `<div class="rounded-2xl border ${sc.flags.length ? 'border-amber-200 bg-amber-50 text-amber-900' : 'border-emerald-200 bg-emerald-50 text-emerald-900'} p-3 text-xs mb-2"><strong>AI 다시 풀기 검토</strong> — ${sc.checked}문항을 정답 키 없이 다시 풀었습니다. ${sc.flags.length ? `정답 키와 다르게 풀렸거나 문제가 의심되는 문항 ${sc.flags.length}건을 확인해 주세요.` : '모든 문항이 정답 키와 같게 풀렸습니다.'}${sc.flags.length ? `<ul class="mt-1 space-y-0.5">${sc.flags.map(f => `<li><strong>${escapeHtml(String(f.no))}번</strong> (정답 키 ${escapeHtml(f.key || '-')} · 다시 푼 답 ${escapeHtml(f.solved || '-')}): ${escapeHtml(f.issue || '')}</li>`).join('')}</ul>` : ''}${sc.unchecked ? `<div class="mt-1 text-slate-500">한도·시간 문제로 검토하지 못한 문항 ${escapeHtml(String(sc.unchecked))}개</div>` : ''}<div class="mt-1 text-slate-500">무료 AI의 풀이도 틀릴 수 있어 정답은 자동으로 바꾸지 않았습니다.</div></div>`
+                : '';
+              if (rvEl) rvEl.innerHTML = missHtml + scHtml + ovlHtml + (d.claudeReview ? buildClaudeReviewHtml(d.claudeReview) : '');
+              if (window._korMissingPartsMsg) showToast(window._korMissingPartsMsg, 'error');
               if (stEl) stEl.textContent = '출제 완료!';
-              showToast(`${d.title} 생성이 완료되었습니다!`, 'success');
+              if (!window._korMissingPartsMsg) showToast(`${d.title} 생성이 완료되었습니다!`, 'success');
             } else {
               if (stEl) stEl.textContent = d.error || '생성에 실패했습니다.';
               if (pLbl) pLbl.textContent = d.error || '생성에 실패했습니다.';
@@ -9931,6 +10001,8 @@
               const stTxt = (vEl.querySelector('.pdfjs-status') || {}).textContent || '';
               if (/불러오는 중/.test(stTxt)) {
                 const fbProxy = `/api/pdf-proxy?url=${encodeURIComponent(qUrl)}&year=${encodeURIComponent(year)}&type=${encodeURIComponent(type)}&kind=q&fallback=1`;
+                // 느린 첫 다운로드는 끊고 대체 주소로 (둘 다 끝까지 받으면 같은 시험지를 두 번 내려받음)
+                try { if (vEl._pdfTask) vEl._pdfTask.destroy(); } catch (de) {}
                 vEl.setAttribute('data-proxy-url', fbProxy);
                 vEl.dataset.mounted = '';
                 const stSpan = vEl.querySelector('.pdfjs-status');

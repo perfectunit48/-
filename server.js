@@ -271,6 +271,85 @@ app.use((req, res, next) => {
   next();
 });
 
+// ── Render 대역폭 측정기: 실제로 어디서 내보내는 데이터가 많은지 날짜·기능별로 집계 (관리자 화면 "대역폭 사용량") ──
+// 응답 본문(압축 후 실제 바이트) + 응답 헤더 추정치 300B, 그리고 서버가 외부(AI·DB)로 보내는 요청 본문까지 센다.
+// Supabase __sys_bandwidth__ 행에 30분마다(바뀌었을 때만) 저장해 재시작·재배포 후에도 월 누적을 유지.
+const BW_ID = '__sys_bandwidth__';
+let BW_DAYS = {}; // { 'YYYY-MM-DD': { page, mock, pdf, api, static, ai_out, db_out } }
+let BW_DIRTY = false;
+let BW_LOADED = false;
+function bwDayKey() {
+  return new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10); // 한국 날짜
+}
+function bwAdd(group, bytes) {
+  if (!bytes || bytes < 0) return;
+  const k = bwDayKey();
+  const day = BW_DAYS[k] || (BW_DAYS[k] = {});
+  day[group] = (day[group] || 0) + bytes;
+  BW_DIRTY = true;
+}
+function bwGroupForPath(p) {
+  if (p === '/api/pdf-proxy') return 'pdf';
+  if (p.startsWith('/api/korean-mock-generate')) return 'mock';
+  if (p === '/' || p === '/index.html' || p === '/sw.js') return 'page';
+  if (p.startsWith('/api/')) return 'api';
+  return 'static';
+}
+app.use((req, res, next) => {
+  const group = bwGroupForPath(req.path || '/');
+  let bytes = 300;
+  const origWrite = res.write;
+  const origEnd = res.end;
+  const sizeOf = (chunk, enc) => (chunk ? (Buffer.isBuffer(chunk) ? chunk.length : Buffer.byteLength(String(chunk), typeof enc === 'string' ? enc : 'utf8')) : 0);
+  res.write = function (chunk, enc, cb) { bytes += sizeOf(chunk, enc); return origWrite.call(this, chunk, enc, cb); };
+  res.end = function (chunk, enc, cb) { bytes += sizeOf(chunk, enc); return origEnd.call(this, chunk, enc, cb); };
+  res.on('finish', () => bwAdd(group, bytes));
+  next();
+});
+// 서버 → 외부 API 요청 본문(프롬프트 등)도 내보내는 데이터이므로 함께 센다
+const _bwRealFetch = globalThis.fetch;
+globalThis.fetch = function (url, opts) {
+  try {
+    const u = String((url && url.url) || url || '');
+    const b = opts && opts.body;
+    const n = typeof b === 'string' ? Buffer.byteLength(b) : (b && b.length) || 0;
+    if (/^https?:/i.test(u)) bwAdd(/supabase/i.test(u) ? 'db_out' : 'ai_out', n + 400);
+  } catch (e) {}
+  return _bwRealFetch.apply(this, arguments);
+};
+async function bwLoad() {
+  if (BW_LOADED) return;
+  BW_LOADED = true;
+  try {
+    const rec = await dbGetAccount(BW_ID);
+    const saved = (rec && rec.state && rec.state.days) || {};
+    // 저장된 값 + 이번 실행에서 이미 센 값 합치기
+    for (const [d, groups] of Object.entries(saved)) {
+      const cur = BW_DAYS[d] || (BW_DAYS[d] = {});
+      for (const [g, v] of Object.entries(groups || {})) cur[g] = (cur[g] || 0) + (Number(v) || 0);
+    }
+  } catch (e) {
+    BW_LOADED = false; // 불러오기 실패 시 다음에 다시 시도 (실패한 채 저장하면 이전 기록을 덮어쓰므로)
+  }
+}
+async function bwSave() {
+  if (!BW_DIRTY) return;
+  await bwLoad();
+  if (!BW_LOADED) return;
+  const keys = Object.keys(BW_DAYS).sort();
+  keys.slice(0, Math.max(0, keys.length - 70)).forEach(k => delete BW_DAYS[k]); // 약 2달치만 보관
+  BW_DIRTY = false;
+  try { await dbSaveAccount(BW_ID, { name: 'SYSTEM_BANDWIDTH', pw: '', state: { days: BW_DAYS } }); } catch (e) { BW_DIRTY = true; }
+}
+setTimeout(() => { bwLoad().catch(() => {}); }, 5000);
+setInterval(() => { bwSave().catch(() => {}); }, 30 * 60 * 1000);
+// 재배포 종료 신호 때 마지막 집계를 저장하고 종료 (리스너를 달면 Node가 스스로 종료하지 않으므로 직접 exit, 최대 4초 대기)
+process.once('SIGTERM', () => {
+  const quit = () => process.exit(0);
+  setTimeout(quit, 4000).unref();
+  bwSave().catch(() => {}).finally(quit);
+});
+
 const LOGIN_FAIL_MAP = new Map();
 function hashPasswordScrypt(pw) {
   const raw = String(pw || '');
@@ -1655,17 +1734,54 @@ const KOREAN_PARSED_ANSWERS_CACHE = (() => {
     return (db && db.koreanParsedAnswers) ? db.koreanParsedAnswers : {};
   } catch (e) { return {}; }
 })();
+// 기출 정답 추출 결과는 Supabase __sys_korean_answers__ 행에 영구 보관한다.
+// (Render 무료 인스턴스는 잠들었다 깰 때마다 로컬 파일이 지워져, 예전엔 깰 때마다 정답 PDF 수십 개를 통째로 Gemini에 다시 올렸음 — 대역폭 낭비의 주범)
+const KOREAN_ANSWERS_ROW = '__sys_korean_answers__';
+const KOREAN_ANSWER_FAILS = {}; // { 'YYYY_유형': 실패 시각 } — 정답표 없는 PDF를 7일 안에 다시 올리지 않음
+let _korAnswersLoaded = null;
+function loadPersistedKoreanAnswers() {
+  if (!_korAnswersLoaded) {
+    _korAnswersLoaded = (async () => {
+      try {
+        const rec = await dbGetAccount(KOREAN_ANSWERS_ROW);
+        const st = (rec && rec.state) || {};
+        Object.entries(st.answers || {}).forEach(([k, v]) => { if (!KOREAN_PARSED_ANSWERS_CACHE[k] && v && v.schema === 'v2_odd_verified') KOREAN_PARSED_ANSWERS_CACHE[k] = v; });
+        Object.entries(st.fails || {}).forEach(([k, t]) => { KOREAN_ANSWER_FAILS[k] = Number(t) || 0; });
+      } catch (e) {}
+    })();
+  }
+  return _korAnswersLoaded;
+}
+setTimeout(() => { loadPersistedKoreanAnswers().catch(() => {}); }, 3000);
+let _korAnswersSaveTimer = null;
 function saveParsedAnswersCache() {
   try {
     const db = readDb();
     db.koreanParsedAnswers = KOREAN_PARSED_ANSWERS_CACHE;
     writeDb(db);
   } catch (e) {}
+  if (_korAnswersSaveTimer) clearTimeout(_korAnswersSaveTimer);
+  _korAnswersSaveTimer = setTimeout(() => {
+    _korAnswersSaveTimer = null;
+    dbSaveAccount(KOREAN_ANSWERS_ROW, { name: 'SYSTEM_KOREAN_ANSWERS', pw: '', state: { answers: KOREAN_PARSED_ANSWERS_CACHE, fails: KOREAN_ANSWER_FAILS } }).catch(() => {});
+  }, 3000);
 }
 async function extractKoreanAnswersFromPdfOnServer(yNum, type, pdfUrl) {
   const apiKey = (process.env.GEMINI_API_KEY || '').trim();
   const key = `${yNum}_${type}`;
   if (!apiKey || !pdfUrl) return null;
+  await loadPersistedKoreanAnswers();
+  if (KOREAN_ANSWER_FAILS[key] && Date.now() - KOREAN_ANSWER_FAILS[key] < 7 * 86400000) return null;
+  const outcome = { answered: false };
+  const result = await _extractKoreanAnswersOnce(yNum, type, pdfUrl, apiKey, key, outcome);
+  // Gemini가 실제로 답했는데도 정답표를 못 찾은 경우만 실패로 기록 (한도·네트워크 같은 일시 오류는 다음에 다시 시도)
+  if (!result && outcome.answered) {
+    KOREAN_ANSWER_FAILS[key] = Date.now();
+    saveParsedAnswersCache();
+  }
+  return result;
+}
+async function _extractKoreanAnswersOnce(yNum, type, pdfUrl, apiKey, key, outcome = {}) {
   if (KOREAN_PARSED_ANSWERS_CACHE[key] && KOREAN_PARSED_ANSWERS_CACHE[key].schema === 'v2_odd_verified') {
     const c = KOREAN_PARSED_ANSWERS_CACHE[key];
     const ok = yNum >= 2022
@@ -1695,6 +1811,7 @@ async function extractKoreanAnswersFromPdfOnServer(yNum, type, pdfUrl) {
       generationConfig: { temperature: 0, maxOutputTokens: 2048, responseMimeType: 'application/json' }
     }, 'chat');
     if (r && r.text) {
+      outcome.answered = true;
       const m = r.text.match(/\{[\s\S]*\}/);
       if (m) {
         const parsed = JSON.parse(m[0]);
@@ -1791,37 +1908,8 @@ function getLocalKoreanPdfPath(year, type, kind) {
   return path.join(cacheDir, `${safeY}_${safeT}_${safeK}.pdf`);
 }
 
-async function prewarmKoreanExamCache() {
-  try {
-    const years = [2027, 2026, 2025, 2024, 2023, 2022, 2021, 2020, 2019, 2018, 2017];
-    const types = ['수능', '9월', '6월'];
-    for (const y of years) {
-      for (const t of types) {
-        const key = `${y}_${t}`;
-        const ca = KOREAN_PARSED_ANSWERS_CACHE[key];
-        const ok = ca && (y >= 2022
-          ? (Object.keys(ca.commonMap || {}).length >= 34 && Object.keys(ca.hwajakMap || {}).length >= 11 && Object.keys(ca.eonmaeMap || {}).length >= 11)
-          : (Object.keys(ca.commonMap || {}).length >= 45));
-        if (ok) continue;
-        const preset = KOREAN_EXAM_PRESETS[key] || {};
-        let qUrl = preset.questionPdfUrl || '';
-        let aUrl = preset.answerPdfUrl || '';
-        if (!qUrl || !aUrl) {
-          const hr = await searchHoraengKoreanPdf(y, t).catch(() => ({ mun: '', hsj: '' }));
-          if (!qUrl) qUrl = hr.mun || (await searchEbsiKoreanPdf(y, t, 'mun').catch(() => ''));
-          if (!aUrl) aUrl = hr.hsj || (await searchEbsiKoreanPdf(y, t, 'hsj').catch(() => ''));
-        }
-        if (qUrl || aUrl) {
-          KOREAN_EXAM_URL_CACHE[key] = { ok: true, year: String(y), type: t, questionPdfUrl: qUrl, answerPdfUrl: aUrl, ebsiUrl: 'https://www.ebsi.co.kr/ebs/xip/xipc/previousPaperList.ebs?targetCd=D300' };
-          const targetA = aUrl || qUrl;
-          if (targetA) await extractKoreanAnswersFromPdfOnServer(y, t, targetA).catch(() => null);
-        }
-        await new Promise(r => setTimeout(r, 2500));
-      }
-    }
-  } catch (e) {}
-}
-setTimeout(() => { prewarmKoreanExamCache(); }, 8000);
+// (예전의 prewarmKoreanExamCache는 서버가 깰 때마다 33개 연도·유형의 정답 PDF를 통째로 Gemini에 올려 대역폭을 크게 썼음 → 삭제.
+//  이제 정답은 누군가 그 시험지를 열 때 한 번만 추출하고, Supabase에 영구 저장해 다시 추출하지 않는다.)
 
 app.post('/api/korean-parse-answers', async (req, res) => {
   if (!checkRateLimit(`kpa::${getClientIp(req)}`, 20, 5 * 60 * 1000)) {
@@ -2221,8 +2309,50 @@ function kiceTidyPassage(p) {
   if (!p || typeof p !== 'object') return p;
   const qs = Array.isArray(p.questions) ? p.questions : [];
   const firstNo = Number((qs[0] && qs[0].no) || (String(p.range || '').match(/\d+/) || [0])[0]);
-  const next = (firstNo >= 1 && firstNo <= 17 && p.body) ? Object.assign({}, p, { body: kiceMergeShortParagraphs(p.body) }) : p;
+  let next = (firstNo >= 1 && firstNo <= 17 && p.body) ? Object.assign({}, p, { body: kiceMergeShortParagraphs(p.body) }) : p;
+  if (firstNo >= 18 && firstNo <= 34 && next.body) next = Object.assign({}, next, { body: kiceEnsureWorkLabels(next.body) });
   return kiceScrubPassageMath(next);
+}
+
+// 작품이 둘 이상인 문학 지문(갈래 복합·현대시)은 작품마다 (가)/(나)/(다) 표지를 단독 줄로 붙인다.
+// 표지가 빠졌거나 일부만 있으면(예: (가)·(다)만 있고 (나) 누락) 작품 순서대로 다시 매긴다.
+function kiceEnsureWorkLabels(body) {
+  const LABELS = ['(가)', '(나)', '(다)', '(라)'];
+  const ATTR_LINE = /^[―\-–—]\s*[^\n,「」]{1,20},\s*「[^」\n]{1,40}」\s*[―\-–—]?$/;
+  const LABEL_LINE = /^\([가나다라]\)$/;
+  const LABEL_PREFIX = /^\([가나다라]\)\s*/;
+  // 줄 끝에 붙어 있는 출처는 단독 줄로 떼어 낸다
+  const text = String(body || '').replace(/[ \t]+([―\-–—]\s*[^\n,「」]{1,20},\s*「[^」\n]{1,40}」\s*[―\-–—]?)[ \t]*(?=\n|$)/g, '\n$1');
+  const lines = text.split('\n');
+  const attrIdx = [];
+  lines.forEach((l, i) => { if (ATTR_LINE.test(l.trim())) attrIdx.push(i); });
+  const works = attrIdx.length;
+  if (works < 2 || works > LABELS.length) return text;
+  const existing = lines.filter(l => LABEL_LINE.test(l.trim()) || LABEL_PREFIX.test(l.trim())).length;
+  if (existing >= works) return text;
+  // 작품 시작 줄: 본문 첫 줄, 그리고 마지막을 뺀 각 출처 줄 다음의 첫 내용 줄
+  const firstContent = (from) => {
+    for (let i = from; i < lines.length; i++) {
+      const t = lines[i].trim();
+      if (t && !LABEL_LINE.test(t)) return i;
+    }
+    return -1;
+  };
+  const starts = [firstContent(0), ...attrIdx.slice(0, -1).map(i => firstContent(i + 1))];
+  if (starts.some(i => i < 0)) return text;
+  const startSet = new Map(starts.map((i, k) => [i, LABELS[k]]));
+  const out = [];
+  lines.forEach((l, i) => {
+    const t = l.trim();
+    if (LABEL_LINE.test(t)) return; // 잘못된 자리의 표지는 버리고 다시 매김
+    if (startSet.has(i)) {
+      out.push(startSet.get(i));
+      out.push(t.replace(LABEL_PREFIX, ''));
+      return;
+    }
+    out.push(l);
+  });
+  return out.join('\n');
 }
 
 // ── 세트 간 소재 중복 방지: 핵심어 추출 · 겹침 측정 ──
@@ -2326,7 +2456,7 @@ if (!global._korMockExamPlans) global._korMockExamPlans = new Map();
 // 서버 메모리만 쓰면 Render 재시작·재배포 때 이력이 사라지므로 Supabase의 __sys_mock_history__ 행에 보관한다.
 // (dbGetAccount/dbSaveAccount 캐시를 타므로 읽기는 거의 공짜, 쓰기는 파트 완료 후 몰아서 1번)
 const MOCK_HISTORY_ID = '__sys_mock_history__';
-const MOCK_HISTORY_LIMITS = { seeds: 400, topics: 120, works: 400, combos: 1000, bankUse: 300 };
+const MOCK_HISTORY_LIMITS = { seeds: 400, topics: 120, works: 400 };
 let MOCK_HISTORY = null;
 let _mockHistoryLoading = null;
 async function loadMockHistory() {
@@ -2336,7 +2466,7 @@ async function loadMockHistory() {
       let st = {};
       try { const rec = await dbGetAccount(MOCK_HISTORY_ID); st = (rec && rec.state && typeof rec.state === 'object') ? rec.state : {}; } catch (e) {}
       const arr = (v) => (Array.isArray(v) ? v.filter(x => typeof x === 'string').slice(-5000) : []);
-      MOCK_HISTORY = { seeds: arr(st.seeds), topics: arr(st.topics), works: arr(st.works), combos: arr(st.combos), bankUse: arr(st.bankUse) };
+      MOCK_HISTORY = { seeds: arr(st.seeds), topics: arr(st.topics), works: arr(st.works) };
       return MOCK_HISTORY;
     })();
   }
@@ -2376,71 +2506,6 @@ function kiceRememberTopics(plan, partKey, passages) {
   saveMockHistorySoon();
 }
 
-// 로컬 뱅크: 회차 전체 조합(세트별 변형 id)을 미리 정한다.
-// 이미 낸 조합은 다시 내지 않고, 최근에 쓴 변형일수록 뒤로 미루며, 같은 회차 안에서 소재 태그가 겹치지 않게 한다.
-let _kiceBankCache = null;
-function kiceLoadBankSets() {
-  if (_kiceBankCache) return _kiceBankCache;
-  try {
-    const data = JSON.parse(fs.readFileSync(path.join(__dirname, 'kice_local_bank.json'), 'utf8'));
-    _kiceBankCache = (data && data._sets) || {};
-  } catch (e) { _kiceBankCache = {}; }
-  return _kiceBankCache;
-}
-function kicePlanBankCombo(elective, hist) {
-  const bank = kiceLoadBankSets();
-  const partKeys = ['p1', 'p2', 'p3_lit1', 'p4_lit2', `p5_elec_${elective}`];
-  const slots = [];
-  partKeys.forEach(k => {
-    const byRange = bank[k] || {};
-    Object.keys(byRange).sort((a, b) => Number((a.match(/\d+/) || [99])[0]) - Number((b.match(/\d+/) || [99])[0]))
-      .forEach(rng => slots.push({ key: k, rng, variants: (byRange[rng] || []).filter(v => v && v.id) }));
-  });
-  if (!slots.length || slots.some(s => !s.variants.length)) return null;
-  const usedCombos = new Set(hist.combos);
-  // 최근 12회 조합과 세트별로 얼마나 겹치는지(최근일수록 무겁게) — 1·3·5회가 같아지는 교대 반복을 막음
-  const recentCombos = hist.combos.slice(-12).map(sig => new Set(sig.split('|')));
-  const overlapCost = (ids) => recentCombos.reduce((sum, set, i) => {
-    const same = ids.filter(id => set.has(id)).length;
-    const weight = (i + 1) / recentCombos.length;
-    return sum + weight * same * same;
-  }, 0);
-  const useCount = {};
-  hist.bankUse.forEach(id => { useCount[id] = (useCount[id] || 0) + 1; });
-  let best = null;
-  for (let attempt = 0; attempt < 300; attempt++) {
-    const usedTags = new Set();
-    const ids = [];
-    let clash = 0;
-    let usage = 0;
-    for (const slot of slots) {
-      const order = [...slot.variants].sort(() => Math.random() - 0.5);
-      // 같은 회차 안에서 소재 태그가 겹치지 않는 변형을 우선 (모두 겹치면 가장 덜 겹치는 것)
-      let pick = null;
-      let pickClash = 1e9;
-      for (const v of order) {
-        const c = (v.tags || []).map(String).filter(t => usedTags.has(t)).length;
-        if (c < pickClash) { pick = v; pickClash = c; }
-        if (c === 0) break;
-      }
-      (pick.tags || []).forEach(t => usedTags.add(String(t)));
-      ids.push(pick.id);
-      clash += pickClash;
-      usage += useCount[pick.id] || 0;
-    }
-    const sig = ids.join('|');
-    const fresh = !usedCombos.has(sig);
-    const cost = clash * 100 + overlapCost(ids) + usage * 0.02 + Math.random() * 0.01;
-    if (!best || (fresh && !best.fresh) || (fresh === best.fresh && cost < best.cost)) best = { sig, ids, cost, fresh };
-  }
-  const idsByKey = {};
-  slots.forEach((slot, i) => {
-    const pk = slot.key.startsWith('p5_elec_') ? 'p5_elec' : slot.key;
-    (idsByKey[pk] = idsByKey[pk] || []).push(best.ids[i]);
-  });
-  return { sig: best.sig, idsByKey, fresh: best.fresh, saved: false };
-}
-
 // 소설([18~21], [27~30])·수필([22~26] (다)) 출처는 지문 맨 마지막 줄에 1회만, '계열/창작/재구성' 표기 제거
 function kiceEnforceAttribution(rawBody, firstQNum) {
   const ATTR_RE = /^\s*[―\-–—]\s*[^\n]+「[^」]+」/;
@@ -2466,6 +2531,29 @@ function kiceEnforceAttribution(rawBody, firstQNum) {
   return body;
 }
 
+// '다시 풀기' 검토 집계: 파트 출제 때 AI가 정답 키를 보지 않고 고른 선지 문장(q._sc.solvedText)을
+// 정답 분포 조정(선지 순서 변경)이 끝난 지금의 선지에서 찾아 정답 키와 비교한다. 정답은 바꾸지 않고 확인 목록만 만든다.
+function kiceCollectSelfCheck(passages) {
+  const CIRC = ['①', '②', '③', '④', '⑤'];
+  const norm = (s) => String(s || '').replace(/^\s*[①②③④⑤]\s*/, '').replace(/<[^>]+>/g, '').replace(/[\s'‘’"“”\/]/g, '');
+  let checked = 0;
+  let unchecked = 0;
+  const flags = [];
+  (passages || []).forEach(p => (p.questions || []).forEach(q => {
+    const sc = q._sc;
+    delete q._sc;
+    if (!sc) { unchecked++; return; }
+    const idx = sc.solvedText ? (q.choices || []).findIndex(c => norm(c) === norm(sc.solvedText)) : -1;
+    if (idx < 0 && !sc.issue) { unchecked++; return; }
+    checked++;
+    const solved = idx >= 0 ? CIRC[idx] : '';
+    if ((solved && solved !== q.answer) || sc.issue) {
+      flags.push({ no: Number(q.no), key: q.answer || '', solved, issue: sc.issue || '정답 키와 다른 선지를 정답으로 골랐습니다.' });
+    }
+  }));
+  return checked ? { checked, unchecked, flags: flags.sort((a, b) => a.no - b.no) } : null;
+}
+
 // 3점 10문항(총 100점) 정규화
 function kiceNormalizePoints(flatQs) {
   if (!Array.isArray(flatQs) || flatQs.length !== 45) return;
@@ -2485,12 +2573,62 @@ function kiceNormalizePoints(flatQs) {
 
 async function runHighQualityKoreanMockJob(jobId, { title, elective, userPrompt, apiKey, partKey = '', fastFallback = false, examSeed = '' }) {
   const job = KOREAN_MOCK_JOBS[jobId];
+  const partJobStartedAt = Date.now();
   try {
   const updateJob = (pct, msg) => {
     if (!job) return;
     job.pct = pct;
     job.msg = msg;
     job.updatedAt = Date.now();
+  };
+
+  // '다시 풀기' 검토(무료 엔진): 정답 키를 숨긴 채 AI가 문항을 직접 풀게 하고, 고른 선지 문장과 의심 사항을 q._sc에 남긴다.
+  // 무료 모델의 풀이도 틀릴 수 있으므로 정답은 절대 자동으로 바꾸지 않는다 — finalize의 kiceCollectSelfCheck가 확인 목록으로 만든다.
+  const selfSolveCheck = async (list) => {
+    const SC_CIRC = ['①', '②', '③', '④', '⑤'];
+    const strip = (c) => String(c || '').replace(/^\s*[①②③④⑤]\s*/, '').trim();
+    const targets = (list || []).filter(p => Array.isArray(p.questions) && p.questions.length > 0);
+    if (!targets.length) return;
+    const setText = targets.map(p => {
+      const qTxt = p.questions.map(q => {
+        const extra = [
+          q.box ? `<보기> ${String(q.box).slice(0, 2500)}` : '',
+          q.visual ? `[자료] ${JSON.stringify(q.visual).slice(0, 1500)}` : '',
+          Array.isArray(q.visuals) && q.visuals.length ? `[자료들] ${JSON.stringify(q.visuals).slice(0, 2000)}` : ''
+        ].filter(Boolean).join('\n');
+        return `${q.stem}${extra ? '\n' + extra : ''}\n${(q.choices || []).map((c, i) => `${SC_CIRC[i]} ${strip(c)}`).join('\n')}`;
+      }).join('\n\n');
+      return `[세트 ${p.range || ''}]\n[지문]\n${String(p.body || '(지문 없음 — 독립 문항)').slice(0, 9000)}${p.visual ? `\n[지문 자료] ${JSON.stringify(p.visual).slice(0, 1500)}` : ''}\n[문항]\n${qTxt}`;
+    }).join('\n\n');
+    const prompt = `당신은 수능 국어 검토위원입니다. 아래 문항을 지문과 <보기>, 자료만 근거로 직접 푸세요. 출제자의 정답 키는 주어지지 않습니다.
+- 문항마다 가장 적절한 선지 하나를 answer에 ①~⑤로 쓰세요.
+- 지문 근거로 맞는 선지가 둘 이상이면 issue에 "복수 정답 의심: ②, ④ — 근거 한 줄", 맞는 선지가 없으면 "정답 없음 의심 — 근거 한 줄", 발문·선지 자체가 모호하면 그 내용을 짧게 쓰세요. 문제가 없으면 issue는 빈 문자열입니다.
+- JSON만 출력: {"answers":[{"no":1,"answer":"③","issue":""}]}
+
+${setText}`;
+    const r = await callGeminiWithFallback(apiKey, {
+      _skipDiscover: true,
+      _reqTimeoutMs: 70000,
+      contents: [{ parts: [{ text: prompt }] }],
+      // 생각(thinking) 토큰도 출력 한도에 포함되므로 넉넉히
+      generationConfig: { temperature: 0.1, maxOutputTokens: 8192, responseMimeType: 'application/json' }
+    }, 'chat');
+    if (!r || !r.text) return;
+    let parsed = null;
+    try { parsed = JSON.parse((String(r.text).replace(/```json\s*/gi, '').replace(/```/g, '').match(/\{[\s\S]*\}/) || [''])[0]); } catch (pe) { return; }
+    const answers = Array.isArray(parsed && parsed.answers) ? parsed.answers : [];
+    const byNo = new Map(answers.map(a => [Number(a && a.no), a]));
+    targets.forEach(p => p.questions.forEach(q => {
+      const a = byNo.get(Number(q.no));
+      if (!a) return;
+      const raw = String(a.answer || '').trim();
+      let idx = SC_CIRC.indexOf(raw.charAt(0));
+      if (idx < 0 && /^[1-5]/.test(raw)) idx = Number(raw.charAt(0)) - 1;
+      q._sc = {
+        solvedText: idx >= 0 && q.choices && q.choices[idx] ? strip(q.choices[idx]) : '',
+        issue: String(a.issue || '').trim().slice(0, 200)
+      };
+    }));
   };
 
   // 출제 이력(Supabase 영구 저장)을 먼저 불러온 뒤 소재를 고른다 — 재시작·재배포 후에도 최근 소재를 피함
@@ -2610,9 +2748,7 @@ async function runHighQualityKoreanMockJob(jobId, { title, elective, userPrompt,
     examPlan = {
       createdAt: Date.now(), reading: pickReadingTopics(), electiveTopics: pickElectiveTopics(), litThemes, done: {}, usedTags: [],
       recentAtStart: mockHist.topics.slice(-12),
-      recentWorks: mockHist.works.slice(-80),
-      // 로컬 뱅크로 대체될 때 쓸 회차 전체 조합(이미 낸 조합은 제외)
-      bankPlan: kicePlanBankCombo(elective, mockHist)
+      recentWorks: mockHist.works.slice(-80)
     };
     if (safeSeed) global._korMockExamPlans.set(`${safeSeed}|${elective}`, examPlan);
     saveMockHistorySoon();
@@ -2775,6 +2911,38 @@ ${userPrompt || '2027학년도 수능 국어와 동등한 최고 난이도·완�
 
   const partErrors = [];
   const callGeminiJson = async (promptText, thinkBudget = 256, useFastModel = fastFallback, isHeavyPart = false, shardIndex = -1) => {
+    // 1순위: Claude 출제위원(ANTHROPIC_API_KEY가 있을 때). 실패하면 아래 Gemini → OpenRouter → GitHub Models 체인으로 넘어감
+    if (getAnthropicKey() && Date.now() >= CLAUDE_GEN_COOLDOWN_UNTIL) {
+      const clStartedAt = Date.now();
+      let clChars = 0;
+      const touch = (msg, pct) => {
+        if (!job || job.status !== 'running') return;
+        if (pct && pct > Number(job.pct || 0)) job.pct = pct;
+        job.msg = msg;
+        job.updatedAt = Date.now();
+      };
+      // 생각하는 동안에는 글자가 오지 않으므로 경과 시간을 계속 갱신해 클라이언트의 무응답 타임아웃을 막음
+      const ticker = setInterval(() => {
+        const sec = Math.round((Date.now() - clStartedAt) / 1000);
+        touch(clChars > 0 ? `Claude 출제위원 작성 중 (${clChars.toLocaleString()}자, ${sec}초)...` : `Claude 출제위원 설계 중 (${sec}초)...`);
+      }, 5000);
+      try {
+        const cr = await callClaudeGenerateWithRetry(promptText, {
+          onProgress: (len) => {
+            clChars = len;
+            touch(`Claude 출제위원 작성 중 (${len.toLocaleString()}자)...`, Math.min(85, 25 + Math.round((len / 6000) * 60)));
+          }
+        });
+        const list = safeParsePassages(cr.text);
+        if (list.length > 0) return list;
+        partErrors.push('Claude 응답 JSON 파싱 실패');
+      } catch (ce) {
+        partErrors.push('Claude: ' + String((ce && ce.message) || ce).slice(0, 160));
+      } finally {
+        clearInterval(ticker);
+      }
+      touch('Claude 응답 실패 → 보조 엔진(Gemini)으로 전환 중...');
+    }
     const cgjStartedAt = Date.now();
     const configs = [
       { temperature: 0.75, maxOutputTokens: 16384, responseMimeType: 'application/json' },
@@ -2850,7 +3018,7 @@ JSON(header·visual:null·points·①~⑤번호 생략 가능—서버 자동 �
       : (isLitPart
         ? `당신은 KICE 수능 국어 문학 출제위원입니다(1컷 84~91점, [3점] 포함).
 [필수 규칙]
-1) 절대 '○○ 계열 창작 재구성'을 지어내지 말고, 반드시 한국 문학사에 실존하는 기성 작가의 실제 작품 원문만 인용하며(이 프롬프트에 예시 작품을 두지 않음 — 매 회차 직접 새로 선정, 직전 회차 단골작 「달밤」·「슬견설」·「나그네」·「어부사시사」·「소대성전」·「남신의주 유동 박시봉방」 재사용 금지) 정확한 '- 작가명, 「작품명」 -'을 표기(AI 창작 가짜 시/소설·유파 오기 절대 금지), 단 기출 빈출작(레디메이드 인생·무진기행·장마·메밀꽃 필 무렵·봄봄·동백꽃·소나기·운수 좋은 날·날개·광장·난장이가 쏘아올린 작은 공·서시·별 헤는 밤·진달래꽃·사미인곡·속미인곡·관동별곡·춘향전·심청전·흥부전·홍길동전·구운몽·유충렬전 금지). 모든 개별 작품 끝에 "- 작가명, 「작품명」 -" 필수.
+1) 절대 '○○ 계열 창작 재구성'을 지어내지 말고, 반드시 한국 문학사에 실존하는 기성 작가의 실제 작품 원문만 인용하며(이 프롬프트에 예시 작품을 두지 않음 — 매 회차 직접 새로 선정, 직전 회차 단골작 「달밤」·「슬견설」·「나그네」·「어부사시사」·「소대성전」·「남신의주 유동 박시봉방」 재사용 금지) 정확한 '- 작가명, 「작품명」 -'을 표기(AI 창작 가짜 시/소설·유파 오기 절대 금지), 단 기출 빈출작(레디메이드 인생·무진기행·장마·메밀꽃 필 무렵·봄봄·동백꽃·소나기·운수 좋은 날·날개·광장·난장이가 쏘아올린 작은 공·서시·별 헤는 밤·진달래꽃·사미인곡·속미인곡·관동별곡·춘향전·심청전·흥부전·홍길동전·구운몽·유충렬전 금지). 모든 개별 작품 끝에 "- 작가명, 「작품명」 -" 필수. 작품이 둘 이상인 지문([22~26]·[31~34])은 각 작품 바로 앞 줄에 (가)·(나)·(다)를 단독 줄로 빠짐없이 표기.
 2) [V3.0 문학 절대 규격(소설 출처는 반드시 지문 맨 끝 1회만, PUA 옛한글 ☒ 금지·표준 한글 자모 사용)] [18~21] 현대소설·[27~30] 고전소설 각 1,850~2,200자(원문 호흡 대화·심리 유지). [22~26] 총 1,600~1,900자((가) 연시조 3~4수/가사 12행+ + (나) 시조/한시 + (다) 고전수필 950~1,200자). [31~34] 짧은 시 2편 금지! 반드시 패턴A(28~45행 장시 1편+단시 1편) 또는 패턴B(시2편+평론/수필 800자+).
 3) 지문 핵심 시어·구절 4~8개는 <b>...</b> 진하게. 발문·<보기>·선지 내 볼드 금지·작은따옴표('...')만 사용(겹낫표·슬래시(/)·"<보 기>" 띄어쓰기 금지).
 4) '무조건/완전히/오직/절대' 같은 뻔한 극단적 오답 금지. 금지 유형: 문학 문맥적 의미(① (가)의 발치:...), 이질적인 것은?, ⓐ~ⓔ 감상노트, 비대칭 비교("(가)의 '그러나'와 (나)의 시상 전개..."). 인라인 밑줄 문장은 ㉠ <u>...</u> 사용([A]는 여러 줄 대괄호 구간만).
@@ -2978,46 +3146,6 @@ ${existingSummary}
       }
       updateJob(70, `${pName} 누락 문항 검수 중...`);
       pRes = await ensureRangeComplete(pName, pRes, sNo, eNo, pDesc);
-      if (Array.isArray(pRes) && pRes.length > 0) {
-        try {
-          const cachePath = path.join(__dirname, 'kice_cache.json');
-          const cKey = partKey === 'p5_elec' ? `${partKey}_${elective}` : partKey;
-          let cacheObj = {};
-          if (fs.existsSync(cachePath)) {
-            cacheObj = JSON.parse(fs.readFileSync(cachePath, 'utf8') || '{}') || {};
-          }
-          if (!Array.isArray(cacheObj[cKey])) cacheObj[cKey] = [];
-          cacheObj[cKey].unshift(pRes);
-          if (cacheObj[cKey].length > 12) cacheObj[cKey].length = 12;
-          fs.writeFileSync(cachePath, JSON.stringify(cacheObj), 'utf8');
-        } catch (ce) {}
-      }
-      if (!Array.isArray(pRes) || pRes.length === 0) {
-        try {
-          const { spawnSync } = require('child_process');
-          // 같은 회차에서 이미 쓴 소재 태그를 넘겨, 로컬 뱅크도 세트끼리 소재가 겹치지 않는 변형을 고르게 함
-          if (!Array.isArray(examPlan.usedTags)) examPlan.usedTags = [];
-          const bankPlan = examPlan.bankPlan;
-          const forceIds = (bankPlan && bankPlan.idsByKey && bankPlan.idsByKey[partKey]) || [];
-          const bankInput = JSON.stringify({ mode: 'local_bank', partKey, elective, avoidTags: examPlan.usedTags, forceIds });
-          let pyBank = null;
-          for (const pyBin of ['python3', 'python']) {
-            pyBank = spawnSync(pyBin, [path.join(__dirname, 'mock_engine.py')], { input: bankInput, encoding: 'utf8', timeout: 6000, env: { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1' } });
-            if (pyBank && pyBank.status === 0 && pyBank.stdout) break;
-          }
-          if (pyBank && pyBank.status === 0 && pyBank.stdout) {
-            const parsedBank = JSON.parse(pyBank.stdout.trim());
-            if (parsedBank && parsedBank.ok && Array.isArray(parsedBank.passages) && parsedBank.passages.length > 0) {
-              pRes = parsedBank.passages;
-              if (Array.isArray(parsedBank.tags)) examPlan.usedTags.push(...parsedBank.tags);
-              // 이 회차 조합과 쓴 변형을 이력에 남겨 다음 회차에 같은 조합이 다시 나오지 않게 함
-              if (bankPlan && !bankPlan.saved) { bankPlan.saved = true; mockHist.combos.push(bankPlan.sig); }
-              if (Array.isArray(parsedBank.ids)) mockHist.bankUse.push(...parsedBank.ids.filter(Boolean));
-              saveMockHistorySoon();
-            }
-          }
-        } catch (be) {}
-      }
       if (!Array.isArray(pRes) || pRes.length === 0) {
         const detail = [...new Set(partErrors)].slice(-2).join(' / ');
         job.status = 'error';
@@ -3026,6 +3154,12 @@ ${existingSummary}
       }
       pRes = hydratePassagesLocally(pRes);
       try { kiceRememberTopics(examPlan, partKey, pRes); } catch (te) {}
+      // 무료 '다시 풀기' 검토: 클라이언트 파트 대기(8분) 안에서 시간이 남을 때만 (넘치면 건너뛰고 "검토 못 함"으로 표시)
+      // Gemini가 한도(429) 쿨다운 중이면 건너뜀 — 검토 호출이 다른 파트의 출제 한도를 잡아먹지 않게
+      if (Date.now() - partJobStartedAt < 300000 && Date.now() >= GEMINI_GLOBAL_COOLDOWN_UNTIL) {
+        updateJob(90, `${pName} 다시 풀기 검토 중 (정답 키 없이 직접 풀이)...`);
+        try { await selfSolveCheck(pRes); } catch (se) {}
+      }
       job.status = 'done';
       job.pct = 100;
       job.msg = `${pName} 완료`;
@@ -3309,6 +3443,123 @@ const CLAUDE_REVIEW_MODEL = (process.env.CLAUDE_REVIEW_MODEL || 'claude-opus-5-5
 const CLAUDE_REVIEW_EFFORT = (process.env.CLAUDE_REVIEW_EFFORT || 'high').trim();
 const CLAUDE_REVIEW_CONCURRENCY = 4;
 function getAnthropicKey() { return (process.env.ANTHROPIC_API_KEY || '').trim(); }
+
+// ===== Claude 출제위원: ANTHROPIC_API_KEY가 있으면 5개 파트의 1순위 출제 엔진 (실패 시 Gemini 체인으로 자동 전환) =====
+const CLAUDE_GEN_MODEL = (process.env.CLAUDE_GEN_MODEL || 'claude-opus-5-5').trim();
+const CLAUDE_GEN_EFFORT = (process.env.CLAUDE_GEN_EFFORT || 'medium').trim();
+let CLAUDE_GEN_COOLDOWN_UNTIL = 0;
+const CLAUDE_GEN_SYSTEM = `당신은 한국교육과정평가원 수능 국어 영역 출제위원입니다. 요청받은 파트의 지문과 문항을 실제 수능 본시험과 같은 품질로 출제합니다.
+- 응답은 요청에 적힌 JSON 형식 그대로, JSON 객체 하나만 출력하세요. 코드 블록 표시나 설명 문장은 붙이지 마세요.
+- 문학 지문은 당신이 원문을 확실히 아는 실존 작품만 고르고, 원문을 지어내거나 바꾸지 마세요. 원문이 확실하지 않은 작품은 고르지 마세요.
+- 한 지문에 작품이 둘 이상이면 각 작품 바로 앞 줄에 (가), (나), (다)를 단독 줄로 쓰고, 각 작품 끝에 '- 작가명, 「작품명」 -'을 쓰세요.
+- 독서 지문은 학술적으로 정확한 내용만 쓰고, 개념 정의와 인과 관계를 지문 안에서 충분히 설명하세요.
+- 출력하기 전에 모든 문항을 지문 근거만으로 직접 풀어 보고, 정답이 정확히 하나인지, 오답 선지마다 지문과 어긋나는 근거가 있는지 확인하세요.`;
+
+async function callClaudeGenerateOnce(promptText, { onProgress, timeoutMs = 300000 } = {}) {
+  const ac = new AbortController();
+  const timer = setTimeout(() => ac.abort(), timeoutMs);
+  try {
+    const r = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-api-key': getAnthropicKey(),
+        'anthropic-version': '2026-10-21',
+        'anthropic-beta': 'server-side-fallback-2026-07-01'
+      },
+      body: JSON.stringify({
+        model: CLAUDE_GEN_MODEL,
+        max_tokens: 64000,
+        stream: true,
+        thinking: { type: 'adaptive' },
+        output_config: { effort: CLAUDE_GEN_EFFORT },
+        fallbacks: 'default',
+        system: CLAUDE_GEN_SYSTEM,
+        messages: [{ role: 'user', content: promptText }]
+      }),
+      signal: ac.signal
+    });
+    if (!r.ok) {
+      const errText = await r.text().catch(() => '');
+      const e = new Error(`HTTP ${r.status}: ${errText.slice(0, 200)}`);
+      e.status = r.status;
+      e.retryAfter = Number(r.headers.get('retry-after') || 0);
+      throw e;
+    }
+    const reader = r.body.getReader();
+    const decoder = new TextDecoder('utf-8');
+    const texts = {};
+    let buf = '';
+    let stopReason = '';
+    let servedModel = '';
+    let streamErr = null;
+    let total = 0;
+    const handleEvent = (raw) => {
+      const data = raw.split('\n').filter(l => l.startsWith('data:')).map(l => l.slice(5).trim()).join('\n');
+      if (!data) return;
+      let ev;
+      try { ev = JSON.parse(data); } catch (pe) { return; }
+      if (ev.type === 'message_start' && ev.message) servedModel = ev.message.model || servedModel;
+      else if (ev.type === 'content_block_start' && ev.content_block && ev.content_block.type === 'text') texts[ev.index] = ev.content_block.text || '';
+      else if (ev.type === 'content_block_delta' && ev.delta && ev.delta.type === 'text_delta') {
+        texts[ev.index] = (texts[ev.index] || '') + (ev.delta.text || '');
+        total += (ev.delta.text || '').length;
+        if (onProgress) onProgress(total);
+      }
+      else if (ev.type === 'message_delta' && ev.delta && ev.delta.stop_reason) stopReason = ev.delta.stop_reason;
+      else if (ev.type === 'error') streamErr = ev.error || { message: 'stream error' };
+    };
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buf += decoder.decode(value, { stream: true }).replace(/\r\n/g, '\n');
+      let idx;
+      while ((idx = buf.indexOf('\n\n')) >= 0) {
+        handleEvent(buf.slice(0, idx));
+        buf = buf.slice(idx + 2);
+      }
+    }
+    if (buf.trim()) handleEvent(buf);
+    if (streamErr) {
+      const e = new Error(`스트림 오류: ${streamErr.message || streamErr.type || ''}`);
+      e.status = streamErr.type === 'overloaded_error' ? 529 : 500;
+      throw e;
+    }
+    if (stopReason === 'refusal') throw new Error('출제 요청 거절(refusal)');
+    const idxs = Object.keys(texts).map(Number).sort((a, b) => a - b);
+    const text = idxs.map(i => texts[i]).join('').trim();
+    if (!text) throw new Error('빈 응답');
+    return { text, model: servedModel || CLAUDE_GEN_MODEL };
+  } catch (e) {
+    if (e && e.name === 'AbortError') throw new Error('시간 초과');
+    throw e;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function callClaudeGenerateWithRetry(promptText, opts = {}) {
+  try {
+    return await callClaudeGenerateOnce(promptText, opts);
+  } catch (e) {
+    const busy = e && (e.status === 429 || e.status === 529 || e.status >= 500);
+    if (!busy) {
+      // 키 오류·크레딧 부족(400/401/403) 등은 같은 실패가 반복되므로 10분 동안 Claude를 건너뜀
+      if (e && e.status >= 400 && e.status < 500) CLAUDE_GEN_COOLDOWN_UNTIL = Date.now() + 600000;
+      throw e;
+    }
+    // 한도·과부하: 잠깐 기다렸다가 한 번만 다시 시도 (그래도 안 되면 Gemini 체인으로)
+    const waitMs = e.retryAfter ? Math.min(20000, e.retryAfter * 1000) : 8000;
+    await new Promise(r => setTimeout(r, waitMs));
+    try {
+      // 다시 시도는 시간을 줄여, 실패해도 Gemini 체인까지 클라이언트 대기 시간(8분) 안에 끝나게 함
+      return await callClaudeGenerateOnce(promptText, { ...opts, timeoutMs: 200000 });
+    } catch (e2) {
+      if (e2 && e2.status === 429) CLAUDE_GEN_COOLDOWN_UNTIL = Date.now() + 30000;
+      throw e2;
+    }
+  }
+}
 
 const CLAUDE_CIRC_ENUM = ['①', '②', '③', '④', '⑤'];
 const CLAUDE_REVIEW_SCHEMA = {
@@ -3709,7 +3960,31 @@ app.get('/api/korean-mock-generate/status/:jobId', (req, res) => {
   if (job.status === 'error') {
     return res.json({ ok: false, status: 'error', pct: job.pct, error: job.error });
   }
-  res.json({ ok: true, status: 'running', pct: job.pct, msg: job.msg });
+  // 롱폴링(대역폭 절약): ?wait=1&since=<마지막으로 받은 updatedAt> 이면 진행 상황이 바뀌거나 끝날 때까지 최대 20초 붙잡아 둠
+  // → 매초 폴링 대신 "바뀌었을 때만" 응답하므로 회차당 상태 응답 수가 수백 건에서 수십 건으로 줄어듦
+  const since = Number(req.query.since || 0);
+  const respondRunning = () => res.json({ ok: true, status: 'running', pct: job.pct, msg: job.msg, updatedAt: job.updatedAt || 0 });
+  if (req.query.wait !== '1' || (job.updatedAt || 0) > since) return respondRunning();
+  let finished = false;
+  const startedWait = Date.now();
+  const timer = setInterval(() => {
+    if (finished) return;
+    const cur = KOREAN_MOCK_JOBS[req.params.jobId];
+    const changed = !cur || cur.status !== 'running' || (cur.updatedAt || 0) > since;
+    if (!changed && Date.now() - startedWait < 20000) return;
+    finished = true;
+    clearInterval(timer);
+    if (!cur) return res.status(404).json({ ok: false, error: '출제 작업을 찾을 수 없습니다.' });
+    if (cur.status === 'done') {
+      const outPayload = { ok: true, status: 'done', pct: 100, msg: cur.msg, data: cur.result };
+      delete KOREAN_MOCK_JOBS[req.params.jobId];
+      return res.json(outPayload);
+    }
+    if (cur.status === 'error') return res.json({ ok: false, status: 'error', pct: cur.pct, error: cur.error });
+    respondRunning();
+  }, 400);
+  // req의 'close'는 최신 Node에서 GET 본문을 다 읽자마자 발생할 수 있으므로, 연결 끊김은 res 쪽에서 감지
+  res.on('close', () => { if (!finished) { finished = true; clearInterval(timer); } });
 });
 
 app.post('/api/korean-mock-generate/finalize', async (req, res) => {
@@ -3847,6 +4122,14 @@ app.post('/api/korean-mock-generate/finalize', async (req, res) => {
       qaReport = qaReport && typeof qaReport === 'object' ? qaReport : {};
       qaReport.topicOverlaps = topicOverlaps;
     }
+    // 무료 '다시 풀기' 검토 결과(파트 출제 때 정답 키 없이 푼 답)를 지금 선지 순서 기준으로 정답 키와 비교
+    let selfCheck = null;
+    try { selfCheck = kiceCollectSelfCheck(passages); } catch (se) {}
+    if (selfCheck) {
+      qaReport = qaReport && typeof qaReport === 'object' ? qaReport : {};
+      qaReport.selfCheck = selfCheck;
+    }
+    bwAdd('exams', 1); // 모의고사 완성 횟수(대역폭 화면에서 1회당 사용량 계산용 — 바이트가 아닌 개수)
     return res.json({ ok: true, title, elective, passages, qaReport, topicOverlaps, claudeReviewAvailable: Boolean(getAnthropicKey()) });
   } catch (e) {
     return res.status(500).json({ ok: false, error: '최종 조판 중 오류: ' + (e.message || '') });
@@ -4037,7 +4320,7 @@ app.get('/api/health', async (req, res) => {
   }
   const hasOpenRouter = Boolean((process.env.OPENROUTER_API_KEY || '').trim());
   const hasGitHubModels = Boolean((process.env.GITHUB_MODELS_TOKEN || process.env.GITHUB_TOKEN || '').trim());
-  res.json({ ok: true, appVersion: 'v175', hasApiKey, hasOpenRouter, hasGitHubModels, hasSupabase: Boolean(sb), supabaseOk, supabaseError });
+  res.json({ ok: true, appVersion: 'v177', hasApiKey, hasOpenRouter, hasGitHubModels, hasAnthropic: Boolean(getAnthropicKey()), claudeGenModel: getAnthropicKey() ? CLAUDE_GEN_MODEL : '', hasSupabase: Boolean(sb), supabaseOk, supabaseError });
 });
 
 let CACHED_DISCOVERED_MODELS = { ts: 0, list: [] };
@@ -5008,6 +5291,21 @@ app.get('/api/admin/errors', async (req, res) => {
   res.json({ ok: true, errors });
 });
 
+
+// 대역폭 사용량(관리자): 이번 달·최근 날짜별·기능별 내보낸 데이터와 모의고사 1회당 평균
+app.get('/api/admin/bandwidth', async (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  res.setHeader('Cache-Control', 'no-store');
+  await bwLoad();
+  const month = bwDayKey().slice(0, 7);
+  const monthTotals = {};
+  Object.entries(BW_DAYS).forEach(([d, g]) => {
+    if (!d.startsWith(month)) return;
+    Object.entries(g).forEach(([k, v]) => { monthTotals[k] = (monthTotals[k] || 0) + (Number(v) || 0); });
+  });
+  const days = Object.keys(BW_DAYS).sort().slice(-31).map(d => ({ date: d, ...BW_DAYS[d] }));
+  res.json({ ok: true, month, monthTotals, days, limitBytes: 5 * 1024 * 1024 * 1024 });
+});
 
 // 8. 건의사항 접수 (Gemini API 장난/무의미 판별) & jace48 열람
 app.post('/api/suggestions', async (req, res) => {
