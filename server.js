@@ -516,7 +516,14 @@ app.get(['/', '/index.html'], (req, res) => {
   res.sendFile(fs.existsSync(pubIdx) ? pubIdx : rootIdx);
 });
 // 정적 파일은 '/', '/index.html' 전용 Brotli·ETag 라우트 뒤에 등록해야 /index.html 직접 요청도 압축 캐시를 탑니다.
-app.use(express.static(path.join(__dirname, 'public'), { index: false, maxAge: '7d' }));
+app.use(express.static(path.join(__dirname, 'public'), {
+  index: false,
+  maxAge: '7d',
+  // 버전(?v=)이 붙은 아이콘은 1년 캐시 — 아이콘을 바꿀 때는 버전을 올림 (재방문·설치 앱이 다시 받지 않게)
+  setHeaders: (res, filePath) => {
+    if (/\.png$/i.test(filePath) && res.req && res.req.query && res.req.query.v) res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+  }
+}));
 
 function readDb() {
   if (!fs.existsSync(DB_FILE)) return { accounts: {}, examFiles: {} };
@@ -660,10 +667,22 @@ app.post('/api/signup', async (req, res) => {
   if (/^__sys_/i.test(cleanId) || /^(admin|root|system)$/i.test(cleanId) || !/^[a-zA-Z0-9_.-]{3,32}$/.test(cleanId)) {
     return res.status(400).json({ error: '아이디는 3~32자 영문, 숫자, _, ., - 만 사용할 수 있습니다.' });
   }
+  // 선택 입력한 이메일은 인증번호로 확인된 경우(서명된 emailProof)에만 받음
+  const signupEmail = normEmail(req.body && req.body.email);
+  if (signupEmail) {
+    const proof = verifyShortToken(req.body && req.body.emailProof, 'signup');
+    if (!proof || proof.email !== signupEmail) return res.status(400).json({ error: '이메일 인증번호 확인을 먼저 완료해 주세요.' });
+  }
   const existing = await dbGetAccount(cleanId);
   if (existing) return res.status(409).json({ error: '이미 있는 아이디입니다. 다른 아이디를 사용하거나 로그인해 주세요.' });
   const hashedPw = hashPasswordScrypt(pw);
   await dbSaveAccount(cleanId, { name: String(name || cleanId).slice(0, 40), pw: hashedPw, state: state || {} });
+  if (signupEmail) {
+    try {
+      await emailIndexLoad();
+      if (uidsForEmail(signupEmail).length < 5) { EMAIL_INDEX.byUid[cleanId] = signupEmail; await emailIndexSave(); }
+    } catch (e) {}
+  }
   await recordUserSeen(cleanId, true);
   const token = signSessionToken(cleanId);
   setSessionCookie(req, res, token);
@@ -741,6 +760,230 @@ app.post('/api/logout', async (req, res) => {
   res.json({ ok: true, logoutAt: now });
 });
 
+// ── 이메일 인증 · 아이디/비밀번호 찾기 백업 ─────────────────────────────────────
+// 이메일은 계정 state(클라이언트가 통째로 덮어씀)가 아니라 시스템 행 `__sys_email_index__`에 { byUid: { 아이디: 이메일 } }로 보관.
+// 인증번호 6자리는 메모리에 HMAC 해시로만 저장(10분, 5회 틀리면 폐기). 메일 발송은 무료 경로만:
+//   1) Gmail SMTP(SMTP_USER + SMTP_PASS=앱 비밀번호, 하루 500통)  2) Brevo HTTP API(BREVO_API_KEY + MAIL_FROM, 하루 300통)
+// 대역폭: 요청·응답은 수백 바이트 JSON, 메일 1통 ≈ 2KB.
+const tls = require('tls');
+const EMAIL_INDEX_ID = '__sys_email_index__';
+const EMAIL_RE = /^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,180}\.[A-Za-z]{2,24}$/;
+const EMAIL_CODES = new Map(); // `${purpose}:${email}` -> { hash, exp, tries, lastSentAt }
+let EMAIL_INDEX = null;
+function normEmail(e) { return String(e || '').trim().toLowerCase(); }
+function isValidEmail(e) { return e.length <= 200 && EMAIL_RE.test(e) && !/[\r\n<>]/.test(e); }
+function maskEmail(e) {
+  const [u, d] = String(e || '').split('@');
+  if (!d) return '';
+  return `${u.slice(0, 2)}${'*'.repeat(Math.max(1, Math.min(6, u.length - 2)))}@${d}`;
+}
+async function emailIndexLoad() {
+  if (EMAIL_INDEX) return EMAIL_INDEX;
+  const rec = await dbGetAccount(EMAIL_INDEX_ID);
+  const st = (rec && rec.state && typeof rec.state === 'object') ? rec.state : {};
+  EMAIL_INDEX = { byUid: (st.byUid && typeof st.byUid === 'object') ? { ...st.byUid } : {} };
+  return EMAIL_INDEX;
+}
+async function emailIndexSave() {
+  await dbSaveAccount(EMAIL_INDEX_ID, { name: 'SYSTEM_EMAIL_INDEX', pw: '', state: { byUid: EMAIL_INDEX.byUid } });
+}
+function uidsForEmail(email) {
+  if (!EMAIL_INDEX) return [];
+  return Object.keys(EMAIL_INDEX.byUid).filter(u => EMAIL_INDEX.byUid[u] === email);
+}
+function emailCodeHash(key, code) {
+  return crypto.createHmac('sha256', SESSION_SECRET).update(`email-code:${key}:${code}`).digest();
+}
+// 짧은 서명 토큰 (가입용 이메일 증명 · 비밀번호 재설정)
+function signShortToken(obj, ttlMs) {
+  const payload = b64urlEncode(JSON.stringify({ ...obj, exp: Date.now() + ttlMs }));
+  const sig = b64urlEncode(crypto.createHmac('sha256', SESSION_SECRET).update('short:' + payload).digest());
+  return `${payload}.${sig}`;
+}
+function verifyShortToken(token, purpose) {
+  try {
+    const [payload, sig] = String(token || '').split('.');
+    if (!payload || !sig) return null;
+    const expect = b64urlEncode(crypto.createHmac('sha256', SESSION_SECRET).update('short:' + payload).digest());
+    const a = Buffer.from(sig); const b = Buffer.from(expect);
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+    const data = JSON.parse(Buffer.from(payload.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8'));
+    if (!data || data.p !== purpose || Number(data.exp || 0) < Date.now()) return null;
+    return data;
+  } catch (e) { return null; }
+}
+function mailConfigured() {
+  return Boolean(((process.env.SMTP_USER || '').trim() && (process.env.SMTP_PASS || '').trim()) || ((process.env.BREVO_API_KEY || '').trim() && (process.env.MAIL_FROM || '').trim()));
+}
+function encHeader(s) { return `=?UTF-8?B?${Buffer.from(String(s), 'utf8').toString('base64')}?=`; }
+function smtpSend({ host, port, user, pass, from, to, subject, text }) {
+  return new Promise((resolve, reject) => {
+    const body = Buffer.from(text, 'utf8').toString('base64').replace(/.{1,76}/g, '$&\r\n');
+    const msg = [
+      `From: ${encHeader('과외 학생 관리')} <${from}>`,
+      `To: <${to}>`,
+      `Subject: ${encHeader(subject)}`,
+      `Date: ${new Date().toUTCString()}`,
+      `Message-ID: <${crypto.randomBytes(12).toString('hex')}@student-manager>`,
+      'MIME-Version: 1.0',
+      'Content-Type: text/plain; charset=UTF-8',
+      'Content-Transfer-Encoding: base64',
+      '',
+      body
+    ].join('\r\n');
+    const steps = [
+      [null, 220],
+      ['EHLO student-manager', 250],
+      ['AUTH LOGIN', 334],
+      [Buffer.from(user).toString('base64'), 334],
+      [Buffer.from(pass).toString('base64'), 235],
+      [`MAIL FROM:<${from}>`, 250],
+      [`RCPT TO:<${to}>`, 250],
+      ['DATA', 354],
+      [msg + '\r\n.', 250],
+      ['QUIT', 221]
+    ];
+    let i = 0;
+    let buf = '';
+    let done = false;
+    const finish = (err) => { if (done) return; done = true; try { sock.end(); } catch (e) {} err ? reject(err) : resolve(true); };
+    const sock = tls.connect({ host, port, servername: host });
+    sock.setEncoding('utf8');
+    sock.setTimeout(20000, () => { sock.destroy(); finish(new Error('메일 서버 응답 시간 초과')); });
+    sock.on('error', (e) => finish(e));
+    sock.on('data', (chunk) => {
+      buf += chunk;
+      const lines = buf.split('\r\n');
+      const last = lines[lines.length - 2];
+      if (last === undefined || !/^\d{3} /.test(last)) return; // 여러 줄 응답이 끝날 때까지 기다림
+      buf = '';
+      const code = Number(last.slice(0, 3));
+      if (code !== steps[i][1]) { sock.destroy(); return finish(new Error(`메일 서버 거부(${code})`)); }
+      i++;
+      if (i >= steps.length) return finish();
+      sock.write(steps[i][0] + '\r\n');
+    });
+  });
+}
+async function sendMail(to, subject, text) {
+  const su = (process.env.SMTP_USER || '').trim();
+  const sp = (process.env.SMTP_PASS || '').replace(/\s+/g, '');
+  if (su && sp) {
+    return smtpSend({ host: (process.env.SMTP_HOST || 'smtp.gmail.com').trim(), port: Number(process.env.SMTP_PORT || 465), user: su, pass: sp, from: (process.env.MAIL_FROM || su).trim(), to, subject, text });
+  }
+  const bk = (process.env.BREVO_API_KEY || '').trim();
+  const from = (process.env.MAIL_FROM || '').trim();
+  if (bk && from) {
+    const r = await fetch('https://api.brevo.com/v3/smtp/email', {
+      method: 'POST',
+      headers: { 'api-key': bk, 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ sender: { name: '과외 학생 관리', email: from }, to: [{ email: to }], subject, textContent: text })
+    });
+    if (!r.ok) throw new Error(`메일 발송 실패(${r.status})`);
+    return true;
+  }
+  throw new Error('MAIL_NOT_CONFIGURED');
+}
+const EMAIL_PURPOSE_TEXT = { signup: '회원가입 이메일 확인', add: '이메일 주소 추가', recover: '아이디·비밀번호 찾기' };
+
+app.post('/api/email/send-code', async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const purpose = String((req.body && req.body.purpose) || '');
+  const email = normEmail(req.body && req.body.email);
+  if (!EMAIL_PURPOSE_TEXT[purpose]) return res.status(400).json({ ok: false, error: '잘못된 요청입니다.' });
+  if (!isValidEmail(email)) return res.status(400).json({ ok: false, error: '이메일 주소 형식을 확인해 주세요.' });
+  const ip = getClientIp(req);
+  if (!checkRateLimit(`mailip::${ip}`, 10, 60 * 60 * 1000) || !checkRateLimit(`mailto::${email}`, 4, 30 * 60 * 1000)) {
+    return res.status(429).json({ ok: false, error: '인증번호 요청이 너무 많습니다. 30분 뒤에 다시 시도해 주세요.' });
+  }
+  const key = `${purpose}:${email}`;
+  const prev = EMAIL_CODES.get(key);
+  if (prev && Date.now() - prev.lastSentAt < 60000) {
+    return res.status(429).json({ ok: false, error: '인증번호는 1분에 한 번만 받을 수 있습니다. 메일함(스팸함 포함)을 먼저 확인해 주세요.' });
+  }
+  await emailIndexLoad();
+  if (purpose === 'add') {
+    const u = requireAuth(req, res);
+    if (!u) return;
+    if (EMAIL_INDEX.byUid[u.uid]) return res.status(409).json({ ok: false, error: '이미 이메일 주소가 추가된 계정입니다.' });
+  }
+  if ((purpose === 'signup' || purpose === 'add') && uidsForEmail(email).length >= 5) {
+    return res.status(409).json({ ok: false, error: '이 이메일 주소에는 계정을 5개까지만 연결할 수 있습니다.' });
+  }
+  if (!mailConfigured()) return res.status(503).json({ ok: false, error: '이메일 발송이 아직 설정되지 않았습니다. 관리자에게 문의해 주세요.' });
+  // 찾기: 등록되지 않은 이메일이어도 같은 답을 돌려줌(가입 여부 노출 방지). 메일은 보내지 않음
+  if (purpose === 'recover' && uidsForEmail(email).length === 0) {
+    EMAIL_CODES.set(key, { hash: null, exp: Date.now() + 600000, tries: 0, lastSentAt: Date.now() });
+    return res.json({ ok: true, sentTo: maskEmail(email) });
+  }
+  const code = String(crypto.randomInt(0, 1000000)).padStart(6, '0');
+  EMAIL_CODES.set(key, { hash: emailCodeHash(key, code), exp: Date.now() + 600000, tries: 0, lastSentAt: Date.now() });
+  try {
+    await sendMail(email, `[과외 학생 관리] ${EMAIL_PURPOSE_TEXT[purpose]} 인증번호`, `${EMAIL_PURPOSE_TEXT[purpose]} 인증번호는 ${code} 입니다.\n\n10분 안에 화면에 입력해 주세요.\n직접 요청하지 않았다면 이 메일은 무시하셔도 됩니다.\n\nhttps://student-manager-0rsy.onrender.com`);
+  } catch (e) {
+    EMAIL_CODES.delete(key);
+    console.error('[mail]', e.message);
+    return res.status(502).json({ ok: false, error: '인증 메일을 보내지 못했습니다. 이메일 주소를 확인하고 잠시 후 다시 시도해 주세요.' });
+  }
+  res.json({ ok: true, sentTo: maskEmail(email) });
+});
+
+app.post('/api/email/verify-code', async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const purpose = String((req.body && req.body.purpose) || '');
+  const email = normEmail(req.body && req.body.email);
+  const code = String((req.body && req.body.code) || '').replace(/\D/g, '');
+  if (!EMAIL_PURPOSE_TEXT[purpose] || !isValidEmail(email)) return res.status(400).json({ ok: false, error: '잘못된 요청입니다.' });
+  if (code.length !== 6) return res.status(400).json({ ok: false, error: '인증번호 6자리를 입력해 주세요.' });
+  const key = `${purpose}:${email}`;
+  const ent = EMAIL_CODES.get(key);
+  if (!ent || ent.exp < Date.now()) { EMAIL_CODES.delete(key); return res.status(400).json({ ok: false, error: '인증번호가 만료되었습니다. 인증번호를 다시 받아 주세요.' }); }
+  if (ent.tries >= 5) { EMAIL_CODES.delete(key); return res.status(429).json({ ok: false, error: '5번 틀려서 인증번호가 무효가 되었습니다. 다시 받아 주세요.' }); }
+  ent.tries++;
+  const good = ent.hash && crypto.timingSafeEqual(ent.hash, emailCodeHash(key, code));
+  if (!good) return res.status(400).json({ ok: false, error: `인증번호가 일치하지 않습니다. (남은 기회 ${5 - ent.tries}번)` });
+  EMAIL_CODES.delete(key);
+  await emailIndexLoad();
+  if (purpose === 'signup') {
+    return res.json({ ok: true, emailProof: signShortToken({ p: 'signup', email }, 30 * 60000) });
+  }
+  if (purpose === 'add') {
+    const u = requireAuth(req, res);
+    if (!u) return;
+    if (EMAIL_INDEX.byUid[u.uid]) return res.status(409).json({ ok: false, error: '이미 이메일 주소가 추가된 계정입니다.' });
+    EMAIL_INDEX.byUid[u.uid] = email;
+    await emailIndexSave();
+    return res.json({ ok: true, email: maskEmail(email) });
+  }
+  // recover: 이 이메일에 연결된 아이디 목록 + 15분짜리 재설정 토큰
+  return res.json({ ok: true, userIds: uidsForEmail(email), resetToken: signShortToken({ p: 'reset', email }, 15 * 60000) });
+});
+
+app.post('/api/email/reset-password', async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  if (!checkRateLimit(`pwreset::${getClientIp(req)}`, 10, 60 * 60 * 1000)) return res.status(429).json({ ok: false, error: '요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.' });
+  const tok = verifyShortToken(req.body && req.body.resetToken, 'reset');
+  if (!tok) return res.status(400).json({ ok: false, error: '인증 시간이 지났습니다. 처음부터 다시 진행해 주세요.' });
+  const userId = String((req.body && req.body.userId) || '').trim();
+  const newPw = String((req.body && req.body.newPw) || '');
+  if (newPw.length < 4) return res.status(400).json({ ok: false, error: '새 비밀번호는 4자 이상 입력해 주세요.' });
+  await emailIndexLoad();
+  if (!uidsForEmail(tok.email).includes(userId)) return res.status(403).json({ ok: false, error: '이 이메일에 연결된 아이디가 아닙니다.' });
+  const acc = await dbGetAccount(userId);
+  if (!acc) return res.status(404).json({ ok: false, error: '계정을 찾을 수 없습니다.' });
+  await dbSaveAccount(userId, { name: acc.name, pw: hashPasswordScrypt(newPw), state: acc.state || {} });
+  res.json({ ok: true });
+});
+
+app.get('/api/email/status', async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const u = requireAuth(req, res);
+  if (!u) return;
+  await emailIndexLoad();
+  const e = EMAIL_INDEX.byUid[u.uid];
+  res.json({ ok: true, hasEmail: Boolean(e), email: e ? maskEmail(e) : '', mailReady: mailConfigured() });
+});
+
 app.get('/api/state/:userId', async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   const { userId } = req.params;
@@ -751,27 +994,18 @@ app.get('/api/state/:userId', async (req, res) => {
   res.json({ ok: true, name: acc.name, state: acc.state || {}, forceLogout: false });
 });
 
-const ANIME_ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#6366f1"/>
-      <stop offset="55%" stop-color="#8b5cf6"/>
-      <stop offset="100%" stop-color="#ec4899"/>
-    </linearGradient>
-  </defs>
-  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
-  <rect x="76" y="102" width="360" height="248" rx="34" fill="#eef2ff" stroke="#1e1b4b" stroke-width="18"/>
+const ANIME_ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#9d8cff"/><stop offset="100%" stop-color="#6553e0"/></linearGradient></defs><rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <rect x="76" y="102" width="360" height="248" rx="34" fill="#f4f1ff" stroke="#1e1838" stroke-width="18"/>
   <rect x="104" y="130" width="304" height="178" rx="18" fill="#ffffff"/>
-  <rect x="126" y="152" width="122" height="132" rx="14" fill="#e0e7ff" stroke="#4f46e5" stroke-width="8"/>
-  <line x1="148" y1="184" x2="226" y2="184" stroke="#4f46e5" stroke-width="10" stroke-linecap="round"/>
-  <line x1="148" y1="214" x2="212" y2="214" stroke="#6366f1" stroke-width="10" stroke-linecap="round"/>
-  <line x1="148" y1="244" x2="198" y2="244" stroke="#818cf8" stroke-width="10" stroke-linecap="round"/>
-  <rect x="274" y="220" width="28" height="64" rx="8" fill="#34d399"/>
-  <rect x="316" y="190" width="28" height="94" rx="8" fill="#f472b6"/>
-  <rect x="358" y="162" width="28" height="122" rx="8" fill="#6366f1"/>
-  <path d="M220 350h72l16 46H204z" fill="#c7d2fe" stroke="#1e1b4b" stroke-width="14" stroke-linejoin="round"/>
-  <line x1="166" y1="404" x2="346" y2="404" stroke="#1e1b4b" stroke-width="18" stroke-linecap="round"/>
-  <path d="M426 62l10 24 24 10-24 10-10 24-10-24-24-10 24-10z" fill="#fde047"/>
+  <rect x="126" y="152" width="122" height="132" rx="14" fill="#eeeaff" stroke="#6553e0" stroke-width="8"/>
+  <line x1="148" y1="184" x2="226" y2="184" stroke="#6553e0" stroke-width="10" stroke-linecap="round"/>
+  <line x1="148" y1="214" x2="212" y2="214" stroke="#7c6cf2" stroke-width="10" stroke-linecap="round"/>
+  <line x1="148" y1="244" x2="198" y2="244" stroke="#a99bff" stroke-width="10" stroke-linecap="round"/>
+  <rect x="274" y="220" width="28" height="64" rx="8" fill="#4fc3f7"/>
+  <rect x="316" y="190" width="28" height="94" rx="8" fill="#a99bff"/>
+  <rect x="358" y="162" width="28" height="122" rx="8" fill="#6553e0"/>
+  <path d="M220 350h72l16 46H204z" fill="#dcd5ff" stroke="#1e1838" stroke-width="14" stroke-linejoin="round"/>
+  <line x1="166" y1="404" x2="346" y2="404" stroke="#1e1838" stroke-width="18" stroke-linecap="round"/>
 </svg>`;
 
 app.use((req, res, next) => {
@@ -957,16 +1191,17 @@ app.get('/ads.txt', (req, res) => {
   res.send('google.com, pub-2857484634759539, DIRECT, f08c47fec0942fa0\n');
 });
 
-app.get('/favicon.ico', (req, res) => { res.redirect(302, '/icon-192.png?v=6'); });
+app.get('/favicon.ico', (req, res) => { res.redirect(301, '/icon-192.png?v=7'); });
 
 app.get('/icon.svg', (req, res) => {
   res.setHeader('Content-Type', 'image/svg+xml; charset=utf-8');
-  res.setHeader('Cache-Control', 'public, max-age=3600');
+  res.setHeader('Cache-Control', req.query.v ? 'public, max-age=31536000, immutable' : 'public, max-age=86400');
   res.send(ANIME_ICON_SVG);
 });
 
-app.get(['/icon-192.png', '/icon-512.png'], (req, res, next) => {
-  res.setHeader('Cache-Control', 'public, max-age=0, must-revalidate');
+// 아이콘: 주소에 버전(?v=)이 붙어 있으면 1년 캐시(바뀔 때는 버전을 올림) → 재방문·설치 앱이 아이콘을 다시 받지 않음(대역폭 절약)
+app.get(['/icon-192.png', '/icon-512.png', '/icon-maskable-512.png', '/apple-touch-icon.png'], (req, res, next) => {
+  res.setHeader('Cache-Control', req.query.v ? 'public, max-age=31536000, immutable' : 'public, max-age=86400');
   next();
 });
 
@@ -974,20 +1209,21 @@ app.get('/manifest.json', (req, res) => {
   res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
   res.setHeader('Cache-Control', 'public, max-age=0, must-revalidate');
   res.json({
-    id: '/?v=6',
+    id: '/?v=6', // 설치된 앱의 정체성 — 바꾸면 다른 앱으로 인식되므로 그대로 둠 (아이콘은 아래 주소 버전으로 갱신)
     name: '학생관리 - 과외 관리',
     short_name: '학생관리',
     description: '과외 학생 글 첨삭 요약, 진도, 출결, 학부모 안내 통합 앱',
     start_url: '/',
     scope: '/',
     display: 'standalone',
-    background_color: '#f8fafc',
-    theme_color: '#6366f1',
-    related_applications: [{ platform: 'webapp', url: 'https://student-manager-0rsy.onrender.com/manifest.json?v=6' }],
+    background_color: '#f6f4fe',
+    theme_color: '#6553e0',
+    related_applications: [{ platform: 'webapp', url: 'https://student-manager-0rsy.onrender.com/manifest.json?v=7' }],
     icons: [
-      { src: '/icon-192.png?v=6', sizes: '192x192', type: 'image/png', purpose: 'any maskable' },
-      { src: '/icon-512.png?v=6', sizes: '512x512', type: 'image/png', purpose: 'any maskable' },
-      { src: '/icon.svg?v=6', sizes: 'any', type: 'image/svg+xml' }
+      { src: '/icon-192.png?v=7', sizes: '192x192', type: 'image/png', purpose: 'any' },
+      { src: '/icon-512.png?v=7', sizes: '512x512', type: 'image/png', purpose: 'any' },
+      { src: '/icon-maskable-512.png?v=7', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+      { src: '/icon.svg?v=7', sizes: 'any', type: 'image/svg+xml', purpose: 'any' }
     ]
   });
 });
@@ -2637,7 +2873,7 @@ async function runHighQualityKoreanMockJob(jobId, { title, elective, userPrompt,
   const job = KOREAN_MOCK_JOBS[jobId];
   const partJobStartedAt = Date.now();
   // 클라이언트의 전체 제작 마감(9분) — 마감이 가까우면 선택 단계(지문 재출제·두 번째 보충·다시 풀기 검토)를 건너뛰어 10분 안에 끝냄
-  const partDeadlineAt = Math.min(partJobStartedAt + 420000, Number(deadlineAt) > partJobStartedAt ? Number(deadlineAt) : Infinity);
+  const partDeadlineAt = Math.min(partJobStartedAt + 540000, Number(deadlineAt) > partJobStartedAt ? Number(deadlineAt) : Infinity);
   const partTimeLeft = () => partDeadlineAt - Date.now();
   try {
   const updateJob = (pct, msg) => {
@@ -2674,7 +2910,7 @@ ${setText}`;
     const r = await callGeminiWithFallback(apiKey, {
       _skipDiscover: true,
       _noAux: true, // 품질 낮은 무료 보조 엔진의 풀이는 틀린 확인 목록만 만들어 쓰지 않음
-      _preferGemma: true, // Gemini 하루 한도(요청 수 적음)는 출제용으로 아끼고, 검토 풀이는 한도가 넉넉한 Gemma부터
+      // Gemma로 검토하지 않음: 검토 요청은 지문 전체를 보내 Gemma 분당 토큰 한도를 크게 잡아먹어 다른 파트 출제가 실패했음
       _onModelStatus: (m) => { if (onStatus) onStatus(m); }, // 한도 대기 중에도 진행 상황을 갱신
       _budgetMs: Math.max(40000, Math.min(100000, partTimeLeft() - 20000)), // 마감까지 남은 시간 안에서 · 시작 270초 이내 + 100초(+시도 1회 초과분) → 클라이언트 파트 대기 480초 안에 끝남
       _reqTimeoutMs: 70000,
@@ -3042,6 +3278,7 @@ ${userPrompt || '2027학년도 수능 국어와 동등한 최고 난이도·완�
               job.updatedAt = Date.now();
             }
           },
+          _deadlineAt: partDeadlineAt,
           contents: [{ parts: [{ text: promptText }] }],
           generationConfig: genCfg
         },
@@ -3215,6 +3452,22 @@ ${existingSummary}
         ]);
         pRes = [...(Array.isArray(resA) ? resA : []), ...(Array.isArray(resB) ? resB : [])];
       }
+      // 독서·문학 파트가 통째로 실패하면 지문 세트 단위로 나눠 차례로 다시 출제
+      // (한 번에 지문 2개+문항 8~9개는 응답이 길어 무료 모델이 잘리거나 분당 한도에 걸리기 쉬움 → 짧게 나누면 훨씬 잘 나옴)
+      const SET_SPLITS = { p1: [[1, 3], [4, 9]], p2: [[10, 13], [14, 17]], p3_lit1: [[18, 21], [22, 26]], p4_lit2: [[27, 30], [31, 34]] };
+      if (SET_SPLITS[partKey] && (!Array.isArray(pRes) || pRes.length === 0) && partTimeLeft() > 90000) {
+        const merged = [];
+        for (const [a, b] of SET_SPLITS[partKey]) {
+          if (partTimeLeft() < 60000) break;
+          updateJob(50, `${pName} 세트별로 나눠 다시 출제 중 (${a}~${b}번)...`);
+          const subDesc = `${pDesc}\n[이번 요청 범위] 위 설명 중 ${a}~${b}번 세트 하나만 출제하세요. 반드시 ${a}~${b}번(${b - a + 1}문항)만 출력하고 다른 번호는 쓰지 마세요.`;
+          try {
+            const part = await draftAndRefinePart(`${pName} ${a}~${b}번`, subDesc, `${a}~${b}번`, 0, partShard);
+            (Array.isArray(part) ? part : []).forEach(p => merged.push(p));
+          } catch (se) {}
+        }
+        if (merged.length) pRes = merged;
+      }
       updateJob(70, `${pName} 누락 문항 검수 중...`);
       pRes = await ensureRangeComplete(pName, pRes, sNo, eNo, pDesc);
       if (!Array.isArray(pRes) || pRes.length === 0) {
@@ -3251,7 +3504,7 @@ ${existingSummary}
       try { kiceRememberTopics(examPlan, partKey, pRes); } catch (te) {}
       // 무료 '다시 풀기' 검토: 파트 시작 270초 이내일 때만 (검토 예산 100초 → 클라이언트 파트 대기 8분 안) (넘치면 건너뛰고 "검토 못 함"으로 표시)
       // Gemini가 한도(429) 쿨다운 중이면 건너뜀 — 검토 호출이 다른 파트의 출제 한도를 잡아먹지 않게
-      if (Date.now() - partJobStartedAt < 270000 && partTimeLeft() > 100000 && (gemmaAnyModelReady() || geminiAnyModelReady())) {
+      if (Date.now() - partJobStartedAt < 270000 && partTimeLeft() > 100000 && geminiAnyModelReady()) {
         updateJob(90, `${pName} 다시 풀기 검토 중 (정답 키 없이 직접 풀이)...`);
         try { await selfSolveCheck(pRes, (m) => updateJob(90, `${pName} 다시 풀기 검토 — ${m}`)); } catch (se) {}
       }
@@ -4421,7 +4674,7 @@ app.get('/api/health', async (req, res) => {
   }
   const hasOpenRouter = Boolean((process.env.OPENROUTER_API_KEY || '').trim());
   const hasGitHubModels = process.env.GITHUB_MODELS_ENABLE === '1' && Boolean((process.env.GITHUB_MODELS_TOKEN || process.env.GITHUB_TOKEN || '').trim());
-  res.json({ ok: true, appVersion: 'v178', hasApiKey, hasOpenRouter, hasGitHubModels, hasAnthropic: Boolean(getAnthropicKey()), claudeGenModel: getAnthropicKey() ? CLAUDE_GEN_MODEL : '', hasSupabase: Boolean(sb), supabaseOk, supabaseError });
+  res.json({ ok: true, appVersion: 'v179', hasApiKey, hasOpenRouter, hasGitHubModels, hasAnthropic: Boolean(getAnthropicKey()), claudeGenModel: getAnthropicKey() ? CLAUDE_GEN_MODEL : '', hasSupabase: Boolean(sb), supabaseOk, supabaseError });
 });
 
 let CACHED_DISCOVERED_MODELS = { ts: 0, list: [] };
@@ -4559,6 +4812,39 @@ function gemmaCleanJsonText(t) {
   if (a >= 0 && b > a) s = s.slice(a, b + 1);
   return s;
 }
+// Gemma 분당 한도 관리: 무료 등급은 모델마다 분당 입력 토큰(약 15,000)·동시 요청이 제한됨.
+// 요청 전에 최근 60초 사용량을 보고, 넘칠 것 같으면 429를 맞기 전에 기다렸다 보냄.
+const GEMMA_TPM = Number(process.env.GEMMA_TPM || 13000);
+const GEMMA_MAX_ACTIVE = Number(process.env.GEMMA_MAX_ACTIVE || 2);
+const GEMMA_USAGE = {}; // { 모델: [{ t, tokens }] }
+const GEMMA_ACTIVE = {}; // { 모델: 진행 중 요청 수 }
+function gemmaEstimateTokens(reqBody) {
+  let chars = 0;
+  ((reqBody && reqBody.contents) || []).forEach(c => (c.parts || []).forEach(p => { chars += String(p.text || '').length; }));
+  // 한글은 글자당 토큰이 많아 넉넉히 잡음 (부족하게 잡으면 429)
+  return Math.ceil(chars / 1.5) + 200;
+}
+async function gemmaAcquire(model, tokens, waitUntil, onStatus) {
+  const need = Math.min(tokens, GEMMA_TPM);
+  for (;;) {
+    const now = Date.now();
+    const list = (GEMMA_USAGE[model] = (GEMMA_USAGE[model] || []).filter(u => now - u.t < 60000));
+    const used = list.reduce((a, u) => a + u.tokens, 0);
+    const active = GEMMA_ACTIVE[model] || 0;
+    if (active < GEMMA_MAX_ACTIVE && (used + need <= GEMMA_TPM || (used === 0 && active === 0))) {
+      GEMMA_ACTIVE[model] = active + 1;
+      list.push({ t: now, tokens: need });
+      return true;
+    }
+    if (now > waitUntil) return false;
+    // 가장 오래된 사용분이 60초 창에서 빠질 때까지(또는 진행 중 요청이 끝날 때까지) 기다림
+    const waitMs = list.length ? Math.max(1000, 60000 - (now - list[0].t) + 300) : 2000;
+    if (onStatus) onStatus(`무료 AI(Gemma) 분당 한도 차례 기다리는 중 (약 ${Math.ceil(Math.min(waitMs, 60000) / 1000)}초)...`);
+    await new Promise(r => setTimeout(r, Math.min(3000, waitMs)));
+  }
+}
+function gemmaRelease(model) { GEMMA_ACTIVE[model] = Math.max(0, (GEMMA_ACTIVE[model] || 0) - 1); }
+
 // opts: { onStreamProgress, onModelStatus, deadlineAt }
 async function callGemmaWithFallback(apiKey, cleanBody, opts = {}) {
   const errors = [];
@@ -4587,7 +4873,14 @@ async function callGemmaWithFallback(apiKey, cleanBody, opts = {}) {
   const models = (await discoverGemmaModels(apiKey)).filter(m => !BAD_GEMINI_MODELS.has(m));
   const deadlineAt = Number(opts.deadlineAt || (Date.now() + 170000));
   const isLive = (m) => !(GEMMA_DAY_EXHAUSTED[m] > Date.now()) && !BAD_GEMINI_MODELS.has(m);
+  const estTokens = gemmaEstimateTokens(reqBody);
   const tryOne = async (model) => {
+    // 분당 토큰 한도를 넘기지 않도록 차례를 기다렸다 보냄 (5개 파트가 한꺼번에 몰려 429로 실패하던 문제)
+    const got = await gemmaAcquire(model, estTokens, deadlineAt - 40000, opts.onModelStatus);
+    if (!got) { errors.push(`${model}: 분당 한도 대기 시간 초과`); return null; }
+    try { return await tryOneInner(model); } finally { gemmaRelease(model); }
+  };
+  const tryOneInner = async (model) => {
     const left = deadlineAt - Date.now();
     if (left < 25000) { errors.push(`${model}: 시간 부족`); return null; }
     const ctrl = new AbortController();
@@ -4658,8 +4951,8 @@ async function callGemmaWithFallback(apiKey, cleanBody, opts = {}) {
     const ok = await tryOne(m);
     if (ok) return ok;
   }
-  // 2) 분당 한도로 쉬는 모델은 가장 빨리 풀리는 것을 최대 2번 기다렸다 재시도
-  for (let w = 0; w < 2; w++) {
+  // 2) 분당 한도로 쉬는 모델은 가장 빨리 풀리는 것을 기다렸다 재시도 (마감 안에서 최대 6번 — 분당 한도는 1분이면 풀림)
+  for (let w = 0; w < 6; w++) {
     const m = models.filter(x => isLive(x) && GEMMA_COOLDOWN_UNTIL[x] > Date.now()).sort((a, b) => GEMMA_COOLDOWN_UNTIL[a] - GEMMA_COOLDOWN_UNTIL[b])[0];
     if (!m) break;
     const wait = GEMMA_COOLDOWN_UNTIL[m] - Date.now();
@@ -4972,6 +5265,9 @@ async function callGeminiWithFallback(apiKey, bodyObj, mode = 'vision') {
   const onModelStatus = typeof (bodyObj && bodyObj._onModelStatus) === 'function' ? bodyObj._onModelStatus : null;
   delete cleanBaseBody._onModelStatus;
   delete cleanBaseBody._forceNonSse;
+  // 파트 마감 시각(있으면): Gemma 차례 대기·재시도를 이 시각까지 이어 감
+  const extDeadlineAt = Number(bodyObj && bodyObj._deadlineAt) || 0;
+  delete cleanBaseBody._deadlineAt;
 
   const tryModel = (model) => (onStreamProgress ? enqueueGeminiTask(() => _tryModelExec(model)) : _tryModelExec(model));
   const _tryModelExec = async (model) => {
@@ -5193,11 +5489,11 @@ async function callGeminiWithFallback(apiKey, bodyObj, mode = 'vision') {
   }
 
   // Gemini가 모두 실패(특히 하루 한도 소진)하면 같은 키의 Gemma로 — 별도 무료 한도라 OpenRouter보다 안정적
-  if (!hasBinaryInput && !gemmaTriedFirst && Date.now() - startedAt < budgetMs + 60000) {
+  if (!hasBinaryInput && !noAux && !gemmaTriedFirst && (extDeadlineAt > Date.now() + 60000 || Date.now() - startedAt < budgetMs + 60000)) {
     try {
       const gm = await callGemmaWithFallback(apiKey, cleanBaseBody, {
         onStreamProgress, onModelStatus,
-        deadlineAt: Date.now() + (onStreamProgress ? 170000 : 90000)
+        deadlineAt: extDeadlineAt > Date.now() + 60000 ? extDeadlineAt : Date.now() + (onStreamProgress ? 170000 : 90000)
       });
       if (gm && gm.text) { if (onStreamProgress) onStreamProgress(gm.text.length); return gm; }
       if (gm && gm.error) errors.push(gm.error);
@@ -5680,6 +5976,10 @@ app.get('/api/admin/accounts', async (req, res) => {
 app.delete('/api/admin/accounts/:targetId', async (req, res) => {
   if (!requireAdmin(req, res)) return;
   await dbDeleteAccount(req.params.targetId);
+  try {
+    await emailIndexLoad();
+    if (EMAIL_INDEX.byUid[req.params.targetId]) { delete EMAIL_INDEX.byUid[req.params.targetId]; await emailIndexSave(); }
+  } catch (e) {}
   res.json({ ok: true });
 });
 
