@@ -92,6 +92,11 @@ def audit_server_js(server_path: str) -> dict:
         "admin_auth_guard": "requireAdmin" in code,
         "scrypt_password_hash": "hashPasswordScrypt" in code,
         "ssrf_pdf_guard": "isSafePublicPdfUrl" in code,
+        "ssrf_dns_redirect_guard": "lookup: safePublicLookup" in code and "isPrivateOrReservedIp" in code,
+        "empty_password_blocked": "if (!s || !inp) return false" in code,
+        "pdf_proxy_auth_and_limits": bool(re.search(r"app\.get\('/api/pdf-proxy'[\s\S]{0,400}?requireAuth\(req, res\)", code))
+            and "pdfproxy::" in code and "looksLikePdf(" in code and "PDF_PROXY_MAX_BYTES" in code,
+        "claude_review_admin_guard": bool(re.search(r"app\.post\('/api/korean-mock-generate/claude-review'[\s\S]{0,200}?requireAdmin\(req, res\)", code)),
         "rate_limiter": "checkRateLimit" in code,
         "cors_allowlist": "student-manager-0rsy" in code,
     }

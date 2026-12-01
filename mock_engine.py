@@ -199,6 +199,95 @@ def load_from_local_bank(part_key: str, elective: str) -> list:
                 q["answer"] = circ[new_idx]
     return chosen
 
+KICE_3PT_TARGETS = {6, 8, 12, 17, 21, 25, 30, 34, 39, 44}
+CIRC = ["①", "②", "③", "④", "⑤"]
+NON_KICE_STEM_PATTERNS = (
+    (re.compile(r"가장\s*적절하지\s*않은"), "'가장 적절하지 않은' → '적절하지 않은'"),
+    (re.compile(r"(?<![윗])위\s?글(?=[을의에은과로를\s])"), "'위 글' → '윗글'"),
+    (re.compile(r"알맞(?:은|지)"), "'알맞은' → '적절한'"),
+)
+ATTR_LINE_RE = re.compile(r"^\s*[―\-–—]\s*.*「.*」")
+
+
+def _is_fixed_order(q: dict) -> bool:
+    stem = str(q.get("stem") or "")
+    if "바꿔 쓰기" in stem or re.search(r"바꿔\s*쓰기", stem):
+        return True
+    ch = [re.sub(r"^\s*[①②③④⑤]\s*", "", str(c)).strip() for c in (q.get("choices") or [])]
+    if len(ch) != 5:
+        return True
+    for seq in (("ⓐ", "ⓑ", "ⓒ", "ⓓ", "ⓔ"), ("㉠", "㉡", "㉢", "㉣", "㉤")):
+        if all(c.startswith(seq[i]) for i, c in enumerate(ch)):
+            return True
+    return all(re.match(r"^[ㄱ-ㅁ](?:\s*,\s*[ㄱ-ㅁ])*$", c) for c in ch)
+
+
+def audit_kice_conformity(passages: list) -> dict:
+    """실제 평가원 기출 대비 형식 정합성: 발문 표현, 부정 발문 비율, 정답 분포·연속, 3점 배치, 세트별 <보기> 수."""
+    warnings = []
+    qs = []
+    for p in passages or []:
+        for q in p.get("questions") or []:
+            try:
+                qs.append((int(q.get("no") or 0), q))
+            except (TypeError, ValueError):
+                continue
+    qs.sort(key=lambda x: x[0])
+    if not qs:
+        return {"score": 0, "warnings": ["문항 없음"], "negativeRatio": 0, "maxStreak": 0}
+
+    for no, q in qs:
+        stem = str(q.get("stem") or "")
+        for pat, msg in NON_KICE_STEM_PATTERNS:
+            if pat.search(stem):
+                warnings.append(f"{no}번 발문: 비기출 표현({msg})")
+        if no <= 34 and re.search(r"옳(?:은|지)", stem):
+            warnings.append(f"{no}번 발문: 공통과목에 '옳은' 대신 '적절한' 사용")
+        if not re.search(r"\?\s*$", stem.replace("[3점]", "").strip()):
+            warnings.append(f"{no}번 발문: 물음표(?)로 끝나지 않음")
+
+    neg = sum(1 for _, q in qs if re.search(r"적절하지\s*않은|일치하지\s*않는|않은\s*것은", str(q.get("stem") or "")))
+    neg_ratio = round(neg / len(qs) * 100, 1)
+    if len(qs) >= 20 and not (30.0 <= neg_ratio <= 65.0):
+        warnings.append(f"부정 발문 비율 {neg_ratio}% (기출 40~55% 권장)")
+
+    answers = [str(q.get("answer") or "").strip() for _, q in qs]
+    max_streak = streak = 0
+    prev = None
+    for a in answers:
+        streak = streak + 1 if a == prev and a in CIRC else 1
+        prev = a
+        max_streak = max(max_streak, streak)
+    if max_streak >= 3:
+        warnings.append(f"같은 정답 번호 {max_streak}연속 (기출은 3연속 거의 없음)")
+    if len(qs) == 45:
+        dist = {c: answers.count(c) for c in CIRC}
+        lo, hi = min(dist.values()), max(dist.values())
+        if lo < 7 or hi > 11:
+            warnings.append(f"정답 분포 불균형 {dist} (번호별 7~11개 권장)")
+        three = sorted(no for no, q in qs if int(q.get("points") or 2) == 3)
+        if len(three) != 10:
+            warnings.append(f"3점 문항 {len(three)}개 (기출 10개)")
+        off = [n for n in three if n not in KICE_3PT_TARGETS]
+        if off:
+            warnings.append(f"3점 위치가 <보기> 적용·감상 문항과 다름: {off}")
+
+    for (s, e, need) in ((1, 3, 1), (4, 9, 2), (10, 13, 1), (14, 17, 1), (18, 21, 1), (27, 30, 1), (31, 34, 1)):
+        cnt = sum(1 for no, q in qs if s <= no <= e and str(q.get("box") or "").strip())
+        if any(s <= no <= e for no, _ in qs) and cnt < need:
+            warnings.append(f"[{s}~{e}] <보기> 문항 {cnt}개 (기출 {need}개 이상)")
+
+    for no, q in qs:
+        ch = [re.sub(r"^\s*[①②③④⑤]\s*", "", str(c)) for c in (q.get("choices") or [])]
+        if len(ch) == 5 and not _is_fixed_order(q):
+            lens = [len(c) for c in ch]
+            if min(lens) > 0 and max(lens) / max(1, min(lens)) > 2.6 and max(lens) > 30:
+                warnings.append(f"{no}번: 선지 길이 편차 과다({min(lens)}~{max(lens)}자)")
+
+    score = max(0, 100 - len(warnings) * 3)
+    return {"score": score, "warnings": warnings[:25], "negativeRatio": neg_ratio, "maxStreak": max_streak}
+
+
 def audit_korean_mock_quality(passages: list) -> dict:
     warnings = []
     present_nos = set()
@@ -206,7 +295,10 @@ def audit_korean_mock_quality(passages: list) -> dict:
     for p in passages or []:
         body = str(p.get("body") or "")
         rng = str(p.get("range") or "")
-        if any(bad in body for bad in ("창작 재구성", "계열 재구성", "계열 창작", "계열,")):
+        attr_lines = [ln for ln in body.split("\n") if ATTR_LINE_RE.match(ln)]
+        if any(bad in body for bad in ("창작 재구성", "계열 재구성", "계열 창작", "계열,")) or any(
+            re.search(r"계열|창작|재구성", ln.split("「")[0]) for ln in attr_lines
+        ):
             warnings.append(f"{rng}: 문학 출처에 '계열/창작 재구성' 표기 금지")
         if ("18~21" in rng or "27~30" in rng) and len(body) < 1850:
             warnings.append(f"{rng}: 소설 분량 미달({len(body)}자 < 1,850자)")
@@ -250,10 +342,12 @@ def audit_korean_mock_quality(passages: list) -> dict:
     if missing:
         warnings.append(f"누락 문항: {missing}")
     score = max(0, 100 - len(warnings) * 4 - len(missing) * 3)
+    kice = audit_kice_conformity(passages)
     c_metrics = run_c_fast_qa(json.dumps(passages, ensure_ascii=False))
     return {
         "ok": True,
         "score": score,
+        "kiceConformity": kice,
         "cMetrics": c_metrics,
         "totalQuestions": len(present_nos),
         "missing": missing,

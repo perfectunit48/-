@@ -174,18 +174,84 @@ function requireAdmin(req, res) {
   return u;
 }
 
+const dnsMod = require('dns');
+const netMod = require('net');
+
+// 사설·루프백·링크로컬·메타데이터·예약 대역 판정 (IPv4 / IPv6 / IPv4-mapped IPv6)
+function isPrivateOrReservedIp(rawIp) {
+  let addr = String(rawIp || '').trim().toLowerCase().replace(/^\[|\]$/g, '');
+  const zoneIdx = addr.indexOf('%');
+  if (zoneIdx >= 0) addr = addr.slice(0, zoneIdx);
+  const fam = netMod.isIP(addr);
+  if (fam === 4) {
+    const [a, b, c] = addr.split('.').map(Number);
+    if (a === 0 || a === 10 || a === 127) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true;          // CGNAT
+    if (a === 169 && b === 254) return true;                     // 링크로컬·클라우드 메타데이터
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 192 && b === 0 && (c === 0 || c === 2)) return true;
+    if (a === 198 && (b === 18 || b === 19)) return true;
+    if (a === 198 && b === 51 && c === 100) return true;
+    if (a === 203 && b === 0 && c === 113) return true;
+    if (a >= 224) return true;                                   // 멀티캐스트·예약·브로드캐스트
+    return false;
+  }
+  if (fam === 6) {
+    if (addr === '::' || addr === '::1') return true;
+    const mappedDot = addr.match(/^::(?:ffff:(?:0{1,4}:)?)?(\d{1,3}(?:\.\d{1,3}){3})$/);
+    if (mappedDot) return isPrivateOrReservedIp(mappedDot[1]);
+    const mappedHex = addr.match(/^::ffff:(?:0{1,4}:)?([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
+    if (mappedHex) {
+      const hi = parseInt(mappedHex[1], 16);
+      const lo = parseInt(mappedHex[2], 16);
+      return isPrivateOrReservedIp(`${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`);
+    }
+    const first = parseInt(addr.split(':')[0] || '0', 16) || 0;
+    if ((first & 0xfe00) === 0xfc00) return true;                // fc00::/7 ULA
+    if ((first & 0xffc0) === 0xfe80) return true;                // fe80::/10 링크로컬
+    if ((first & 0xffc0) === 0xfec0) return true;                // fec0::/10 사이트로컬
+    if ((first & 0xff00) === 0xff00) return true;                // 멀티캐스트
+    if (first === 0x2002) return true;                           // 6to4 (내부 IPv4 내장 가능)
+    if (/^64:ff9b:/.test(addr)) return true;                     // NAT64
+    if (/^2001:(?:0{1,4})?:/.test(addr) || /^2001:db8:/.test(addr)) return true; // Teredo·문서용
+    return false;
+  }
+  return true; // IP 형식이 아니면 안전하다고 볼 수 없음
+}
+
 function isSafePublicPdfUrl(rawUrl) {
   try {
     const u = new URL(String(rawUrl || '').trim());
     if (u.protocol !== 'http:' && u.protocol !== 'https:') return false;
-    const host = u.hostname.toLowerCase();
-    if (!host || host === 'localhost' || host.endsWith('.local') || host === '0.0.0.0' || host === '::1') return false;
-    if (/^(127\.|10\.|192\.168\.|169\.254\.|0\.)/.test(host)) return false;
-    if (/^172\.(1[6-9]|2\d|3[0-1])\./.test(host)) return false;
+    if (u.username || u.password) return false;
+    const host = u.hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
+    if (!host) return false;
+    if (netMod.isIP(host)) return !isPrivateOrReservedIp(host);
+    if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') ||
+        host.endsWith('.internal') || host.endsWith('.lan') || host.endsWith('.home.arpa') ||
+        !host.includes('.')) return false;
     return true;
   } catch (e) {
     return false;
   }
+}
+
+// DNS 해석 결과까지 검사하는 lookup (도메인 → 사설 IP, DNS 리바인딩 차단). 검증한 주소로만 접속합니다.
+function safePublicLookup(hostname, options, callback) {
+  if (typeof options === 'function') { callback = options; options = {}; }
+  const opts = (options && typeof options === 'object') ? options : { family: options };
+  dnsMod.lookup(hostname, { ...opts, all: true }, (err, addrs) => {
+    if (err) return callback(err);
+    const list = Array.isArray(addrs) ? addrs : [];
+    if (!list.length || list.some(a => isPrivateOrReservedIp(a && a.address))) {
+      const e = new Error('SSRF 차단: 사설/예약 IP로 해석되는 호스트입니다.');
+      e.code = 'ESSRFBLOCKED';
+      return callback(e);
+    }
+    if (opts.all) return callback(null, list);
+    return callback(null, list[0].address, list[0].family);
+  });
 }
 
 function getClientIp(req) {
@@ -216,7 +282,7 @@ function hashPasswordScrypt(pw) {
 function verifyPasswordSafe(stored, input) {
   const s = String(stored || '');
   const inp = String(input || '');
-  if (!s) return true;
+  if (!s || !inp) return false;
   if (s.startsWith('scrypt$')) {
     const parts = s.split('$');
     if (parts.length !== 3) return false;
@@ -291,7 +357,6 @@ app.get('/sw.js', (req, res) => {
   res.setHeader('Surrogate-Control', 'no-store');
   res.sendFile(path.join(__dirname, 'public', 'sw.js'));
 });
-app.use(express.static(path.join(__dirname, 'public'), { index: false, maxAge: '7d' }));
 let CACHED_INDEX_RAW = null;
 let CACHED_INDEX_BR = null;
 let CACHED_INDEX_GZ = null;
@@ -315,7 +380,7 @@ let CACHED_INDEX_GZ = null;
 })();
 
 app.get(['/', '/index.html'], (req, res) => {
-  const etag = '"sm-v174"';
+  const etag = '"sm-v175"';
   res.setHeader('Cache-Control', 'public, max-age=300, must-revalidate');
   res.setHeader('ETag', etag);
   res.setHeader('Vary', 'Accept-Encoding');
@@ -339,6 +404,8 @@ app.get(['/', '/index.html'], (req, res) => {
   const rootIdx = path.join(__dirname, 'index.html');
   res.sendFile(fs.existsSync(pubIdx) ? pubIdx : rootIdx);
 });
+// 정적 파일은 '/', '/index.html' 전용 Brotli·ETag 라우트 뒤에 등록해야 /index.html 직접 요청도 압축 캐시를 탑니다.
+app.use(express.static(path.join(__dirname, 'public'), { index: false, maxAge: '7d' }));
 
 function readDb() {
   if (!fs.existsSync(DB_FILE)) return { accounts: {}, examFiles: {} };
@@ -471,12 +538,16 @@ app.post('/api/login', async (req, res) => {
     LOGIN_FAIL_MAP.set(rateKey, { count: (rec && (now - rec.firstAt) < 15 * 60 * 1000 ? rec.count : 0) + 1, firstAt: (rec && (now - rec.firstAt) < 15 * 60 * 1000 ? rec.firstAt : now) });
     return res.status(404).json({ error: '등록되지 않은 아이디입니다.' });
   }
-  if (acc.pw && !verifyPasswordSafe(acc.pw, pw)) {
+  if (!acc.pw) {
+    // 비밀번호가 비어 있는 계정은 어떤 비밀번호로도 로그인할 수 없도록 차단 (계정 탈취 방지)
+    return res.status(403).json({ error: '비밀번호가 설정되지 않은 계정입니다. 관리자에게 비밀번호 재설정을 요청해 주세요.' });
+  }
+  if (!verifyPasswordSafe(acc.pw, pw)) {
     LOGIN_FAIL_MAP.set(rateKey, { count: (rec && (now - rec.firstAt) < 15 * 60 * 1000 ? rec.count : 0) + 1, firstAt: (rec && (now - rec.firstAt) < 15 * 60 * 1000 ? rec.firstAt : now) });
     return res.status(401).json({ error: '비밀번호가 일치하지 않습니다.' });
   }
   LOGIN_FAIL_MAP.delete(rateKey);
-  if (acc.pw && !String(acc.pw).startsWith('scrypt$')) {
+  if (!String(acc.pw).startsWith('scrypt$')) {
     dbSaveAccount(cleanId, { name: acc.name, pw: hashPasswordScrypt(pw), state: acc.state }).catch(() => {});
   }
   await recordUserSeen(cleanId, true);
@@ -880,10 +951,16 @@ app.get('/api/horaeng-pdfs', async (req, res) => {
 const httpMod = require('http');
 const httpsMod = require('https');
 
-function fetchBinaryWithTlsBypass(urlStr, redirectsLeft = 5) {
+const PDF_PROXY_MAX_BYTES = 40 * 1024 * 1024; // 프록시 1건당 최대 40MB (대용량 파일 중계로 대역폭 소모 방지)
+
+function fetchBinaryWithTlsBypass(urlStr, redirectsLeft = 5, maxBytes = PDF_PROXY_MAX_BYTES) {
   return new Promise((resolve, reject) => {
     let parsed;
     try { parsed = new URL(urlStr); } catch (e) { return reject(e); }
+    // 최초 요청과 모든 리다이렉트 단계마다 SSRF 재검사 (IP 리터럴·내부 호스트명 차단)
+    if (!isSafePublicPdfUrl(parsed.href)) {
+      return reject(new Error('SSRF 차단: 허용되지 않은 대상 URL입니다.'));
+    }
     const mod = parsed.protocol === 'https:' ? httpsMod : httpMod;
     const reqOpts = {
       method: 'GET',
@@ -893,16 +970,31 @@ function fetchBinaryWithTlsBypass(urlStr, redirectsLeft = 5) {
         'Referer': `${parsed.origin}/`
       },
       rejectUnauthorized: false,
+      lookup: safePublicLookup, // 도메인이 사설 IP로 해석되면 접속 자체를 차단
       timeout: 25000
     };
     const r = mod.request(parsed, reqOpts, (resp) => {
       if ([301, 302, 303, 307, 308].includes(resp.statusCode) && resp.headers.location && redirectsLeft > 0) {
         resp.resume();
         const nextUrl = new URL(resp.headers.location, parsed).href;
-        return resolve(fetchBinaryWithTlsBypass(nextUrl, redirectsLeft - 1));
+        return resolve(fetchBinaryWithTlsBypass(nextUrl, redirectsLeft - 1, maxBytes));
+      }
+      const declaredLen = Number(resp.headers['content-length'] || 0);
+      if (declaredLen > maxBytes) {
+        resp.destroy();
+        return reject(new Error('PDF 용량 상한 초과'));
       }
       const chunks = [];
-      resp.on('data', c => chunks.push(c));
+      let received = 0;
+      resp.on('data', c => {
+        received += c.length;
+        if (received > maxBytes) {
+          resp.destroy();
+          r.destroy();
+          return reject(new Error('PDF 용량 상한 초과'));
+        }
+        chunks.push(c);
+      });
       resp.on('end', () => resolve({ status: resp.statusCode || 200, headers: resp.headers, buffer: Buffer.concat(chunks) }));
     });
     r.on('timeout', () => { r.destroy(new Error('PDF 요청 시간 초과')); });
@@ -1812,6 +1904,166 @@ ${String(answerText || '').slice(0, 14000)}`;
 
 const KOREAN_MOCK_JOBS = {};
 
+// ===== KICE V4.1 기출 정합성 엔진: 세트별 문항 청사진 · 발문 표준화 · 정답 분포 · 출처 위치 =====
+const KICE_CIRC = ['①', '②', '③', '④', '⑤'];
+// 3점 10문항(독서 4 · 문학 4 · 선택 2) — 각 세트의 <보기> 적용·감상 문항에 배치 (프롬프트 청사진과 일치)
+const KICE_3PT_TARGETS = new Set([6, 8, 12, 17, 21, 25, 30, 34, 39, 44]);
+
+// 실제 평가원 기출의 세트별 문항 배열·발문을 모델링한 청사진
+const KICE_SET_BLUEPRINTS = [
+  { s: 1, e: 3, text: `[1~3] 독서론: 1. 윗글의 내용과 일치하지 않는 것은? / 2. ㉠~㉢에 대한 이해로 가장 적절한 것은? / 3. 윗글을 바탕으로 <보기>를 이해한 내용으로 적절하지 않은 것은?(<보기>=학생의 독서 활동 기록)` },
+  { s: 4, e: 9, text: `[4~9] 주제 통합 (가)/(나): 4. (가)와 (나)에 대한 설명으로 가장 적절한 것은?(서술 방식 비교) / 5. (가)에서 알 수 있는 내용으로 적절하지 않은 것은? / 6. [A]를 바탕으로 <보기>를 이해한 내용으로 가장 적절한 것은? [3점] / 7. (나)의 ㉠, ㉡에 대한 이해로 가장 적절한 것은? / 8. (가)의 관점과 (나)의 관점에서 <보기>를 평가한 내용으로 적절하지 않은 것은? [3점] / 9. 문맥상 ⓐ와 가장 가까운 의미로 쓰인 것은?` },
+  { s: 10, e: 13, text: `[10~13] 과학·기술: 10. 윗글의 내용과 일치하지 않는 것은? / 11. ㉠에 대한 이해로 가장 적절한 것은?(원리·인과 관계) / 12. 윗글을 바탕으로 <보기>를 이해한 내용으로 가장 적절한 것은? [3점](조건·수치 변화 적용) / 13. 문맥상 ⓐ～ⓔ를 바꿔 쓰기에 가장 적절한 것은?` },
+  { s: 14, e: 17, text: `[14~17] 사회·법·경제: 14. 윗글에 대한 이해로 가장 적절한 것은? / 15. ㉮와 ㉯에 대한 설명으로 적절하지 않은 것은?(개념·입장 비교) / 16. 윗글을 읽고 추론한 내용으로 가장 적절한 것은? / 17. 윗글을 바탕으로 <보기>의 사례를 이해한 내용으로 적절하지 않은 것은? [3점](갑·을 사례 6~7문장)` },
+  { s: 18, e: 21, text: `[18~21] 현대소설: 18. 윗글의 서술상 특징으로 가장 적절한 것은? / 19. 윗글의 내용에 대한 이해로 적절하지 않은 것은?(인물·사건) / 20. [A]와 [B]를 비교한 내용으로 가장 적절한 것은? 또는 ㉠~㉤에 대한 이해로 가장 적절한 것은? / 21. <보기>를 참고하여 윗글을 감상한 내용으로 적절하지 않은 것은? [3점]` },
+  { s: 22, e: 26, text: `[22~26] 갈래 복합: 22. (가)와 (나)의 공통점으로 가장 적절한 것은? / 23. (가)에 대한 이해로 적절하지 않은 것은? / 24. ㉠~㉤에 대한 이해로 가장 적절한 것은?((다) 수필 중심) / 25. <보기>를 참고하여 (가)~(다)를 감상한 내용으로 적절하지 않은 것은? [3점] / 26. (나)와 (다)를 비교한 내용으로 가장 적절한 것은?` },
+  { s: 27, e: 30, text: `[27~30] 고전소설: 27. 윗글의 내용에 대한 이해로 가장 적절한 것은? / 28. 윗글의 서술상 특징으로 가장 적절한 것은? / 29. ㉠과 ㉡에 대한 설명으로 가장 적절한 것은?(소재·발화의 기능) / 30. <보기>를 참고하여 윗글을 감상한 내용으로 적절하지 않은 것은? [3점]` },
+  { s: 31, e: 34, text: `[31~34] 현대시: 31. (가)와 (나)의 표현상 공통점으로 가장 적절한 것은? / 32. (가)에 대한 이해로 가장 적절한 것은? / 33. ㉠~㉤에 대한 이해로 적절하지 않은 것은? / 34. <보기>를 바탕으로 (가)와 (나)를 감상한 내용으로 적절하지 않은 것은? [3점]` },
+  { s: 35, e: 45, elective: '화법과 작문', text: `[35~45] 화법과 작문: 35. 위 발표에 활용된 말하기 방식으로 적절하지 않은 것은? / 36. 발표자의 자료 활용 방법으로 가장 적절한 것은?([자료 1]·[자료 2]) / 37. 위 발표를 들은 청중의 반응을 분석한 내용으로 가장 적절한 것은? / 38. (가)에 나타난 참여자들의 말하기 방식으로 가장 적절한 것은? / 39. (가)의 대화 내용이 (나)에 반영된 양상으로 적절하지 않은 것은? [3점] / 40~42. (나) 초고의 글쓰기 전략·자료 활용·고쳐쓰기 / 43. 초고에 활용된 글쓰기 전략으로 가장 적절한 것은? / 44. <보기>의 자료를 활용하여 초고를 보완하려 할 때, 활용 방안으로 적절하지 않은 것은? [3점] / 45. <조건>에 따라 초고의 마지막 문단을 고쳐 쓴 것으로 가장 적절한 것은?` },
+  { s: 35, e: 45, elective: '언어와 매체', text: `[35~45] 언어와 매체: 35. 윗글을 바탕으로 이해한 내용으로 적절하지 않은 것은? / 36. 윗글을 바탕으로 <보기>를 분석한 내용으로 가장 적절한 것은? / 37. <보기>의 음운 변동에 대한 설명으로 가장 적절한 것은? / 38. <학습 활동>의 탐구 결과로 가장 적절한 것은?(단어 형성·문장 성분) / 39. <보기>의 중세 국어 자료를 탐구한 내용으로 적절하지 않은 것은? [3점] / 40. (가)의 정보 전달 방식에 대한 설명으로 가장 적절한 것은? / 41. 매체 언어에 쓰인 문법 요소의 기능으로 적절하지 않은 것은? / 42. 수용자의 반응으로 가장 적절한 것은? / 43. (나)에 반영된 제작 계획으로 적절하지 않은 것은? / 44. 대화 참여자의 매체 활용 양상으로 가장 적절한 것은? [3점] / 45. 화면 구성 계획이 반영된 양상으로 적절하지 않은 것은?` }
+];
+
+const KICE_CHOICE_RULES = `[선지 작성 규칙(평가원 기출 정합)]
+- 5개 선지는 길이·문장 구조를 비슷하게(서로 ±30% 이내) 맞추고, 정답 선지만 길거나 구체적이지 않게 하세요. 내용 선지는 모두 '-다.'로 끝나는 완결된 평서문입니다.
+- 오답 선지 하나마다 함정 하나만 정교하게 심으세요: 인과 역전, 조건 누락, 범위 확대·축소, 주체·대상 바꿔치기, 개념 뒤섞기, 지문에 없는 정보 추가. 지문 문장을 그대로 베끼지 말고 재진술하세요.
+- 세트마다 '적절하지 않은 것은?'(부정 발문)과 '가장 적절한 것은?'(긍정 발문)을 고르게 섞으세요(부정 발문 40~55%). '가장 적절하지 않은'·'옳은'·'알맞은'·'위 글'은 쓰지 말고 반드시 '적절하지 않은'·'가장 적절한'·'윗글'로 쓰세요.
+- 정답 번호는 ①~⑤에 고르게 분산하고 같은 번호가 3문항 연속되지 않게 하세요.
+- <보기> 문항은 지문 내용을 새로운 사례·관점·자료에 적용하는 추론형으로 출제하고, 정답 근거가 지문과 <보기>에 모두 명확히 있어야 합니다(복수 정답·정답 없음 금지).`;
+
+function kiceBlueprintFor(rangeText, elective) {
+  const nums = String(rangeText || '').match(/\d+/g) || [];
+  const s = Number(nums[0] || 1);
+  const e = Number(nums[1] || nums[0] || 45);
+  const hits = KICE_SET_BLUEPRINTS.filter(b => b.s <= e && b.e >= s && (!b.elective || b.elective === elective));
+  if (!hits.length) return '';
+  return `[평가원 기출 세트 청사진 — 문항 번호별 발문·배열·[3점] 위치를 이 구성에 맞추세요(발문 문구는 기출 표현 그대로). 단, 이번 출제 범위(${s}~${e}번) 밖의 번호는 출제하지 마세요]\n${hits.map(b => '- ' + b.text).join('\n')}\n${KICE_CHOICE_RULES}`;
+}
+
+// 발문을 평가원 표준 표현으로 정규화
+function kiceNormalizeStem(stem, no) {
+  let s = String(stem || '').replace(/？/g, '?');
+  s = s.replace(/(^|[\s.(])윗\s+글(?=[을의에은과로를]|\s)/g, '$1윗글')
+       .replace(/(^|[\s.(])위\s?글(?=[을의에은과로를]|\s)/g, '$1윗글');
+  s = s.replace(/가장\s+적절하지\s*않은/g, '적절하지 않은')
+       .replace(/알맞지\s*않은\s*것은/g, '적절하지 않은 것은')
+       .replace(/(?:가장\s*)?알맞은\s*것은/g, '가장 적절한 것은');
+  if (Number(no) <= 34) {
+    s = s.replace(/옳지\s*않은\s*것은/g, '적절하지 않은 것은')
+         .replace(/(?:가장\s*)?옳은\s*것은/g, '가장 적절한 것은');
+  }
+  s = s.replace(/(?:가장\s*)?적절한\s*것은(?=\s*\??\s*(?:\[[23]점\])?\s*$)/, '가장 적절한 것은');
+  s = s.replace(/것은\s*$/, '것은?');
+  return s.replace(/\s{2,}/g, ' ').trim();
+}
+
+// 선지 순서가 의미를 갖는 문항(ⓐ~ⓔ·㉠~㉤ 순서형, <보기> ㄱ·ㄴ 조합형, 수치형 등)은 재배열 금지
+function kiceIsFixedOrder(q) {
+  const stem = String(q && q.stem || '');
+  if (/바꿔\s*쓰기/.test(stem)) return true;
+  const ch = (Array.isArray(q && q.choices) ? q.choices : []).map(c => String(c || '').replace(/^\s*[①②③④⑤]\s*/, '').trim());
+  if (ch.length !== 5) return true;
+  const seqs = [['ⓐ', 'ⓑ', 'ⓒ', 'ⓓ', 'ⓔ'], ['㉠', '㉡', '㉢', '㉣', '㉤'], ['[A]', '[B]', '[C]', '[D]', '[E]'], ['(가)', '(나)', '(다)', '(라)', '(마)']];
+  if (seqs.some(seq => ch.every((c, i) => c.startsWith(seq[i])))) return true;
+  if (ch.every(c => /^[ㄱ-ㅁ](?:\s*,\s*[ㄱ-ㅁ])*$/.test(c))) return true;
+  if (ch.every(c => /^[\d.,\s~%:/()]+[가-힣]{0,2}$/.test(c))) return true;
+  if (ch.some(c => /[①②③④⑤]/.test(c))) return true;
+  return false;
+}
+
+// 정답 분포를 실제 기출처럼 고르게(45문항 기준 번호별 최대 10개, 3연속 금지) 재배열. 선지 문장과 해설 번호를 함께 교환합니다.
+function kiceRebalanceAnswers(allQuestions) {
+  const qs = (Array.isArray(allQuestions) ? allQuestions : [])
+    .filter(q => q && Array.isArray(q.choices) && q.choices.length === 5 && KICE_CIRC.includes(String(q.answer || '').trim()))
+    .sort((a, b) => Number(a.no) - Number(b.no));
+  if (qs.length < 5) return;
+  const counts = [0, 0, 0, 0, 0];
+  qs.forEach(q => { q.answer = String(q.answer).trim(); counts[KICE_CIRC.indexOf(q.answer)]++; });
+  const cap = Math.ceil(qs.length / 5) + 1;
+  const ansIdx = (q) => (q ? KICE_CIRC.indexOf(q.answer) : -1);
+  const strip = (t) => String(t || '').replace(/^\s*[①②③④⑤]\s*/, '').trim();
+  const swap = (q, from, to) => {
+    const a = strip(q.choices[from]);
+    const b = strip(q.choices[to]);
+    q.choices = q.choices.map((c, i) => (i === from ? `${KICE_CIRC[from]} ${b}` : i === to ? `${KICE_CIRC[to]} ${a}` : (/^\s*[①②③④⑤]/.test(String(c)) ? String(c) : `${KICE_CIRC[i]} ${String(c).trim()}`)));
+    q.answer = KICE_CIRC[to];
+    if (q.explain) {
+      q.explain = String(q.explain).split(KICE_CIRC[from])
+        .map(seg => seg.split(KICE_CIRC[to]).join('\u0000'))
+        .join(KICE_CIRC[to]).split('\u0000').join(KICE_CIRC[from]);
+    }
+    counts[from]--;
+    counts[to]++;
+  };
+  const pickTarget = (i, cur) => {
+    const banned = new Set([cur, ansIdx(qs[i - 1]), ansIdx(qs[i + 1])]);
+    let best = -1;
+    for (let k = 0; k < 5; k++) {
+      if (banned.has(k)) continue;
+      if (best < 0 || counts[k] < counts[best]) best = k;
+    }
+    return best;
+  };
+  for (let round = 0; round < 3; round++) {
+    let changed = false;
+    for (let i = 0; i < qs.length; i++) {
+      const q = qs[i];
+      if (kiceIsFixedOrder(q)) continue;
+      const cur = ansIdx(q);
+      const streak3 = i >= 2 && ansIdx(qs[i - 1]) === cur && ansIdx(qs[i - 2]) === cur;
+      const over = counts[cur] > cap;
+      const skew = counts[cur] === Math.max(...counts) && Math.max(...counts) - Math.min(...counts) >= 4;
+      if (!(streak3 || over || skew)) continue;
+      const to = pickTarget(i, cur);
+      if (to < 0 || (!streak3 && counts[to] + 1 >= counts[cur])) continue;
+      swap(q, cur, to);
+      changed = true;
+    }
+    if (!changed) break;
+  }
+}
+
+// 소설([18~21], [27~30])·수필([22~26] (다)) 출처는 지문 맨 마지막 줄에 1회만, '계열/창작/재구성' 표기 제거
+function kiceEnforceAttribution(rawBody, firstQNum) {
+  const ATTR_RE = /^\s*[―\-–—]\s*[^\n]+「[^」]+」/;
+  const cleanAttr = (ln) => ln.trim()
+    .replace(/^([―\-–—]\s*)([^「]*?)\s*(?:계열|창작|재구성)[^「,]*(,?\s*「)/, '$1$2$3')
+    .replace(/\s*\((?:창작|재구성|각색)[^)]*\)/g, '');
+  let body = String(rawBody || '');
+  const moveToEnd = (text) => {
+    const kept = [];
+    const attrs = [];
+    text.split(/\n/).forEach(ln => { if (ATTR_RE.test(ln)) attrs.push(cleanAttr(ln)); else kept.push(ln); });
+    return attrs.length ? kept.join('\n').trim() + '\n' + attrs[attrs.length - 1] : text;
+  };
+  if ((firstQNum >= 18 && firstQNum <= 21) || (firstQNum >= 27 && firstQNum <= 30)) {
+    body = moveToEnd(body);
+  } else if (firstQNum >= 22 && firstQNum <= 26 && body.includes('(다)')) {
+    const idxDa = body.indexOf('(다)');
+    body = body.slice(0, idxDa) + moveToEnd(body.slice(idxDa));
+  }
+  if (firstQNum >= 18 && firstQNum <= 34) {
+    body = body.split(/\n/).map(ln => (ATTR_RE.test(ln) ? cleanAttr(ln) : ln)).join('\n');
+  }
+  return body;
+}
+
+// 3점 10문항(총 100점) 정규화
+function kiceNormalizePoints(flatQs) {
+  if (!Array.isArray(flatQs) || flatQs.length !== 45) return;
+  let threeList = flatQs.filter(q => Number(q.points) === 3);
+  if (threeList.length > 10) {
+    let excess = threeList.length - 10;
+    for (const q of threeList) { if (excess <= 0) break; if (!KICE_3PT_TARGETS.has(Number(q.no))) { q.points = 2; excess--; } }
+    threeList = flatQs.filter(q => Number(q.points) === 3);
+    while (threeList.length > 10) threeList.pop().points = 2;
+  } else if (threeList.length < 10) {
+    for (const q of flatQs) { if (threeList.length >= 10) break; if (Number(q.points) !== 3 && KICE_3PT_TARGETS.has(Number(q.no))) { q.points = 3; threeList.push(q); } }
+    for (const q of flatQs) { if (threeList.length >= 10) break; if (Number(q.points) !== 3 && q.box && String(q.box).length > 20) { q.points = 3; threeList.push(q); } }
+    for (const q of flatQs) { if (threeList.length >= 10) break; if (Number(q.points) !== 3) { q.points = 3; threeList.push(q); } }
+  }
+  flatQs.forEach(q => { if (Number(q.points) !== 3) q.points = 2; });
+}
+
 async function runHighQualityKoreanMockJob(jobId, { title, elective, userPrompt, apiKey, partKey = '', fastFallback = false }) {
   const job = KOREAN_MOCK_JOBS[jobId];
   try {
@@ -1864,10 +2116,6 @@ async function runHighQualityKoreanMockJob(jobId, { title, elective, userPrompt,
     '정보 비대칭과 역선택·도덕적 해이 해결 기제', '행정소송상 처분성과 원고적격 판단 기준',
     '환율 변동과 경상수지 J-커브 효과', '민법상 표현대리와 거래 안전 보호 법리'
   ], 1);
-  const [wModNov] = pickFresh(['염상섭 계열의 도시 지식인 심리 소설', '채만식·박태원 계열의 풍자·세태 소설', '황순원·오영수 계열의 서정적 단편 소설', '김승옥·이청준 계열의 1960년대 내면 의식 소설', '박완서·윤흥길 계열의 가족사·현대사 소설'], 1);
-  const [wGal] = pickFresh(['조선 전기 강호가도 시조/가사 + 현대 수필', '조선 후기 사설시조 + 고전 한문 수필', '고려 속요/경기체가 + 현대 비평 수필', '유배 가사 + 현대 산문 수필'], 1);
-  const [wClsNov] = pickFresh(['영웅 군담 소설(새로운 인물·전투 서사)', '가정·쟁총형 고전 소설(새로운 가문 서사)', '애정·전기 소설(새로운 만남과 시련 서사)', '판소리계 우화·풍자 소설(새로운 풍자 서사)'], 1);
-  const [wModPoem] = pickFresh(['생명파·자연 서정 현대시 2편', '모더니즘·도시 감각 현대시 2편', '민중·역사 성찰 현대시 2편', '전통 정서·존재 탐구 현대시 2편'], 1);
 
   const uniquePromptSeed = `출제 고유 시드: ${Date.now()}-${Math.floor(Math.random()*100000)}
 [V4.1 제재 완전 개방 및 재탕 금지 원칙]
@@ -1971,8 +2219,8 @@ ${userPrompt || '2027학년도 수능 국어와 동등한 최고 난이도·완�
   };
 
   const hydratePassagesLocally = (list) => {
-    const CIRC = ['①', '②', '③', '④', '⑤'];
-    const TARGET_3PT = new Set([6, 8, 12, 16, 21, 25, 30, 34, 39, 44]);
+    const CIRC = KICE_CIRC;
+    const TARGET_3PT = KICE_3PT_TARGETS;
     return (Array.isArray(list) ? list : []).map(p => {
       if (!p || typeof p !== 'object') return p;
       const rng = String(p.range || '').trim();
@@ -1992,6 +2240,7 @@ ${userPrompt || '2027학년도 수능 국어와 동등한 최고 난이도·완�
         return {
           ...q,
           no,
+          stem: kiceNormalizeStem(q.stem, no),
           box: typeof q.box === 'string' ? q.box : (q.box ? String(q.box) : ''),
           visual: q.visual || null,
           points: pts,
@@ -2094,7 +2343,8 @@ JSON(header·visual:null·points·①~⑤번호 생략 가능—서버 자동 �
 3) 자료 2개 이상([자료 1], [자료 2])은 반드시 question.visuals 배열에 분리하고, 단일 자료는 visual(chart|diagram|table|chat|webpage)에 넣으세요. [40~45]·[44~45]에서 '아래 ~를 참고하시오' 같은 빈 플레이스홀더만 쓰지 말고, 반드시 (가)/(나) 본문·요약카드·시각자료에 실제 수치와 구체적 내용을 꽉 채우세요. 35~39번 문법은 고3 수능 수준의 복합 음운 변동·다층 복합어·정확한 중세 국어 옛한글을 사용하고, 대화방(chat)은 실제 고등학생 말투로 자연스럽게 작성하세요.
 [추가 요청] ${userPrompt || '2027학년도 수능 수준'}
 JSON(header·visual:null·points·①~⑤번호 생략 가능—서버 자동 조립): {"passages":[{"range":"[35~37]","body":"본문(\\n\\n 문단 구분)","questions":[{"no":35,"stem":"35. 발문","box":"","choices":["선지1","선지2","선지3","선지4","선지5"],"answer":"③","explain":"핵심 근거(15자)"}]}]}`);
-    const draftPrompt = `${leanPolicy}\n\n[이번에 출제할 파트: ${partName}]\n${partDesc}`;
+    const blueprint = kiceBlueprintFor(expectedRange || partName, elective);
+    const draftPrompt = `${leanPolicy}\n\n[이번에 출제할 파트: ${partName}]\n${partDesc}${blueprint ? '\n\n' + blueprint : ''}`;
     const draft = await callGeminiJson(draftPrompt, customBudget, fastFallback, /4~9|22~26|35~39|40~45/.test(String(expectedRange || '')), shardIndex);
     return Array.isArray(draft) ? draft : [];
   };
@@ -2120,7 +2370,7 @@ JSON(header·visual:null·points·①~⑤번호 생략 가능—서버 자동 �
 
       await new Promise(r => setTimeout(r, 900));
       if (list.length === 0) {
-        const retryPrompt = `${commonPolicy}\n\n[필수 출제 파트: ${partName}]\n${partDesc}\n반드시 ${startNo}번부터 ${endNo}번까지 총 ${endNo - startNo + 1}문항을 1문항도 빠짐없이 출제하세요.`;
+        const retryPrompt = `${commonPolicy}\n\n[필수 출제 파트: ${partName}]\n${partDesc}\n${kiceBlueprintFor(`${startNo}~${endNo}`, elective)}\n반드시 ${startNo}번부터 ${endNo}번까지 총 ${endNo - startNo + 1}문항을 1문항도 빠짐없이 출제하세요.`;
         const retried = await callGeminiJson(retryPrompt, 0, true, false);
         if (retried.length > 0) list = retried;
         continue;
@@ -2134,6 +2384,7 @@ JSON(header·visual:null·points·①~⑤번호 생략 가능—서버 자동 �
       const fillPrompt = `${commonPolicy}\n\n[누락 문항 긴급 보충: ${partName}]
 현재 ${startNo}~${endNo}번 중 다음 문항 번호가 누락되었습니다: [${missing.join(', ')}번]
 아래 기존 지문 내용을 그대로 유지하고, 누락된 [${missing.join(', ')}번] 문항만 기존 지문에 어울리게 새로 출제해 JSON으로 출력하세요.
+${kiceBlueprintFor(`${startNo}~${endNo}`, elective)}
 (반드시 questions 배열에 누락된 번호 ${missing.join(', ')}를 모두 포함하고, 기존 지문의 range와 맞춰 주세요.)
 
 [기존 지문 요약]
@@ -2303,34 +2554,10 @@ ${existingSummary}
         .replace(/[\uE000-\uF8FF]/g, '')
         .replace(/\(([a-z][a-z\s,\-\/]{2,40})\)/g, '')
         .replace(/(\(나\)\s*)(?:그러나|하지만|반면|한편|그런데)[,\s]+/g, '$1');
-      if ((firstQNum >= 18 && firstQNum <= 21) || (firstQNum >= 27 && firstQNum <= 30)) {
-        const linesTmp = rawBody.split(/\n/);
-        const attrLines = [];
-        const keptLines = [];
-        linesTmp.forEach(ln => {
-          if (/^\s*[―\-–—]\s*[^\n]+「[^」]+」/.test(ln)) attrLines.push(ln.trim());
-          else keptLines.push(ln);
-        });
-        if (attrLines.length > 0) {
-          rawBody = keptLines.join('\n').trim() + '\n' + attrLines[attrLines.length - 1];
-        }
-      } else if (firstQNum >= 22 && firstQNum <= 26 && rawBody.includes('(다)')) {
-        const idxDa = rawBody.indexOf('(다)');
-        const beforeDa = rawBody.slice(0, idxDa);
-        const daPart = rawBody.slice(idxDa);
-        const daLines = daPart.split(/\n/);
-        const daAttrs = [];
-        const daKept = [];
-        daLines.forEach(ln => {
-          if (/^\s*[―\-–—]\s*[^\n]+「[^」]+」/.test(ln)) daAttrs.push(ln.trim());
-          else daKept.push(ln);
-        });
-        if (daAttrs.length > 0) {
-          rawBody = beforeDa + daKept.join('\n').trim() + '\n' + daAttrs[daAttrs.length - 1];
-        }
-      }
+      // firstQNum은 사용 전에 선언해야 함 (이전에는 선언 전 참조로 ReferenceError → 전체 출제 모드 항상 실패)
       const qsAll = Array.isArray(p.questions) ? p.questions : [];
       const firstQNum = Number((qsAll[0] && qsAll[0].no) || (String(p.range || '').match(/(\d+)/) || [])[1] || 0);
+      rawBody = kiceEnforceAttribution(rawBody, firstQNum);
       const isLitPassage = firstQNum >= 18 && firstQNum <= 34;
 
       // Convert inline [A] <u>...</u> to ㉠ <u>...</u> in literature/reading prose
@@ -2466,6 +2693,7 @@ ${existingSummary}
         }
         box = box.replace(/<\s*보\s*기\s*>/g, '<보기>').replace(/\[\s*보\s*기\s*\]/g, '<보기>');
         choices = choices.map(c => String(c || '').replace(/<\s*보\s*기\s*>/g, '<보기>'));
+        stem = kiceNormalizeStem(stem, no);
         return Object.assign({}, q, { no, stem, box, visual: qVisual, visuals: qVisuals, choices });
       }).filter(Boolean).sort((a, b) => a.no - b.no) : [];
       return Object.assign({}, p, { questions: qs });
@@ -2521,34 +2749,10 @@ ${ctxSummary}`;
       }
     }
 
-    // Normalize 3-point count to exactly 10 questions (total 100 points) matching 10-year KICE CSAT standard
+    // 정답 분포 균형(기출처럼 ①~⑤ 고르게, 3연속 금지) + 3점 10문항(총 100점) 정규화
     const flatQs = passages.flatMap(p => p.questions || []);
-    if (flatQs.length === 45) {
-      const targetThree = new Set([6, 8, 12, 16, 21, 25, 30, 34, 39, 44]);
-      let threeList = flatQs.filter(q => Number(q.points) === 3);
-      if (threeList.length > 10) {
-        let excess = threeList.length - 10;
-        for (const q of threeList) {
-          if (excess <= 0) break;
-          if (!targetThree.has(q.no)) { q.points = 2; excess--; }
-        }
-        threeList = flatQs.filter(q => Number(q.points) === 3);
-        while (threeList.length > 10) { threeList.pop().points = 2; }
-      } else if (threeList.length < 10) {
-        for (const q of flatQs) {
-          if (threeList.length >= 10) break;
-          if (Number(q.points) !== 3 && (targetThree.has(q.no) || (q.box && q.box.length > 20))) {
-            q.points = 3;
-            threeList.push(q);
-          }
-        }
-        for (const q of flatQs) {
-          if (threeList.length >= 10) break;
-          if (Number(q.points) !== 3) { q.points = 3; threeList.push(q); }
-        }
-      }
-      flatQs.forEach(q => { if (Number(q.points) !== 3) q.points = 2; });
-    }
+    kiceRebalanceAnswers(flatQs);
+    kiceNormalizePoints(flatQs);
 
     if (passages.length === 0) {
       const detail = [...new Set(partErrors)].slice(0, 3).join(' / ');
@@ -2565,6 +2769,370 @@ ${ctxSummary}`;
     job.error = '모의고사 생성 중 오류가 발생했습니다: ' + (e.message || '');
   }
 }
+
+// ===== Claude 검토위원: 정답 검증(직접 풀이) · 독서 지문 사실성 · 문학 원문 진위 · 난이도 판정 =====
+// CLAUDE.md 규칙(외부 npm 패키지 금지)에 따라 공식 SDK 대신 Node 내장 fetch로 Messages API를 호출합니다.
+const CLAUDE_REVIEW_MODEL = (process.env.CLAUDE_REVIEW_MODEL || 'claude-opus-5-5').trim();
+const CLAUDE_REVIEW_EFFORT = (process.env.CLAUDE_REVIEW_EFFORT || 'high').trim();
+const CLAUDE_REVIEW_CONCURRENCY = 4;
+function getAnthropicKey() { return (process.env.ANTHROPIC_API_KEY || '').trim(); }
+
+const CLAUDE_CIRC_ENUM = ['①', '②', '③', '④', '⑤'];
+const CLAUDE_REVIEW_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['summary', 'setQuality', 'difficulty', 'passageFixes', 'literatureWorks', 'questions'],
+  properties: {
+    summary: { type: 'string' },
+    setQuality: { type: 'integer' },
+    difficulty: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['level', 'expectedCorrectRate', 'vsTarget', 'comment'],
+      properties: {
+        level: { type: 'string', enum: ['하', '중하', '중', '중상', '상', '최상'] },
+        expectedCorrectRate: { type: 'integer' },
+        vsTarget: { type: 'string', enum: ['too_easy', 'on_target', 'too_hard'] },
+        comment: { type: 'string' }
+      }
+    },
+    passageFixes: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['kind', 'excerpt', 'replacement', 'reason', 'confidence'],
+        properties: {
+          kind: { type: 'string', enum: ['factual_error', 'logic_error', 'unclear'] },
+          excerpt: { type: 'string' },
+          replacement: { type: 'string' },
+          reason: { type: 'string' },
+          confidence: { type: 'string', enum: ['high', 'medium', 'low'] }
+        }
+      }
+    },
+    literatureWorks: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['attribution', 'authenticity', 'correctedAttribution', 'note'],
+        properties: {
+          attribution: { type: 'string' },
+          authenticity: { type: 'string', enum: ['matches_known_text', 'minor_deviation', 'likely_fabricated_or_altered', 'wrong_attribution', 'cannot_verify'] },
+          correctedAttribution: { type: 'string' },
+          note: { type: 'string' }
+        }
+      }
+    },
+    questions: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['no', 'solvedAnswer', 'verdict', 'issue', 'action', 'newAnswer', 'choiceIndex', 'newChoiceText', 'newExplain', 'confidence', 'expectedCorrectRate'],
+        properties: {
+          no: { type: 'integer' },
+          solvedAnswer: { type: 'string', enum: [...CLAUDE_CIRC_ENUM, '복수정답', '정답없음'] },
+          verdict: { type: 'string', enum: ['ok', 'wrong_key', 'multiple_answers', 'no_answer', 'flawed'] },
+          issue: { type: 'string' },
+          action: { type: 'string', enum: ['keep', 'change_answer', 'rewrite_choice', 'flag_only'] },
+          newAnswer: { type: 'string', enum: [...CLAUDE_CIRC_ENUM, ''] },
+          choiceIndex: { type: 'integer' },
+          newChoiceText: { type: 'string' },
+          newExplain: { type: 'string' },
+          confidence: { type: 'string', enum: ['high', 'medium', 'low'] },
+          expectedCorrectRate: { type: 'integer' }
+        }
+      }
+    }
+  }
+};
+
+const CLAUDE_REVIEW_SYSTEM = `당신은 한국교육과정평가원 수능 국어 영역 검토위원입니다. AI가 출제한 모의고사 한 세트(지문 + 문항)를 받아, 학생에게 배포해도 되는지 엄격하게 검토하고 수정안을 제시합니다. 출력은 지정된 JSON 스키마로만, 모든 서술은 한국어로 씁니다.
+
+[검토 절차]
+1. 정답 검증: 각 문항을 제공된 정답 키를 보기 전에 지문과 <보기>만 근거로 직접 풀어 solvedAnswer에 적으세요. 그다음 정답 키와 비교합니다. 근거가 지문에 있는 선지가 둘 이상이면 '복수정답', 하나도 없으면 '정답없음'입니다.
+   - verdict: ok(정답 키가 맞고 정답이 하나뿐) / wrong_key(정답 키가 틀리고 다른 선지 하나가 명확한 정답) / multiple_answers / no_answer / flawed(발문·선지 자체에 결함).
+2. 독서 지문 사실성: [1~17] 독서 지문의 개념·원리·법리·인과 설명이 실제 학술적 사실과 다르거나 앞뒤가 모순되면 passageFixes에 넣으세요. excerpt는 지문 본문에서 글자 그대로 복사한 10~80자 구간이어야 하고, replacement는 같은 위치에 들어갈 수정 문장입니다. 원문자(㉠~㉤, ⓐ~ⓔ), [A] 표지, <u>·<b> 태그가 excerpt에 있으면 replacement에도 똑같이 남기세요. 문체 다듬기는 넣지 마세요.
+3. 문학 원문 진위: [18~34] 문학 지문은 작품 끝 출처('- 작가명, 「작품명」 -')마다 literatureWorks 항목을 만드세요. 당신이 실제로 알고 있는 원문과 대조해 matches_known_text / minor_deviation(어휘·행 일부 차이) / likely_fabricated_or_altered(원문과 다르거나 지어낸 것으로 보임) / wrong_attribution(작가와 작품 연결 오류 — correctedAttribution에 올바른 '- 작가명, 「작품명」 -' 기재) / cannot_verify(원문을 확실히 알지 못함) 중 하나로 판정합니다. 기억이 불확실하면 반드시 cannot_verify를 쓰고 추측으로 판정하지 마세요. 문학 원문은 passageFixes로 고치지 말고 판정과 note만 남기세요. 문학이 아닌 세트는 빈 배열입니다.
+4. 난이도: 목표는 2027학년도 수능 국어 수준(1등급 컷 원점수 84~91점)입니다. 문항별 expectedCorrectRate(예상 정답률 %, 0~100)와 세트 전체 difficulty를 판정하고, 목표 대비 쉬우면 too_easy, 어려우면 too_hard로 적으세요. setQuality는 0~100 배포 적합도입니다.
+
+[수정 action 규칙 — 확신이 없으면 고치지 말고 flag_only]
+- keep: 문제없음. newAnswer는 '', choiceIndex는 -1, newChoiceText·newExplain은 ''.
+- change_answer: 정답 키만 틀렸고 solvedAnswer가 명확한 단일 정답일 때. newAnswer=solvedAnswer, newExplain에 정답 근거와 주요 오답 근거 2~3줄.
+- rewrite_choice: 복수정답·정답없음·결함 선지를 선지 하나만 고쳐 해결할 수 있을 때. choiceIndex는 0~4(①=0), newChoiceText는 번호 기호 없는 선지 문장, newAnswer는 수정 후 정답, newExplain도 갱신. 수정 후 정답이 정확히 하나인지 다시 확인하세요. 세트가 too_easy일 때 정답을 바꾸지 않고 매력적인 오답 하나를 더 정교하게 다듬는 데에도 쓸 수 있습니다.
+- flag_only: 사람이 직접 확인해야 하는 문제. issue에 무엇을 확인해야 하는지 구체적으로 쓰세요.
+- confidence는 수정이 옳다고 확신하는 정도입니다. high가 아닌 수정은 자동 반영되지 않고 확인 목록으로 갑니다.
+- questions 배열에는 입력된 모든 문항을 번호마다 정확히 한 번씩 넣으세요.`;
+
+async function callClaudeReviewOnce(userText, { timeoutMs = 480000 } = {}) {
+  const ac = new AbortController();
+  const timer = setTimeout(() => ac.abort(), timeoutMs);
+  try {
+    const r = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-api-key': getAnthropicKey(),
+        'anthropic-version': '2026-10-21',
+        'anthropic-beta': 'server-side-fallback-2026-07-01'
+      },
+      body: JSON.stringify({
+        model: CLAUDE_REVIEW_MODEL,
+        max_tokens: 64000,
+        stream: true,
+        thinking: { type: 'adaptive' },
+        output_config: { effort: CLAUDE_REVIEW_EFFORT, format: { type: 'json_schema', schema: CLAUDE_REVIEW_SCHEMA } },
+        fallbacks: 'default',
+        system: CLAUDE_REVIEW_SYSTEM,
+        messages: [{ role: 'user', content: userText }]
+      }),
+      signal: ac.signal
+    });
+    if (!r.ok) {
+      const errText = await r.text().catch(() => '');
+      const e = new Error(`Claude API ${r.status}: ${errText.slice(0, 300)}`);
+      e.status = r.status;
+      e.retryAfter = Number(r.headers.get('retry-after') || 0);
+      throw e;
+    }
+    // SSE 스트림 파싱 (긴 검토도 HTTP 헤더 타임아웃 없이 수신)
+    const reader = r.body.getReader();
+    const decoder = new TextDecoder('utf-8');
+    const texts = {};
+    let buf = '';
+    let stopReason = '';
+    let servedModel = '';
+    let streamErr = null;
+    const handleEvent = (raw) => {
+      const data = raw.split('\n').filter(l => l.startsWith('data:')).map(l => l.slice(5).trim()).join('\n');
+      if (!data) return;
+      let ev;
+      try { ev = JSON.parse(data); } catch (pe) { return; }
+      if (ev.type === 'message_start' && ev.message) servedModel = ev.message.model || servedModel;
+      else if (ev.type === 'content_block_start' && ev.content_block && ev.content_block.type === 'text') texts[ev.index] = ev.content_block.text || '';
+      else if (ev.type === 'content_block_delta' && ev.delta && ev.delta.type === 'text_delta') texts[ev.index] = (texts[ev.index] || '') + (ev.delta.text || '');
+      else if (ev.type === 'message_delta' && ev.delta && ev.delta.stop_reason) stopReason = ev.delta.stop_reason;
+      else if (ev.type === 'error') streamErr = ev.error || { message: 'stream error' };
+    };
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buf += decoder.decode(value, { stream: true }).replace(/\r\n/g, '\n');
+      let idx;
+      while ((idx = buf.indexOf('\n\n')) >= 0) {
+        handleEvent(buf.slice(0, idx));
+        buf = buf.slice(idx + 2);
+      }
+    }
+    if (buf.trim()) handleEvent(buf);
+    if (streamErr) {
+      const e = new Error(`Claude 스트림 오류: ${streamErr.message || streamErr.type || ''}`);
+      e.status = streamErr.type === 'overloaded_error' ? 529 : 500;
+      throw e;
+    }
+    if (stopReason === 'refusal') throw new Error('Claude가 이 세트의 검토를 거절했습니다(refusal).');
+    if (stopReason === 'max_tokens') throw new Error('검토 응답이 길이 한도에서 잘렸습니다.');
+    const idxs = Object.keys(texts).map(Number).sort((a, b) => a - b);
+    const finalText = idxs.length ? texts[idxs[idxs.length - 1]] : '';
+    return { review: JSON.parse(finalText), model: servedModel || CLAUDE_REVIEW_MODEL };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function callClaudeReviewWithRetry(userText) {
+  let lastErr = null;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      return await callClaudeReviewOnce(userText);
+    } catch (e) {
+      lastErr = e;
+      const retryable = !e.status || e.status === 429 || e.status === 529 || e.status >= 500;
+      if (!retryable || attempt === 2) break;
+      const waitMs = e.retryAfter ? Math.min(60000, e.retryAfter * 1000) : 4000 * (attempt + 1);
+      await new Promise(r => setTimeout(r, waitMs));
+    }
+  }
+  throw lastErr;
+}
+
+function buildClaudeReviewInput(p, elective) {
+  const qs = (p.questions || []).map(q => ({
+    no: q.no, stem: q.stem, box: q.box || '', visual: q.visual || null, visuals: q.visuals || null,
+    points: q.points, choices: q.choices
+  }));
+  const keys = (p.questions || []).map(q => ({ no: q.no, answer: q.answer, explain: q.explain || '' }));
+  return `[선택과목] ${elective}
+[검토할 세트] ${p.range || ''}
+${p.header || ''}
+
+[지문 본문]
+${p.body || '(지문 없음 — 독립 문항)'}
+${p.visual ? `\n[지문 시각 자료(JSON)]\n${JSON.stringify(p.visual)}` : ''}
+
+[문항(JSON) — 먼저 정답 키 없이 직접 푸세요]
+${JSON.stringify(qs, null, 1)}
+
+[출제자 정답 키·해설(JSON) — 직접 푼 뒤에만 대조하세요]
+${JSON.stringify(keys, null, 1)}`;
+}
+
+// Claude 검토 결과를 안전 규칙에 따라 반영 (high 확신 + 형식 검증 통과분만 자동 수정, 나머지는 확인 목록)
+function applyClaudeReview(p, review, report) {
+  const rng = p.range || (p.questions && p.questions[0] ? `${p.questions[0].no}번~` : '');
+  const firstNo = Number((p.questions && p.questions[0] && p.questions[0].no) || 0);
+  const isLit = firstNo >= 18 && firstNo <= 34;
+  const markerList = (s) => (String(s).match(/[㉠-㉤ⓐ-ⓔ]|\[[A-E]\]|<\/?[ub]>/g) || []).sort().join('');
+
+  (review.passageFixes || []).forEach(fx => {
+    const ex = String(fx.excerpt || '');
+    const rep = String(fx.replacement || '');
+    const body = String(p.body || '');
+    const occurrences = ex ? body.split(ex).length - 1 : 0;
+    const safe = !isLit && fx.confidence === 'high' && ex.length >= 4 && rep.length >= 2 && rep.length <= ex.length * 3 + 60 &&
+      occurrences === 1 && markerList(ex) === markerList(rep);
+    if (safe) {
+      p.body = body.replace(ex, rep);
+      report.applied.push({ where: rng, type: '지문 수정', detail: `"${ex}" → "${rep}" (${fx.reason})` });
+    } else {
+      report.flags.push({ where: rng, type: '지문 확인 필요', detail: `${fx.reason} — 문제 구간: "${ex}"${rep ? ` / 제안: "${rep}"` : ''}` });
+    }
+  });
+
+  (review.literatureWorks || []).forEach(w => {
+    const entry = { where: rng, attribution: w.attribution, authenticity: w.authenticity, note: w.note, corrected: '' };
+    if (w.authenticity === 'wrong_attribution' && w.correctedAttribution) {
+      const wrongLine = String(w.attribution || '').trim();
+      const fixed = String(w.correctedAttribution).trim();
+      const body = String(p.body || '');
+      if (wrongLine && /「[^」]+」/.test(fixed) && body.split(wrongLine).length - 1 === 1) {
+        p.body = body.replace(wrongLine, fixed);
+        entry.corrected = fixed;
+        report.applied.push({ where: rng, type: '출처 수정', detail: `${wrongLine} → ${fixed}` });
+      }
+    }
+    if (w.authenticity !== 'matches_known_text' && !entry.corrected) {
+      report.flags.push({ where: rng, type: '문학 원문 확인 필요', detail: `${w.attribution}: ${w.note}` });
+    }
+    report.literature.push(entry);
+  });
+
+  const byNo = new Map((p.questions || []).map(q => [Number(q.no), q]));
+  (review.questions || []).forEach(rq => {
+    const q = byNo.get(Number(rq.no));
+    if (!q) return;
+    report.questionRates.push({ no: Number(q.no), points: Number(q.points) || 2, rate: Math.max(0, Math.min(100, Number(rq.expectedCorrectRate) || 0)) });
+    const newAns = CLAUDE_CIRC_ENUM.includes(rq.newAnswer) ? rq.newAnswer : '';
+    let applied = false;
+    if (rq.confidence === 'high' && rq.action === 'change_answer' && newAns && newAns !== q.answer && rq.solvedAnswer === newAns) {
+      report.applied.push({ where: `${q.no}번`, type: '정답 수정', detail: `${q.answer} → ${newAns} (${rq.issue})` });
+      q.answer = newAns;
+      if (rq.newExplain) q.explain = rq.newExplain;
+      applied = true;
+    } else if (rq.confidence === 'high' && rq.action === 'rewrite_choice' && Number.isInteger(rq.choiceIndex) && rq.choiceIndex >= 0 && rq.choiceIndex <= 4 &&
+               Array.isArray(q.choices) && q.choices.length === 5) {
+      const txt = String(rq.newChoiceText || '').replace(/^\s*[①②③④⑤]\s*/, '').trim();
+      if (txt && txt.length <= 400) {
+        const before = q.choices[rq.choiceIndex];
+        q.choices[rq.choiceIndex] = `${CLAUDE_CIRC_ENUM[rq.choiceIndex]} ${txt}`;
+        if (newAns) q.answer = newAns;
+        if (rq.newExplain) q.explain = rq.newExplain;
+        report.applied.push({ where: `${q.no}번`, type: '선지 수정', detail: `${before} → ${q.choices[rq.choiceIndex]} (${rq.issue})` });
+        applied = true;
+      }
+    }
+    if (!applied && (rq.verdict !== 'ok' || rq.action === 'flag_only' || rq.action === 'change_answer' || rq.action === 'rewrite_choice')) {
+      report.flags.push({ where: `${q.no}번`, type: rq.verdict === 'ok' ? '검토 의견' : '문항 확인 필요', detail: `${rq.issue || rq.verdict} (Claude 풀이: ${rq.solvedAnswer}, 정답 키: ${q.answer})` });
+    }
+  });
+
+  report.sets.push({
+    range: rng,
+    quality: Number(review.setQuality) || 0,
+    level: review.difficulty && review.difficulty.level,
+    expectedCorrectRate: review.difficulty && review.difficulty.expectedCorrectRate,
+    vsTarget: review.difficulty && review.difficulty.vsTarget,
+    comment: review.difficulty && review.difficulty.comment,
+    summary: review.summary
+  });
+}
+
+async function runClaudeReviewJob(jobId, passagesIn, { title, elective }) {
+  const job = KOREAN_MOCK_JOBS[jobId];
+  const passages = JSON.parse(JSON.stringify(passagesIn));
+  const report = { model: CLAUDE_REVIEW_MODEL, effort: CLAUDE_REVIEW_EFFORT, sets: [], applied: [], flags: [], literature: [], questionRates: [], failedSets: [] };
+  const targets = passages.filter(p => Array.isArray(p.questions) && p.questions.length > 0);
+  let done = 0;
+  let cursor = 0;
+  const servedModels = new Set();
+  const update = (msg) => {
+    if (!job) return;
+    job.pct = Math.min(95, 5 + Math.round((done / Math.max(1, targets.length)) * 88));
+    job.msg = msg;
+    job.updatedAt = Date.now();
+  };
+  update(`Claude 검토 시작 (0/${targets.length} 세트)...`);
+  const worker = async () => {
+    while (cursor < targets.length) {
+      const p = targets[cursor++];
+      try {
+        const { review, model } = await callClaudeReviewWithRetry(buildClaudeReviewInput(p, elective));
+        servedModels.add(model);
+        applyClaudeReview(p, review, report);
+      } catch (e) {
+        report.failedSets.push({ range: p.range || '', error: String(e && e.message || e).slice(0, 200) });
+      }
+      done++;
+      update(`Claude 검토 중: 정답 풀이·지문·원문·난이도 확인 (${done}/${targets.length} 세트)`);
+    }
+  };
+  try {
+    await Promise.all(Array.from({ length: Math.min(CLAUDE_REVIEW_CONCURRENCY, targets.length) }, worker));
+    if (targets.length > 0 && report.failedSets.length === targets.length) {
+      job.status = 'error';
+      job.error = `Claude 검토 실패: ${report.failedSets[0].error}`;
+      return;
+    }
+    // 정답 수정 후 분포가 치우치면 다시 균형 (선지·해설 번호 함께 교환)
+    kiceRebalanceAnswers(passages.flatMap(p => p.questions || []));
+    const totalPts = report.questionRates.reduce((a, q) => a + q.points, 0);
+    report.expectedAvgScore = totalPts ? Math.round(report.questionRates.reduce((a, q) => a + q.points * q.rate / 100, 0) * 10) / 10 : null;
+    report.reviewedQuestions = report.questionRates.length;
+    report.servedModels = [...servedModels];
+    delete report.questionRates;
+    let qaReport = null;
+    try {
+      const { spawnSync } = require('child_process');
+      const pyAudit = spawnSync('python3', [path.join(__dirname, 'mock_engine.py')], { input: JSON.stringify({ mode: 'audit', passages }), encoding: 'utf8', timeout: 2500 });
+      if (pyAudit && pyAudit.status === 0 && pyAudit.stdout) qaReport = JSON.parse(pyAudit.stdout.trim());
+    } catch (ae) {}
+    job.status = 'done';
+    job.pct = 100;
+    job.msg = `Claude 검토 완료 (자동 수정 ${report.applied.length}건 · 확인 필요 ${report.flags.length}건)`;
+    job.result = { ok: true, title, elective, passages, claudeReview: report, qaReport };
+  } catch (e) {
+    job.status = 'error';
+    job.error = 'Claude 검토 중 오류: ' + (e && e.message || '');
+  }
+}
+
+app.post('/api/korean-mock-generate/claude-review', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  if (!requireAdmin(req, res)) return;
+  if (!getAnthropicKey()) {
+    return res.status(503).json({ ok: false, code: 'NO_KEY', error: 'ANTHROPIC_API_KEY가 설정되어 있지 않아 Claude 검토를 건너뜁니다.' });
+  }
+  const { title = 'AI 자체제작 모의고사', elective = '화법과 작문', passages = [] } = req.body || {};
+  if (!Array.isArray(passages) || passages.length === 0 || passages.length > 30) {
+    return res.status(400).json({ ok: false, error: '검토할 지문 세트가 올바르지 않습니다.' });
+  }
+  const jobId = 'kreview_' + Date.now() + '_' + crypto.randomBytes(4).toString('hex');
+  KOREAN_MOCK_JOBS[jobId] = { id: jobId, status: 'running', pct: 2, msg: 'Claude 검토 준비 중...', createdAt: Date.now(), updatedAt: Date.now(), result: null, error: '' };
+  runClaudeReviewJob(jobId, passages, { title: String(title).slice(0, 120), elective: String(elective).slice(0, 40) });
+  res.json({ ok: true, jobId });
+});
 
 app.post('/api/korean-mock-generate/start', (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
@@ -2629,10 +3197,12 @@ app.post('/api/korean-mock-generate/finalize', async (req, res) => {
         rawHdr = String(p.range || '').trim() + ' 다음 글을 읽고 물음에 답하시오.';
       }
       rawBody = rawBody
+        .replace(/[-]/g, '')
         .replace(/\(([a-z][a-z\s,\-\/]{2,40})\)/g, '')
         .replace(/(\(나\)\s*)(?:그러나|하지만|반면|한편|그런데)[,\s]+/g, '$1');
       const qsAll = Array.isArray(p.questions) ? p.questions : [];
       const firstQNum = Number((qsAll[0] && qsAll[0].no) || (String(p.range || '').match(/(\d+)/) || [])[1] || 0);
+      rawBody = kiceEnforceAttribution(rawBody, firstQNum);
       const isLitPassage = firstQNum >= 18 && firstQNum <= 34;
       if (/\[[A-D]\]\s*<u>/i.test(rawBody)) {
         const inlineMap = { '[A]': '㉠', '[B]': '㉡', '[C]': '㉢', '[D]': '㉣' };
@@ -2677,6 +3247,7 @@ app.post('/api/korean-mock-generate/finalize', async (req, res) => {
         seenGlobal.add(no);
         let stem = String(q.stem || '').replace(/\s*\[[23]점\]\s*/g, ' ').replace(/<\s*보\s*기\s*>/g, '<보기>').replace(/\[\s*보\s*기\s*\]/g, '<보기>').replace(/\s{2,}/g, ' ').trim();
         if (no > 0 && !new RegExp('^' + no + '\\s*[\\.\\)]').test(stem)) stem = `${no}. ${stem}`;
+        stem = kiceNormalizeStem(stem, no);
         let qVisual = q.visual || null;
         let qVisuals = Array.isArray(q.visuals) ? q.visuals.filter(v => v && typeof v === 'object' && v.type) : null;
         let box = String(typeof q.box === 'string' ? q.box : '').replace(/<\s*보\s*기\s*>/g, '<보기>').replace(/\[\s*보\s*기\s*\]/g, '<보기>').trim();
@@ -2707,64 +3278,12 @@ app.post('/api/korean-mock-generate/finalize', async (req, res) => {
       }
     });
 
-    // Rebalance answer distribution (①~⑤) across all non-fixed-order questions
-    const CIRC_ANS = ['①', '②', '③', '④', '⑤'];
+    // 정답 분포 균형: 선지 순서형·<보기> 조합형은 고정, 해설의 번호도 양방향 교환(이전엔 한쪽만 치환되어 해설이 어긋남)
     const allQsForBal = passages.flatMap(p => p.questions || []);
-    const ansCounts = [0, 0, 0, 0, 0];
-    allQsForBal.forEach(q => {
-      const idx = CIRC_ANS.indexOf(String(q.answer || '').trim());
-      if (idx >= 0) ansCounts[idx]++;
-    });
-    let prevAnsIdx = -1, streak = 0;
-    allQsForBal.forEach(q => {
-      const stemStr = String(q.stem || '');
-      const isFixedOrder = /바꿔\s*쓰기/.test(stemStr) || (Array.isArray(q.choices) && q.choices.every((c, i) => new RegExp(['ⓐ','ⓑ','ⓒ','ⓓ','ⓔ'][i]).test(String(c))));
-      const curIdx = CIRC_ANS.indexOf(String(q.answer || '').trim());
-      if (curIdx < 0 || !Array.isArray(q.choices) || q.choices.length !== 5) return;
-      if (!isFixedOrder) {
-        const avg = Math.max(1, Math.floor(allQsForBal.length / 5));
-        const tooMany = ansCounts[curIdx] > avg + 1;
-        const tooStreak = (curIdx === prevAnsIdx && streak >= 2);
-        if (tooMany || tooStreak) {
-          let targetIdx = ansCounts.indexOf(Math.min(...ansCounts));
-          if (targetIdx === prevAnsIdx && streak >= 2) {
-            targetIdx = (targetIdx + 1) % 5;
-          }
-          if (targetIdx !== curIdx) {
-            const stripNum = (txt) => String(txt || '').replace(/^\s*[①②③④⑤]\s*/, '').trim();
-            const cA = stripNum(q.choices[curIdx]);
-            const cB = stripNum(q.choices[targetIdx]);
-            q.choices[curIdx] = `${CIRC_ANS[curIdx]} ${cB}`;
-            q.choices[targetIdx] = `${CIRC_ANS[targetIdx]} ${cA}`;
-            q.answer = CIRC_ANS[targetIdx];
-            if (q.explain) {
-              q.explain = String(q.explain).replace(new RegExp(CIRC_ANS[curIdx], 'g'), CIRC_ANS[targetIdx]);
-            }
-            ansCounts[curIdx]--;
-            ansCounts[targetIdx]++;
-          }
-        }
-      }
-      const finalIdx = CIRC_ANS.indexOf(String(q.answer || '').trim());
-      if (finalIdx === prevAnsIdx) streak++;
-      else { prevAnsIdx = finalIdx; streak = 1; }
-    });
+    kiceRebalanceAnswers(allQsForBal);
 
-    // Normalize points (35*2 + 10*3 = 100)
-    if (allQsForBal.length === 45) {
-      const targetThree = new Set([6, 8, 12, 16, 21, 25, 30, 34, 39, 44]);
-      let threeList = allQsForBal.filter(q => Number(q.points) === 3);
-      if (threeList.length > 10) {
-        let excess = threeList.length - 10;
-        for (const q of threeList) { if (excess <= 0) break; if (!targetThree.has(q.no)) { q.points = 2; excess--; } }
-        threeList = allQsForBal.filter(q => Number(q.points) === 3);
-        while (threeList.length > 10) threeList.pop().points = 2;
-      } else if (threeList.length < 10) {
-        for (const q of allQsForBal) { if (threeList.length >= 10) break; if (Number(q.points) !== 3 && targetThree.has(q.no)) { q.points = 3; threeList.push(q); } }
-        for (const q of allQsForBal) { if (threeList.length >= 10) break; if (Number(q.points) !== 3) { q.points = 3; threeList.push(q); } }
-      }
-      allQsForBal.forEach(q => { if (Number(q.points) !== 3) q.points = 2; });
-    }
+    // 배점 정규화 (2점 35 + 3점 10 = 100점)
+    kiceNormalizePoints(allQsForBal);
 
     if ((process.env.GITHUB_MODELS_TOKEN || process.env.GITHUB_TOKEN || process.env.OPENROUTER_API_KEY || '').trim()) {
       await reviewMockQualityWithAux(passages);
@@ -2789,7 +3308,7 @@ app.post('/api/korean-mock-generate/finalize', async (req, res) => {
         }
       } catch (e) {}
     }
-    return res.json({ ok: true, title, elective, passages, qaReport });
+    return res.json({ ok: true, title, elective, passages, qaReport, claudeReviewAvailable: Boolean(getAnthropicKey()) });
   } catch (e) {
     return res.status(500).json({ ok: false, error: '최종 조판 중 오류: ' + (e.message || '') });
   }
@@ -2875,7 +3394,21 @@ ${answerText ? `[정답/해설지 참고]\n${String(answerText).slice(0, 4000)}\
   res.json({ ok: true, explanation: result.text, model: result.model });
 });
 
+// 실제 PDF인지 매직 바이트(%PDF)로 확인 — 동영상·HTML 등 임의 파일 중계 차단
+function looksLikePdf(buf) {
+  if (!buf || buf.length < 5) return false;
+  return buf.subarray(0, 1024).includes(Buffer.from('%PDF-'));
+}
+
 app.get('/api/pdf-proxy', async (req, res) => {
+  // 로그인한 사용자만 사용 (외부인이 Render 5GB 대역폭을 소모하는 공개 프록시로 악용하지 못하게)
+  const authUser = requireAuth(req, res);
+  if (!authUser) return;
+  const proxyUid = String(authUser.uid || '').toLowerCase();
+  if (proxyUid !== 'jace48' && !checkRateLimit(`pdfproxy::${proxyUid}`, 120, 10 * 60 * 1000)) {
+    res.setHeader('Retry-After', '600');
+    return res.status(429).send('PDF 요청이 너무 많습니다. 10분 후 다시 시도해 주세요.');
+  }
   const targetUrl = req.query.url;
   const isDownload = req.query.download === '1';
   const year = String(req.query.year || '').trim();
@@ -2890,7 +3423,7 @@ app.get('/api/pdf-proxy', async (req, res) => {
       const buf = fs.readFileSync(localPath);
       if (buf && buf.length > 1000) {
         const pdfTag = `"pdf-${year}-${type}-${kind}-${buf.length}"`;
-        res.setHeader('Cache-Control', 'public, max-age=604800');
+        res.setHeader('Cache-Control', 'private, max-age=604800');
         res.setHeader('ETag', pdfTag);
         if (req.headers['if-none-match'] === pdfTag) return res.status(304).end();
         res.setHeader('Content-Type', 'application/pdf');
@@ -2921,11 +3454,14 @@ app.get('/api/pdf-proxy', async (req, res) => {
   for (const u of candidateUrls) {
     try {
       const upstream = await fetchBinaryWithTlsBypass(u);
-      if (upstream.status >= 200 && upstream.status < 400 && upstream.buffer && upstream.buffer.length > 1000) {
+      if (upstream.status >= 200 && upstream.status < 400 && upstream.buffer && upstream.buffer.length > 1000 && looksLikePdf(upstream.buffer)) {
         if (localPath) {
           try { fs.writeFileSync(localPath, upstream.buffer); } catch (e) {}
         }
-        res.setHeader('Cache-Control', 'public, max-age=604800');
+        const upTag = `"pdfu-${crypto.createHash('sha1').update(upstream.buffer).digest('hex').slice(0, 16)}"`;
+        res.setHeader('Cache-Control', 'private, max-age=604800');
+        res.setHeader('ETag', upTag);
+        if (req.headers['if-none-match'] === upTag) return res.status(304).end();
         res.setHeader('Content-Type', 'application/pdf');
         res.setHeader('Content-Disposition', isDownload ? `attachment; filename*=UTF-8''${encodeURIComponent(fileName)}` : 'inline');
         return res.send(upstream.buffer);
@@ -2962,7 +3498,7 @@ app.get('/api/health', async (req, res) => {
   }
   const hasOpenRouter = Boolean((process.env.OPENROUTER_API_KEY || '').trim());
   const hasGitHubModels = Boolean((process.env.GITHUB_MODELS_TOKEN || process.env.GITHUB_TOKEN || '').trim());
-  res.json({ ok: true, appVersion: 'v174', hasApiKey, hasOpenRouter, hasGitHubModels, hasSupabase: Boolean(sb), supabaseOk, supabaseError });
+  res.json({ ok: true, appVersion: 'v175', hasApiKey, hasOpenRouter, hasGitHubModels, hasSupabase: Boolean(sb), supabaseOk, supabaseError });
 });
 
 let CACHED_DISCOVERED_MODELS = { ts: 0, list: [] };

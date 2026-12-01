@@ -8572,6 +8572,46 @@
                 d = { ok: false, error: (d && d.error) || window._korLastPartErr || '모의고사 생성에 실패했습니다. 잠시 후 다시 시도해 주세요.' };
               }
             }
+            // Claude 검토 단계: 정답 직접 풀이 · 지문 사실성 · 문학 원문 진위 · 난이도 (서버에 ANTHROPIC_API_KEY가 있을 때만)
+            if (d && d.ok && d.claudeReviewAvailable && Array.isArray(d.passages) && d.passages.length > 0) {
+              try {
+                setGenProgress(96, 'Claude 검토 시작: 정답·지문·원문·난이도 확인...');
+                const rvStart = await fetch('/api/korean-mock-generate/claude-review', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ title: d.title, elective: d.elective, passages: d.passages })
+                });
+                const rvStartJson = await rvStart.json().catch(() => ({}));
+                if (!rvStart.ok || !rvStartJson.ok || !rvStartJson.jobId) throw new Error(rvStartJson.error || 'Claude 검토 시작 실패');
+                const rvStartedAt = Date.now();
+                let rvFail = 0;
+                while (true) {
+                  await new Promise(r => setTimeout(r, 3000));
+                  if (mySeq !== window._korMockSessionSeq) throw new Error('CANCELLED');
+                  if (Date.now() - rvStartedAt > 15 * 60 * 1000) throw new Error('Claude 검토 시간 초과');
+                  let st = null;
+                  try {
+                    const stRes = await fetch(`/api/korean-mock-generate/status/${encodeURIComponent(rvStartJson.jobId)}`);
+                    st = await stRes.json().catch(() => null);
+                    if (stRes.status === 404) throw new Error('Claude 검토 작업이 사라졌습니다(서버 재시작).');
+                  } catch (pe) {
+                    if (pe && /사라졌습니다/.test(pe.message)) throw pe;
+                    if (++rvFail > 8) throw new Error('Claude 검토 상태 확인 실패');
+                    continue;
+                  }
+                  rvFail = 0;
+                  if (st && st.status === 'done' && st.data && Array.isArray(st.data.passages)) {
+                    d = { ...d, passages: st.data.passages, claudeReview: st.data.claudeReview, qaReport: st.data.qaReport || d.qaReport };
+                    break;
+                  }
+                  if (st && st.status === 'error') throw new Error(st.error || 'Claude 검토 실패');
+                  if (st && st.msg) setGenProgress(96 + Math.round(Number(st.pct || 0) * 0.03), st.msg);
+                }
+              } catch (rvErr) {
+                if (rvErr && rvErr.message === 'CANCELLED') throw rvErr;
+                showToast(`Claude 검토를 완료하지 못해 검토 전 버전으로 표시합니다. (${(rvErr && rvErr.message) || '오류'})`, 'error');
+              }
+            }
             if (d.ok) setGenProgress(100, '45문항 출제 완료!');
             if (d.ok && Array.isArray(d.passages)) {
               lastGeneratedKorMock = d;
@@ -8595,6 +8635,14 @@
               ansEl.innerHTML = `<h4 class="text-sm font-bold text-slate-900">정답 및 간단 해설</h4>
                 <div class="grid grid-cols-5 sm:grid-cols-9 gap-1.5">${allQs.map(q => `<div class="rounded-lg border border-slate-200 p-1.5 text-center text-xs"><div class="text-[10px] text-slate-400">${q.no}번</div><div class="font-extrabold text-emerald-700">${escapeHtml(q.answer || '-')}</div></div>`).join('')}</div>
                 <div class="space-y-1.5 pt-2 text-xs text-slate-700">${allQs.map(q => `<div><strong>${q.no}번 (${escapeHtml(q.answer || '-')})</strong>: ${escapeHtml(q.explain || '')}</div>`).join('')}</div>`;
+              let rvEl = document.getElementById('korClaudeReviewReport');
+              if (!rvEl && ansEl && ansEl.parentNode) {
+                rvEl = document.createElement('div');
+                rvEl.id = 'korClaudeReviewReport';
+                rvEl.className = 'mt-3';
+                ansEl.parentNode.insertBefore(rvEl, ansEl);
+              }
+              if (rvEl) rvEl.innerHTML = d.claudeReview ? buildClaudeReviewHtml(d.claudeReview) : '';
               if (stEl) stEl.textContent = '출제 완료!';
               showToast(`${d.title} 생성이 완료되었습니다!`, 'success');
             } else {
@@ -8615,6 +8663,32 @@
           korGenBtn.disabled = false;
           }
         });
+      }
+
+      // Claude 검토 보고서 (모든 값 escapeHtml 처리 — AI 출력이 HTML로 실행되지 않도록)
+      function buildClaudeReviewHtml(rv) {
+        if (!rv) return '';
+        const esc = (v) => escapeHtml(v == null ? '' : String(v));
+        const authLabel = { matches_known_text: '원문 일치', minor_deviation: '일부 차이', likely_fabricated_or_altered: '원문과 다름/창작 의심', wrong_attribution: '작가·작품 오류', cannot_verify: '확인 불가' };
+        const targetLabel = { too_easy: '목표보다 쉬움', on_target: '목표 수준', too_hard: '목표보다 어려움' };
+        const list = (items, tone) => items.length
+          ? `<ul class="space-y-1">${items.map(it => `<li class="rounded-lg ${tone} px-2.5 py-1.5"><strong>${esc(it.where)} · ${esc(it.type)}</strong> — ${esc(it.detail)}</li>`).join('')}</ul>`
+          : '<p class="text-slate-400">없음</p>';
+        const sets = (rv.sets || []).map(s => `<tr class="border-t border-slate-100"><td class="py-1 pr-2 font-semibold">${esc(s.range)}</td><td class="pr-2">${esc(s.level)}</td><td class="pr-2">${esc(s.expectedCorrectRate)}%</td><td class="pr-2">${esc(targetLabel[s.vsTarget] || s.vsTarget)}</td><td class="pr-2">${esc(s.quality)}</td><td class="text-slate-500">${esc(s.comment)}</td></tr>`).join('');
+        const lit = (rv.literature || []).map(w => `<li><strong>${esc(w.attribution)}</strong> — ${esc(authLabel[w.authenticity] || w.authenticity)}${w.corrected ? ` → ${esc(w.corrected)}로 수정` : ''}${w.note ? ` · ${esc(w.note)}` : ''}</li>`).join('');
+        const failed = (rv.failedSets || []).map(f => `<li>${esc(f.range)}: ${esc(f.error)}</li>`).join('');
+        return `<div class="rounded-2xl border border-indigo-200 bg-indigo-50/40 p-4 text-xs text-slate-700 space-y-3">
+          <div class="flex flex-wrap items-baseline justify-between gap-2">
+            <h4 class="text-sm font-bold text-indigo-900">Claude 검토 보고서</h4>
+            <span class="text-[11px] text-slate-500">${esc((rv.servedModels && rv.servedModels.length ? rv.servedModels : [rv.model]).join(', '))} · 검토 ${esc(rv.reviewedQuestions)}문항${rv.expectedAvgScore != null ? ` · 예상 평균 원점수 ${esc(rv.expectedAvgScore)}점` : ''}</span>
+          </div>
+          <div><h5 class="font-bold text-emerald-800 mb-1">자동 수정 (${(rv.applied || []).length}건)</h5>${list(rv.applied || [], 'bg-emerald-50')}</div>
+          <div><h5 class="font-bold text-amber-800 mb-1">선생님 확인 필요 (${(rv.flags || []).length}건)</h5>${list(rv.flags || [], 'bg-amber-50')}</div>
+          ${lit ? `<div><h5 class="font-bold text-slate-800 mb-1">문학 원문 진위</h5><ul class="list-disc pl-4 space-y-0.5">${lit}</ul></div>` : ''}
+          ${sets ? `<div class="overflow-x-auto"><h5 class="font-bold text-slate-800 mb-1">세트별 난이도 (목표: 1등급 컷 84~91점)</h5><table class="w-full text-left"><thead class="text-[11px] text-slate-500"><tr><th class="pr-2">세트</th><th class="pr-2">난이도</th><th class="pr-2">예상 정답률</th><th class="pr-2">목표 대비</th><th class="pr-2">품질</th><th>의견</th></tr></thead><tbody>${sets}</tbody></table></div>` : ''}
+          ${failed ? `<div class="text-rose-700"><h5 class="font-bold mb-1">검토하지 못한 세트</h5><ul class="list-disc pl-4">${failed}</ul></div>` : ''}
+          <p class="text-[11px] text-slate-500">Claude의 판정도 틀릴 수 있습니다. 확신도가 높은 수정만 자동 반영했고, 나머지는 위 확인 목록에 남겼습니다.</p>
+        </div>`;
       }
 
       const korToggleAnsBtn = document.getElementById('korGenToggleAnsBtn');
@@ -10211,7 +10285,7 @@
   </script>
 <script>
 (function(){
-  var CLIENT_APP_VERSION = 'v174';
+  var CLIENT_APP_VERSION = 'v175';
   var reloaded = false;
   function safeReload() {
     if (reloaded) return;
