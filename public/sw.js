@@ -1,5 +1,6 @@
-const SW_VERSION = 'v170';
+const SW_VERSION = 'v174';
 const CACHE_NAME = 'student-mgr-' + SW_VERSION;
+const PDF_CACHE_NAME = 'sm-pdf-cache-v1';
 
 self.addEventListener('install', () => {
   self.skipWaiting();
@@ -8,7 +9,7 @@ self.addEventListener('install', () => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => k !== PDF_CACHE_NAME).map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
       .then(() => self.clients.matchAll({ type: 'window' }))
       .then((clients) => {
@@ -22,6 +23,19 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
   const url = new URL(event.request.url);
+  if (url.pathname === '/api/pdf-proxy') {
+    event.respondWith((async () => {
+      const cache = await caches.open(PDF_CACHE_NAME);
+      const cached = await cache.match(event.request);
+      if (cached) return cached;
+      const res = await fetch(event.request);
+      if (res && res.ok) {
+        try { await cache.put(event.request, res.clone()); } catch (e) {}
+      }
+      return res;
+    })());
+    return;
+  }
   if (url.pathname.startsWith('/api/')) return;
   if (event.request.mode === 'navigate' || url.pathname === '/' || url.pathname === '/index.html' || url.pathname === '/sw.js') {
     event.respondWith((async () => {

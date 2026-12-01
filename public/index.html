@@ -343,8 +343,8 @@
           <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-indigo-100 text-indigo-700 text-xs font-bold">
             올인원 과외 학생관리 &amp; 주요 12개 대학 인문논술 아카이브
           </span>
-          <h1 class="text-2xl sm:text-4xl font-extrabold text-slate-900 leading-snug">
-            단순히 학생만 관리하는 것이 아닙니다.<br />내가 찾고 싶었던 그 자료를 편리하게 찾을 수 있습니다.
+          <h1 class="text-[22px] sm:text-4xl font-extrabold text-slate-900 leading-snug tracking-tight">
+            학생관리 그 이상을 넘어,<br />찾던 자료까지 한 번에!
           </h1>
           <p class="text-sm sm:text-base text-slate-600 leading-relaxed max-w-2xl mx-auto">
             학생별 논술 첨삭·약점 누적 데이터·과제/진도·출결·맞춤 성적표(PDF)·학부모 문자 자동 작성까지 한 번에 관리하고,
@@ -381,8 +381,8 @@
             <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-100 text-emerald-700 text-xs font-bold">
               올인원 국어 과외 관리 &amp; 수능·평가원 기출 아카이브
             </span>
-            <h1 class="text-2xl sm:text-4xl font-extrabold text-slate-900 leading-snug">
-              단순히 학생만 관리하는 것이 아닙니다.<br />내가 찾고 싶었던 그 자료를 편리하게 찾을 수 있습니다.
+            <h1 class="text-[22px] sm:text-4xl font-extrabold text-slate-900 leading-snug tracking-tight">
+              학생관리 그 이상을 넘어,<br />찾던 자료까지 한 번에!
             </h1>
             <p class="text-sm sm:text-base text-slate-600 leading-relaxed max-w-2xl mx-auto">
               모의고사·개별 풀이 성적과 등급 추이, 맞춤 성적표(PDF), 과제·진도·출결·학부모 문자까지 체계적으로 관리하고,
@@ -421,7 +421,19 @@
             <h2 class="text-xl sm:text-2xl font-extrabold text-slate-900">주요 12개 대학 인문논술 출제 경향</h2>
             <p class="text-sm text-slate-600">지원 대학별 시험 시간, 문항 구성, 중점 평가 요소를 비교해 대비 전략을 세워보세요.</p>
           </div>
-          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 text-sm">
+          <div id="pubUnivMobilePills" class="flex sm:hidden flex-wrap gap-1.5">
+            <button type="button" data-uidx="0" class="pub-univ-pill px-2.5 py-1 rounded-full text-xs font-bold bg-indigo-600 text-white">연세대</button>
+            <button type="button" data-uidx="1" class="pub-univ-pill px-2.5 py-1 rounded-full text-xs font-semibold bg-slate-100 text-slate-700">고려대</button>
+            <button type="button" data-uidx="2" class="pub-univ-pill px-2.5 py-1 rounded-full text-xs font-semibold bg-slate-100 text-slate-700">서강대</button>
+            <button type="button" data-uidx="3" class="pub-univ-pill px-2.5 py-1 rounded-full text-xs font-semibold bg-slate-100 text-slate-700">성균관대</button>
+            <button type="button" data-uidx="4" class="pub-univ-pill px-2.5 py-1 rounded-full text-xs font-semibold bg-slate-100 text-slate-700">한양대</button>
+            <button type="button" data-uidx="5" class="pub-univ-pill px-2.5 py-1 rounded-full text-xs font-semibold bg-slate-100 text-slate-700">중앙대</button>
+            <button type="button" data-uidx="6" class="pub-univ-pill px-2.5 py-1 rounded-full text-xs font-semibold bg-slate-100 text-slate-700">경희대</button>
+            <button type="button" data-uidx="7" class="pub-univ-pill px-2.5 py-1 rounded-full text-xs font-semibold bg-slate-100 text-slate-700">한국외대</button>
+            <button type="button" data-uidx="8" class="pub-univ-pill px-2.5 py-1 rounded-full text-xs font-semibold bg-slate-100 text-slate-700">건·동·홍·숙</button>
+            <button type="button" data-uidx="all" class="pub-univ-pill px-2.5 py-1 rounded-full text-xs font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200">전체 보기</button>
+          </div>
+          <div id="pubUnivCardsGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 text-sm">
             <div class="rounded-2xl border border-slate-200 p-4 space-y-2 bg-slate-50/50">
               <div class="font-bold text-slate-900">연세대학교 <span class="text-xs font-semibold text-indigo-600">120분 · 영어 제시문</span></div>
               <p class="text-xs text-slate-600 leading-relaxed">다면적 사고를 요구하는 3~4개 제시문 비교·해석 및 통계 자료 분석 출제. 영어 제시문 독해력과 논리적 추론이 핵심입니다.</p>
@@ -470,11 +482,14 @@
           </div>
           <!-- Semantic Comparison Table for Search Featured Snippets -->
           <div class="mt-6 bg-slate-50 rounded-2xl border border-slate-200 overflow-hidden">
-            <div class="px-4 py-3 border-b border-slate-200 flex items-center justify-between">
-              <h3 class="text-sm font-bold text-slate-900">주요 12개 대학 인문논술 시험 한눈에 비교</h3>
-              <span class="text-[11px] text-slate-500">2026학년도 기준</span>
+            <div class="px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-2">
+              <div>
+                <h3 class="text-sm font-bold text-slate-900">주요 12개 대학 인문논술 시험 한눈에 비교</h3>
+                <span class="text-[11px] text-slate-500">2026학년도 기준</span>
+              </div>
+              <button type="button" id="pubCompareToggleBtn" class="sm:hidden px-2.5 py-1 rounded-lg bg-white border border-slate-300 text-[11px] font-bold text-slate-700 shrink-0">표 펼치기 ▼</button>
             </div>
-            <div class="overflow-x-auto">
+            <div id="pubCompareTableWrap" class="hidden sm:block overflow-x-auto">
               <table class="w-full text-left text-xs text-slate-700 border-collapse">
                 <thead class="bg-slate-100 text-slate-600 font-semibold border-b border-slate-200">
                   <tr>
@@ -7586,7 +7601,7 @@
 
       fetchNotices();
       syncSystemStatus();
-      setInterval(syncSystemStatus, 10000);
+      setInterval(syncSystemStatus, 60000);
 
 
       let lastGeneratedKorMock = null;
@@ -9702,7 +9717,6 @@
                 <div class="pdfjs-pages p-3 space-y-3 max-h-[720px] overflow-y-auto custom-scrollbar flex flex-col items-center"></div>
               </div>`;
             mountPdfJsViewers();
-            preloadKoreanQuestionPdfText(qProxy);
             setTimeout(() => {
               const vEl = document.getElementById(vid);
               if (!vEl) return;
@@ -10197,7 +10211,7 @@
   </script>
 <script>
 (function(){
-  var CLIENT_APP_VERSION = 'v170';
+  var CLIENT_APP_VERSION = 'v174';
   var reloaded = false;
   function safeReload() {
     if (reloaded) return;
@@ -10242,6 +10256,44 @@
         }).catch(function(){});
     };
     window.addEventListener('load', function(){ setTimeout(checkServerVer, 1200); });
+  } catch (e) {}
+})();
+</script>
+<script>
+(function initMobileLandingCompact() {
+  try {
+    var grid = document.getElementById('pubUnivCardsGrid');
+    var pills = document.querySelectorAll('#pubUnivMobilePills .pub-univ-pill');
+    if (grid && pills.length) {
+      var cards = Array.prototype.slice.call(grid.children);
+      var applyFilter = function(idx) {
+        cards.forEach(function(c, i) {
+          if (idx === 'all') { c.classList.remove('hidden'); }
+          else {
+            c.classList.toggle('hidden', String(i) !== String(idx));
+            c.classList.add('sm:block');
+          }
+        });
+        pills.forEach(function(b) {
+          var active = b.dataset.uidx === String(idx);
+          b.className = active
+            ? 'pub-univ-pill px-2.5 py-1 rounded-full text-xs font-bold bg-indigo-600 text-white'
+            : 'pub-univ-pill px-2.5 py-1 rounded-full text-xs font-semibold bg-slate-100 text-slate-700';
+        });
+      };
+      applyFilter('0');
+      pills.forEach(function(b) {
+        b.addEventListener('click', function() { applyFilter(b.dataset.uidx); });
+      });
+    }
+    var cmpBtn = document.getElementById('pubCompareToggleBtn');
+    var cmpWrap = document.getElementById('pubCompareTableWrap');
+    if (cmpBtn && cmpWrap) {
+      cmpBtn.addEventListener('click', function() {
+        var isHidden = cmpWrap.classList.toggle('hidden');
+        cmpBtn.textContent = isHidden ? '표 펼치기 ▼' : '표 접기 ▲';
+      });
+    }
   } catch (e) {}
 })();
 </script>
