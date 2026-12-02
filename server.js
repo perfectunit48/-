@@ -1077,7 +1077,7 @@ const SEO_UNIV_INFO = {
   hufs: { name: '한국외국어대학교', time: '90분', feature: '영어 제시문 포함 · 3문항', desc: '영어 제시문 독해와 한국어 제시문 간 논지 비교·대조 및 구체적 사례 적용이 핵심 평가 요소입니다.' },
   konkuk: { name: '건국대학교', time: '100분', feature: '도표·문학 통합 · 2문항', desc: '인문사회Ⅰ(문학+인문)과 Ⅱ(도표+사회)로 구분되며, 자료 해석과 문학 작품의 주제 연결이 중요합니다.' },
   dongguk: { name: '동국대학교', time: '90분', feature: '3문항 · 짧은 분량 정밀 답안', desc: '300~700자 내외 3문항. 분량이 짧은 만큼 불필요한 수식을 줄이고 핵심 키워드를 정확히 짚어야 합니다.' },
-  hongik: { name: '홍익대학교(서울)', time: '120분', feature: '2문항 · 각 800자 내외', desc: '사회·예술·인문 지문을 바탕으로 핵심 개념을 대비하고 현실 문제에 적용하는 논증 능력을 평가합니다.' },
+  hongik: { name: '홍익대학교', time: '120분', feature: '2문항 · 각 800자 내외', desc: '사회·예술·인문 지문을 바탕으로 핵심 개념을 대비하고 현실 문제에 적용하는 논증 능력을 평가합니다.' },
   sookmyung: { name: '숙명여자대학교', time: '100분', feature: '2문항 · 제시문 비교 및 비판', desc: '제시문 간 공통점·차이점을 구조화해 정리하고 자신의 입장을 타당한 근거로 논증하는 데 초점을 둡니다.' }
 };
 
@@ -4799,7 +4799,7 @@ app.get('/api/health', async (req, res) => {
   }
   const hasOpenRouter = Boolean((process.env.OPENROUTER_API_KEY || '').trim());
   const hasGitHubModels = process.env.GITHUB_MODELS_ENABLE === '1' && Boolean((process.env.GITHUB_MODELS_TOKEN || process.env.GITHUB_TOKEN || '').trim());
-  res.json({ ok: true, appVersion: 'v182', hasApiKey, hasOpenRouter, hasGitHubModels, hasAnthropic: Boolean(getAnthropicKey()), claudeGenModel: getAnthropicKey() ? CLAUDE_GEN_MODEL : '', hasSupabase: Boolean(sb), supabaseOk, supabaseError });
+  res.json({ ok: true, appVersion: 'v183', hasApiKey, hasOpenRouter, hasGitHubModels, hasAnthropic: Boolean(getAnthropicKey()), claudeGenModel: getAnthropicKey() ? CLAUDE_GEN_MODEL : '', hasSupabase: Boolean(sb), supabaseOk, supabaseError });
 });
 
 let CACHED_DISCOVERED_MODELS = { ts: 0, list: [] };

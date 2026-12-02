@@ -449,28 +449,101 @@
     .lp-make-note { margin-top: auto; padding-top: 12px; border-top: .5px solid rgba(0,0,0,.1); font-size: 11.5px; color: var(--mute); }
     #publicLandingView.lp-root:not(.is-korean) .lp-only-korean, #publicLandingView.lp-root.is-korean .lp-only-essay { display: none !important; }
 
-    /* 기능 타일 2×2 (밝은·어두운 번갈아) */
+    /* 기능 소개: 크기가 다른 칸(넓은 칸 → 작은 칸 둘 → 넓은 어두운 칸). 글은 왼쪽 정렬, 아이콘 대신 그 기능의 화면을 작게 */
     .lp-tiles-sec { background: var(--soft); padding: 12px 0 0; }
-    .lp-tiles { display: grid; grid-template-columns: 1fr; gap: 12px; }
-    @media (min-width: 768px) { .lp-tiles { grid-template-columns: 1fr 1fr; } }
-    .lp-tile { min-height: 300px; border-radius: 24px; background: #fff; padding: 44px 36px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+    .lp-bento { display: grid; grid-template-columns: 1fr; gap: 12px; }
+    @media (min-width: 768px) { .lp-bento { grid-template-columns: 1fr 1fr; } .lp-tile-wide { grid-column: span 2; } }
+    .lp-tile { position: relative; overflow: hidden; border-radius: 22px; background: #fff; padding: 32px 30px 30px; display: flex; flex-direction: column; gap: 24px; text-align: left; }
+    @media (min-width: 768px) { .lp-tile-wide { display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr); align-items: center; gap: 40px; padding: 40px 44px; } }
     .lp-tile-dark { background: #000; color: #f5f5f7; }
-    .lp-tile-ic { width: 52px; height: 52px; color: var(--tint); margin-bottom: 22px; }
-    .lp-tile-dark .lp-tile-ic { color: #a99bff; }
-    .lp-tiles-mint .lp-tile-ic { color: var(--mint); }
-    .lp-tiles-mint .lp-tile-dark .lp-tile-ic { color: #5fd8bd; }
-    .lp-tile-t { font-size: clamp(26px, 3.2vw, 34px); font-weight: 700; letter-spacing: -0.03em; line-height: 1.15; color: var(--ink); }
+    .lp-tile-t { font-size: clamp(24px, 2.6vw, 30px); font-weight: 700; letter-spacing: -0.03em; line-height: 1.2; color: var(--ink); }
     #publicLandingView .lp-tile-dark .lp-tile-t { color: #f5f5f7; }
-    .lp-tile-d { margin-top: 12px; max-width: 340px; font-size: 17px; line-height: 1.5; color: var(--mute); }
+    .lp-tile-d { margin-top: 8px; max-width: 360px; font-size: 16px; line-height: 1.55; color: var(--mute); }
     .lp-tile-dark .lp-tile-d { color: #a1a1a6; }
+    .lp-vis { position: relative; margin-top: auto; }
 
-    /* 숫자 띠: 그라데이션 숫자 */
-    .lp-num-sec { background: var(--soft); padding: 72px 0 84px; }
-    .lp-nums { display: grid; grid-template-columns: 1fr 1fr; gap: 36px 12px; text-align: center; margin: 0; }
+    /* 첨삭: 앱의 '첨삭 요약 결과' 카드 축소판 */
+    .lp-res { background: var(--soft); border-radius: 16px; padding: 16px; }
+    .lp-res-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding-bottom: 12px; margin-bottom: 12px; border-bottom: .5px solid rgba(0,0,0,.08); }
+    .lp-res-head small { display: block; font-size: 11px; font-weight: 600; color: var(--tint); }
+    .lp-res-head b { display: block; margin-top: 2px; font-size: 14.5px; font-weight: 700; letter-spacing: -0.02em; color: var(--ink); }
+    .lp-res-btns { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+    .lp-res-btns span { font-size: 10.5px; font-weight: 600; padding: 5px 9px; border-radius: 8px; white-space: nowrap; }
+    .lp-res-btns .is-sms { background: #e3f6ec; color: #1a7f4b; }
+    .lp-res-btns .is-save { background: var(--tint); color: #fff; }
+    .lp-res-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .lp-res-box { background: #fff; border-radius: 12px; padding: 10px 12px; }
+    .lp-res-box h4 { font-size: 11.5px; font-weight: 700; color: var(--ink); margin-bottom: 4px; }
+    .lp-res-box p { font-size: 11.5px; line-height: 1.5; color: var(--ink2); }
+    .lp-res-box p + p { margin-top: 2px; }
+    .lp-res-box.is-good { background: #eefaf3; } .lp-res-box.is-good h4 { color: #1a7f4b; }
+    .lp-res-box.is-weak { background: #fdf0f1; } .lp-res-box.is-weak h4 { color: #c4122a; }
+    .lp-res-box.is-plan { background: #fdf6e7; } .lp-res-box.is-plan h4 { color: #a35b00; }
+    .lp-res-tags { display: flex; flex-wrap: wrap; gap: 4px; }
+    .lp-res-tags span { font-size: 10.5px; font-weight: 600; color: var(--tint); background: var(--tint-soft); border-radius: 6px; padding: 3px 7px; }
+    @media (max-width: 479px) { .lp-res-grid { grid-template-columns: 1fr; } .lp-res-head { flex-direction: column; } .lp-res-btns { justify-content: flex-start; } }
+
+    /* 진도·과제·출결: 앱의 진도 목록 + 출결 요약 축소판 */
+    .lp-prog { background: var(--soft); border-radius: 16px; padding: 14px; }
+    .lp-prog-head { display: flex; align-items: baseline; justify-content: space-between; }
+    .lp-prog-head b { font-size: 13.5px; font-weight: 700; color: var(--ink); }
+    .lp-prog-head span { font-size: 11.5px; color: var(--mute); }
+    .lp-prog-bar { height: 5px; margin: 8px 0 10px; border-radius: 9999px; background: rgba(118,118,128,.18); overflow: hidden; }
+    .lp-prog-bar i { display: block; height: 100%; background: var(--tint); border-radius: inherit; }
+    .lp-prog-list { display: grid; gap: 5px; }
+    .lp-prog-list li { display: flex; align-items: center; gap: 9px; background: #fff; border-radius: 10px; padding: 8px 10px; font-size: 12.5px; font-weight: 600; color: var(--ink); }
+    .lp-prog-list li i { flex: none; width: 15px; height: 15px; border-radius: 4px; box-shadow: inset 0 0 0 1.5px #c7c7cc; }
+    .lp-prog-list li.is-done { color: #a1a1a6; text-decoration: line-through; background: transparent; }
+    .lp-prog-list li.is-done i { box-shadow: none; background: var(--tint) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12 5 5L20 7'/%3E%3C/svg%3E") center/10px no-repeat; }
+    .lp-prog-list li.is-next { box-shadow: inset 0 0 0 1.5px rgba(101,83,224,.35); }
+    .lp-prog-list em { margin-left: auto; font-style: normal; font-size: 10.5px; font-weight: 700; color: #fff; background: var(--tint); border-radius: 6px; padding: 2px 7px; }
+    .lp-att { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 8px 0 0; }
+    .lp-att > div { background: var(--soft); border-radius: 12px; padding: 9px 10px; }
+    .lp-att dt { font-size: 10.5px; color: var(--mute); white-space: nowrap; }
+    .lp-att dd { margin: 2px 0 0; font-size: 17px; font-weight: 700; letter-spacing: -0.02em; }
+    .lp-att .is-in dd { color: #1a7f4b; } .lp-att .is-late dd { color: #c36a00; } .lp-att .is-out dd { color: #c4122a; } .lp-att .is-make dd { color: var(--tint); }
+
+    .lp-check { display: grid; gap: 2px; }
+    .lp-check li { display: flex; align-items: center; gap: 10px; padding: 8px 0; font-size: 14px; color: var(--ink2); border-bottom: .5px solid rgba(0,0,0,.08); }
+    .lp-check li:last-child { border-bottom: 0; }
+    .lp-check li::before { content: ''; flex: none; width: 18px; height: 18px; border-radius: 6px; box-shadow: inset 0 0 0 1.5px #c7c7cc; }
+    .lp-check li.is-done { color: var(--mute); }
+    .lp-check li.is-done::before { box-shadow: none; background: var(--tint) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12 5 5L20 7'/%3E%3C/svg%3E") center/11px no-repeat; }
+
+    /* 문자: 말풍선 */
+    .lp-vis-msg { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+    .lp-bubble { max-width: 92%; background: var(--tint); color: #fff; font-size: 14px; line-height: 1.55; padding: 11px 15px; border-radius: 18px 18px 4px 18px; }
+    .lp-bubble-meta { font-size: 11.5px; color: var(--mute); }
+    .lp-report { align-self: stretch; background: var(--soft); border-radius: 16px; padding: 12px 14px 4px; margin-bottom: 8px; }
+    .lp-report .lp-check li { font-size: 13px; padding: 7px 0; color: var(--ink); }
+    .lp-report .lp-check li.is-done { color: var(--ink2); }
+
+    /* 국어: 등급 그래프 */
+    .lp-chart { width: 100%; height: auto; display: block; }
+    .lp-chart-grid line { stroke: rgba(0,0,0,.08); stroke-width: 1; }
+    .lp-chart-y text, .lp-chart-x text { font-size: 11px; fill: var(--mute); font-family: inherit; }
+    .lp-chart-x text { text-anchor: middle; }
+    .lp-chart-line { fill: none; stroke: var(--mint); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
+    .lp-chart-dot circle { fill: #fff; stroke: var(--mint); stroke-width: 2; }
+    .lp-chart-dot circle.is-now { fill: var(--mint); }
+    .lp-bento-mint .lp-bubble { background: var(--mint); }
+    .lp-bento-mint .lp-check li.is-done::before { background-color: var(--mint); }
+
+    /* 국어: 문항 + AI 해설 */
+    .lp-vis-q { display: grid; gap: 10px; }
+    .lp-q { background: #1c1c1e; border-radius: 14px; padding: 16px 18px; }
+    .lp-q-stem { font-size: 14px; font-weight: 600; color: #f5f5f7; }
+    .lp-q-choices { display: flex; gap: 8px; margin-top: 12px; }
+    .lp-q-choices li { width: 34px; height: 34px; border-radius: 9px; display: grid; place-items: center; font-size: 15px; color: #a1a1a6; background: #2c2c2e; }
+    .lp-q-choices li.is-pick { background: var(--mint); color: #fff; }
+    .lp-q-ai { font-size: 13.5px; line-height: 1.6; color: #d1d1d6; background: #1c1c1e; border-radius: 14px; padding: 12px 16px; }
+
+    /* 범위: 차분한 단색 숫자 한 줄 */
+    .lp-num-sec { background: var(--soft); padding: 64px 0 80px; }
+    .lp-nums { display: grid; grid-template-columns: 1fr 1fr; gap: 28px 12px; margin: 0; border-top: .5px solid rgba(0,0,0,.12); padding-top: 28px; }
     @media (min-width: 768px) { .lp-nums { grid-template-columns: repeat(4, 1fr); } }
-    .lp-nums > div { display: flex; flex-direction: column; gap: 6px; }
-    .lp-nums dd { margin: 0; font-size: clamp(26px, 3.4vw, 40px); font-weight: 700; letter-spacing: -0.035em; line-height: 1.1; background: linear-gradient(120deg, #8b7bff 0%, #6553e0 55%, #4b3fbf 100%); -webkit-background-clip: text; background-clip: text; color: transparent; }
-    #publicLandingView.is-korean .lp-nums dd { background-image: linear-gradient(120deg, #2fc7a6 0%, #0f9f83 60%, #0b7a65 100%); }
+    .lp-nums > div { display: flex; flex-direction: column; gap: 4px; }
+    .lp-nums dd { margin: 0; font-size: clamp(22px, 2.6vw, 28px); font-weight: 700; letter-spacing: -0.03em; line-height: 1.15; color: var(--ink); }
     .lp-nums dt { font-size: 14px; color: var(--mute); }
 
     /* 아래 섹션 (기존 마크업 그대로, 모양만) */
@@ -762,51 +835,125 @@
         </div>
       </section>
 
-      <!-- 기능 타일: 밝은 타일·어두운 타일을 번갈아 2×2 -->
+      <!-- 기능 소개: 크기가 다른 칸 4개. 아이콘 대신 그 기능의 실제 화면을 작게 그려 보여 줌 (장식이라 화면 읽기에서는 그림 부분을 건너뜀) -->
       <section class="lp-tiles-sec">
         <div class="lp-wrap">
-          <div class="lp-tiles lp-only-essay">
-            <article class="lp-tile lp-tile-dark">
-              <svg class="lp-tile-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
-              <h3 class="lp-tile-t">첨삭과 약점 분석</h3>
-              <p class="lp-tile-d">제시문·해설 사진을 요약해 반영하고 회차별 글 성장을 쌓아요</p>
+          <div class="lp-bento lp-only-essay">
+            <article class="lp-tile lp-tile-wide">
+              <div class="lp-tile-copy">
+                <h3 class="lp-tile-t">첨삭과 약점 분석</h3>
+                <p class="lp-tile-d">제시문·해설 사진을 요약해 반영하고 회차별 글 성장을 쌓아요</p>
+              </div>
+              <div class="lp-vis" aria-hidden="true">
+                <div class="lp-res">
+                  <div class="lp-res-head">
+                    <div><small>첨삭 요약 결과</small><b>연세대 2025 1번 · 3회차</b></div>
+                    <div class="lp-res-btns"><span class="is-sms">학부모 문자로 보내기</span><span class="is-save">학생 글 데이터에 저장</span></div>
+                  </div>
+                  <div class="lp-res-grid">
+                    <div class="lp-res-box is-good"><h4>학생의 강점 포인트</h4><p>제시문 (가)·(나)의 핵심 주장을 정확히 요약함</p><p>문단마다 결론 문장이 분명함</p></div>
+                    <div class="lp-res-box is-weak"><h4>학생의 약점 포인트</h4><p>두 제시문을 비교하는 기준이 흐림</p><p>근거 문장이 추상적이고 사례가 없음</p></div>
+                    <div class="lp-res-box is-plan"><h4>다음 수업 처방 및 과제 제안</h4><p>비교 기준을 첫 문장에 먼저 쓰는 개요 연습 2회</p></div>
+                    <div class="lp-res-box"><h4>감지된 약점 유형 태그</h4><div class="lp-res-tags"><span>비교 기준 모호</span><span>사례 누락</span><span>분량 부족</span></div></div>
+                  </div>
+                </div>
+              </div>
             </article>
+
             <article class="lp-tile">
-              <svg class="lp-tile-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18M9 16l2 2 4-4"/></svg>
-              <h3 class="lp-tile-t">진도·과제·출결</h3>
-              <p class="lp-tile-d">과제 완료도와 결석·보강 일정을 한 번에 챙겨요</p>
+              <div class="lp-tile-copy">
+                <h3 class="lp-tile-t">진도·과제·출결</h3>
+                <p class="lp-tile-d">과제 완료도와 결석·보강 일정을 한 번에 챙겨요</p>
+              </div>
+              <div class="lp-vis" aria-hidden="true">
+                <div class="lp-prog">
+                  <div class="lp-prog-head"><b>나아가야 할 진도</b><span>2 / 4 완료</span></div>
+                  <div class="lp-prog-bar"><i style="width:50%"></i></div>
+                  <ul class="lp-prog-list">
+                    <li class="is-done"><i></i><span>연세대 2024 1번 요약</span></li>
+                    <li class="is-done"><i></i><span>제시문 비교 개요 연습</span></li>
+                    <li class="is-next"><i></i><span>연세대 2025 1번 실전</span><em>다음 진도</em></li>
+                    <li><i></i><span>고려대 2026 답안 작성</span></li>
+                  </ul>
+                </div>
+                <dl class="lp-att">
+                  <div class="is-in"><dt>정상 출석</dt><dd>8회</dd></div>
+                  <div class="is-late"><dt>지각</dt><dd>1회</dd></div>
+                  <div class="is-out"><dt>결석</dt><dd>0회</dd></div>
+                  <div class="is-make"><dt>보강 완료</dt><dd>1회</dd></div>
+                </dl>
+              </div>
             </article>
+
             <article class="lp-tile">
-              <svg class="lp-tile-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg>
-              <h3 class="lp-tile-t">맞춤 성적표와 문자</h3>
-              <p class="lp-tile-d">항목을 끌어 배치한 PDF 성적표, 학부모 문자 초안까지</p>
+              <div class="lp-tile-copy">
+                <h3 class="lp-tile-t">맞춤 성적표와 문자</h3>
+                <p class="lp-tile-d">항목을 끌어 배치한 PDF 성적표, 학부모 문자 초안까지</p>
+              </div>
+              <div class="lp-vis lp-vis-msg" aria-hidden="true">
+                <div class="lp-report"><div class="lp-prog-head"><b>맞춤 성적표</b><span>PDF · 인쇄</span></div><ul class="lp-check"><li class="is-done">회차별 종합 성장 요약</li><li class="is-done">약점 태그 변화</li><li class="is-done">다음 수업 처방</li><li>원본 첨삭 글 전문</li></ul></div>
+                <p class="lp-bubble">어머님, 이번 주 과제 3개를 모두 마쳤고 제시문 비교가 눈에 띄게 좋아졌습니다. 다음 시간엔 고려대 기출로 실전 답안을 씁니다.</p>
+                <span class="lp-bubble-meta">학부모 문자 초안 · 성적표 PDF 첨부</span>
+              </div>
             </article>
-            <article class="lp-tile lp-tile-dark">
-              <svg class="lp-tile-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>
-              <h3 class="lp-tile-t">논술 기출 아카이브</h3>
-              <p class="lp-tile-d">2021~2026 주요 12개 대학 보고서를 바로 열람해요</p>
-            </article>
+
           </div>
-          <div class="lp-tiles lp-tiles-mint lp-only-korean">
-            <article class="lp-tile lp-tile-dark">
-              <svg class="lp-tile-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18"/><path d="m7 15 4-4 3 3 5-6"/></svg>
-              <h3 class="lp-tile-t">성적·등급 추이</h3>
-              <p class="lp-tile-d">모의고사와 개별 풀이를 나눠 원점수·표점·백분위·등급 그래프로</p>
+
+          <div class="lp-bento lp-bento-mint lp-only-korean">
+            <article class="lp-tile lp-tile-wide">
+              <div class="lp-tile-copy">
+                <h3 class="lp-tile-t">성적·등급 추이</h3>
+                <p class="lp-tile-d">모의고사와 개별 풀이를 나눠 원점수·표점·백분위·등급 그래프로</p>
+              </div>
+              <div class="lp-vis lp-vis-chart" aria-hidden="true">
+                <svg viewBox="0 0 360 170" class="lp-chart">
+                  <g class="lp-chart-grid"><line x1="34" y1="20" x2="350" y2="20"/><line x1="34" y1="60" x2="350" y2="60"/><line x1="34" y1="100" x2="350" y2="100"/><line x1="34" y1="140" x2="350" y2="140"/></g>
+                  <g class="lp-chart-y"><text x="0" y="24">1등급</text><text x="0" y="64">2등급</text><text x="0" y="104">3등급</text><text x="0" y="144">4등급</text></g>
+                  <polyline class="lp-chart-line" points="50,128 110,112 170,98 230,70 290,56 340,26"/>
+                  <g class="lp-chart-dot"><circle cx="50" cy="128" r="3.5"/><circle cx="110" cy="112" r="3.5"/><circle cx="170" cy="98" r="3.5"/><circle cx="230" cy="70" r="3.5"/><circle cx="290" cy="56" r="3.5"/><circle cx="340" cy="26" r="5" class="is-now"/></g>
+                  <g class="lp-chart-x"><text x="50" y="164">3월</text><text x="110" y="164">4월</text><text x="170" y="164">6월</text><text x="230" y="164">7월</text><text x="290" y="164">9월</text><text x="340" y="164">10월</text></g>
+                </svg>
+              </div>
             </article>
+
             <article class="lp-tile">
-              <svg class="lp-tile-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg>
-              <h3 class="lp-tile-t">맞춤 성적표(PDF)</h3>
-              <p class="lp-tile-d">원하는 항목만 골라 학부모와 공유하는 리포트</p>
+              <div class="lp-tile-copy">
+                <h3 class="lp-tile-t">맞춤 성적표(PDF)</h3>
+                <p class="lp-tile-d">원하는 항목만 골라 학부모와 공유하는 리포트</p>
+              </div>
+              <div class="lp-vis" aria-hidden="true">
+                <ul class="lp-check">
+                  <li class="is-done">등급 추이 그래프</li>
+                  <li class="is-done">영역별 정답률</li>
+                  <li>오답 유형 메모</li>
+                  <li class="is-done">다음 달 학습 계획</li>
+                </ul>
+              </div>
             </article>
+
             <article class="lp-tile">
-              <svg class="lp-tile-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2Z"/></svg>
-              <h3 class="lp-tile-t">과제·출결·문자</h3>
-              <p class="lp-tile-d">과제 완료율과 보강 일정, 수업 피드백 문자를 자동으로</p>
+              <div class="lp-tile-copy">
+                <h3 class="lp-tile-t">과제·출결·문자</h3>
+                <p class="lp-tile-d">과제 완료율과 보강 일정, 수업 피드백 문자를 자동으로</p>
+              </div>
+              <div class="lp-vis lp-vis-msg" aria-hidden="true">
+                <p class="lp-bubble">이번 9월 모의평가 원점수 88점, 2등급입니다. 문학 선지 판단이 안정됐고 다음 주에는 독서 과학 지문을 집중해서 다룹니다.</p>
+                <span class="lp-bubble-meta">수업 피드백 문자 초안</span>
+              </div>
             </article>
-            <article class="lp-tile lp-tile-dark">
-              <svg class="lp-tile-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 1.9 5.8L20 10l-5 3.6L16.5 20 12 16.5 7.5 20 9 13.6 4 10l6.1-1.2Z"/></svg>
-              <h3 class="lp-tile-t">기출과 AI 해설</h3>
-              <p class="lp-tile-d">2017~2027 기출, 홀수형 정답표, 등급컷, AI 지문 해설</p>
+
+            <article class="lp-tile lp-tile-wide lp-tile-dark">
+              <div class="lp-tile-copy">
+                <h3 class="lp-tile-t">기출과 AI 해설</h3>
+                <p class="lp-tile-d">2017~2027 기출, 홀수형 정답표, 등급컷, AI 지문 해설</p>
+              </div>
+              <div class="lp-vis lp-vis-q" aria-hidden="true">
+                <div class="lp-q">
+                  <p class="lp-q-stem">윗글의 내용과 일치하지 않는 것은?</p>
+                  <ol class="lp-q-choices"><li>①</li><li>②</li><li class="is-pick">③</li><li>④</li><li>⑤</li></ol>
+                </div>
+                <p class="lp-q-ai">3문단에서 '조건이 바뀌면 결과도 달라진다'고 했으므로 ③은 지문과 어긋나요.</p>
+              </div>
             </article>
           </div>
         </div>
@@ -972,7 +1119,7 @@
               <option value="hufs">한국외국어대학교 (2026학년도)</option>
               <option value="konkuk">건국대학교 (2026학년도)</option>
               <option value="dongguk">동국대학교 (2026학년도)</option>
-              <option value="hongik">홍익대학교(서울) (2026학년도)</option>
+              <option value="hongik">홍익대학교 (2026학년도)</option>
               <option value="sookmyung">숙명여자대학교 (2026학년도)</option>
             </select>
             <button id="pubSearchBtn" type="button" class="rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold py-2.5 px-4 transition">
@@ -980,7 +1127,7 @@
             </button>
           </div>
           <div id="pubSearchOutput" class="hidden space-y-3"></div>
-          <div id="pubAdSlot" class="hidden mt-4 rounded-xl border border-slate-200 bg-slate-50/70 p-4 text-center text-xs text-slate-400">
+          <div id="pubAdSlot" class="mt-4 rounded-xl border border-slate-200 bg-slate-50/70 p-4 text-center text-xs text-slate-400">
             광고 및 입시 정보 배너 영역
           </div>
         </div>
@@ -1041,7 +1188,7 @@
               </button>
             </div>
             <div id="pubKorSearchOutput" class="hidden space-y-3"></div>
-            <div id="pubKorAdSlot" class="hidden mt-4 rounded-xl border border-slate-200 bg-slate-50/70 p-4 text-center text-xs text-slate-400">
+            <div id="pubKorAdSlot" class="mt-4 rounded-xl border border-slate-200 bg-slate-50/70 p-4 text-center text-xs text-slate-400">
               광고 및 입시 정보 배너 영역
             </div>
           </div>
