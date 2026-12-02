@@ -2042,31 +2042,65 @@ async function _extractKoreanAnswersOnce(yNum, type, pdfUrl, apiKey, key, outcom
 1. PDF에 '홀수형' 정답표와 '짝수형' 정답표가 함께 들어있는 경우(예: 마지막 전 페이지가 홀수형, 마지막 페이지가 짝수형) 반드시 **홀수형 정답표**만 읽고 짝수형은 절대 읽지 마세요.
 2. 만약 PDF에 공식 '정답표'나 '정답 및 해설'이 전혀 없고 문제지만 있다면, 절대 문제를 직접 풀거나 추측하지 말고 빈 JSON {}만 출력하세요.
 {"common":{"1":"①"}}`;
-    const r = await callGeminiWithFallback(apiKey, {
-      contents: [{ parts: [{ text: prompt }, { inlineData: { mimeType: 'application/pdf', data: pdfB64 } }] }],
-      generationConfig: { temperature: 0, maxOutputTokens: 2048, responseMimeType: 'application/json' }
-    }, 'chat');
-    if (r && r.text) {
+    // 두 번까지 묻고 결과를 합침: 1차는 JSON 정답표, 2차는 표를 한 칸씩 옮겨 적게 함(표가 이미지·두 단 배치일 때 1차가 일부만 읽는 경우가 많았음)
+    const retryPrompt = `${prompt}\n\n[다시 확인] 정답표가 표(문항 번호 행 + 정답 행) 또는 두 단으로 나뉘어 있을 수 있습니다. 홀수형 표의 모든 칸을 왼쪽→오른쪽, 위→아래 순서로 빠짐없이 옮기세요. 정답이 숫자(1~5)로 적혀 있으면 원문자로 바꾸세요. 같은 형식의 JSON만 출력하세요.`;
+    const acc = { common: {}, hwajak: {}, eonmae: {} };
+    const enough = () => isElective
+      ? (rangeFilled(acc.common, 1, 34) && rangeFilled(acc.hwajak, 35, 45) && rangeFilled(acc.eonmae, 35, 45))
+      : rangeFilled(acc.common, 1, 45);
+    for (const p of [prompt, retryPrompt]) {
+      const r = await callGeminiWithFallback(apiKey, {
+        contents: [{ parts: [{ text: p }, { inlineData: { mimeType: 'application/pdf', data: pdfB64 } }] }],
+        generationConfig: { temperature: 0, maxOutputTokens: 4096, responseMimeType: 'application/json' }
+      }, 'chat');
+      if (!r || !r.text) break; // 한도·네트워크 오류: 실패로 기록하지 않고 다음에 다시
       outcome.answered = true;
-      const m = r.text.match(/\{[\s\S]*\}/);
-      if (m) {
-        const parsed = JSON.parse(m[0]);
-        const cMap = parsed.common || {};
-        const hMap = parsed.hwajak || {};
-        const eMap = parsed.eonmae || {};
-        const ok = isElective
-          ? (Object.keys(cMap).length >= 34 && Object.keys(hMap).length >= 11 && Object.keys(eMap).length >= 11)
-          : (Object.keys(cMap).length >= 45);
-        if (ok) {
-          const out = { ok: true, schema: 'v2_odd_verified', commonMap: cMap, hwajakMap: hMap, eonmaeMap: eMap };
-          KOREAN_PARSED_ANSWERS_CACHE[key] = out;
-          saveParsedAnswersCache();
-          return out;
-        }
-      }
+      const parsed = normalizeKoreanAnswerJson(r.text, isElective);
+      if (parsed) for (const part of ['common', 'hwajak', 'eonmae']) Object.entries(parsed[part]).forEach(([n, v]) => { if (!acc[part][n]) acc[part][n] = v; });
+      if (enough()) break;
+    }
+    if (enough()) {
+      const pick = (m, a, b) => { const o = {}; for (let i = a; i <= b; i++) o[i] = m[i]; return o; };
+      const out = isElective
+        ? { ok: true, schema: 'v2_odd_verified', commonMap: pick(acc.common, 1, 34), hwajakMap: pick(acc.hwajak, 35, 45), eonmaeMap: pick(acc.eonmae, 35, 45) }
+        : { ok: true, schema: 'v2_odd_verified', commonMap: pick(acc.common, 1, 45), hwajakMap: {}, eonmaeMap: {} };
+      KOREAN_PARSED_ANSWERS_CACHE[key] = out;
+      saveParsedAnswersCache();
+      return out;
     }
   } catch (e) {}
   return null;
+}
+const KOR_CIRCLED = ['①', '②', '③', '④', '⑤'];
+function rangeFilled(m, a, b) { for (let i = a; i <= b; i++) if (!m[i]) return false; return true; }
+// AI가 돌려준 정답 JSON을 { common, hwajak, eonmae } (키: 문항 번호, 값: ①~⑤)로 맞춤
+// 받아 주는 형식: "1번"/"01" 키, 4·"4"·"4번"·"④" 값, 최상위 {"1":"④"}, 배열 [{no,answer}], "화작"/"언매" 같은 한글 키
+function normalizeKoreanAnswerJson(text, isElective) {
+  const m = String(text || '').replace(/```(?:json)?/gi, '').match(/[\[{][\s\S]*[\]}]/);
+  if (!m) return null;
+  let raw;
+  try { raw = JSON.parse(m[0]); } catch (e) { return null; }
+  const val = (v) => {
+    if (v && typeof v === 'object') v = v.answer ?? v.ans ?? v['정답'];
+    const s = String(v ?? '').trim();
+    const c = s.match(/[①②③④⑤]/);
+    if (c) return c[0];
+    const d = s.match(/^\D*([1-5])(?!\d)/);
+    return d ? KOR_CIRCLED[Number(d[1]) - 1] : '';
+  };
+  const toMap = (src) => {
+    const o = {};
+    if (Array.isArray(src)) src.forEach((it) => { const n = Number(String((it && (it.no ?? it.number ?? it['문항'])) ?? '').replace(/\D/g, '')) || 0; const a = val(it); if (n >= 1 && n <= 45 && a) o[n] = a; });
+    else if (src && typeof src === 'object') Object.entries(src).forEach(([k, v]) => { const n = Number(String(k).replace(/\D/g, '')); const a = val(v); if (n >= 1 && n <= 45 && a) o[n] = a; });
+    return o;
+  };
+  const get = (...names) => { for (const n of names) if (raw && !Array.isArray(raw) && raw[n] != null) return raw[n]; return null; };
+  const hasSections = get('common', '공통', 'commonMap', 'hwajak', 'eonmae', '화작', '언매') != null;
+  const common = toMap(hasSections ? get('common', '공통', 'commonMap') : raw);
+  const hwajak = toMap(get('hwajak', '화작', '화법과작문', '화법과 작문', 'hwajakMap'));
+  const eonmae = toMap(get('eonmae', '언매', '언어와매체', '언어와 매체', 'eonmaeMap'));
+  if (isElective) Object.keys(common).forEach((k) => { if (Number(k) > 34) delete common[k]; }); // 2022~ 공통은 1~34번만
+  return { common, hwajak, eonmae };
 }
 
 app.post('/api/korean-cache-answers', (req, res) => {
@@ -4765,7 +4799,7 @@ app.get('/api/health', async (req, res) => {
   }
   const hasOpenRouter = Boolean((process.env.OPENROUTER_API_KEY || '').trim());
   const hasGitHubModels = process.env.GITHUB_MODELS_ENABLE === '1' && Boolean((process.env.GITHUB_MODELS_TOKEN || process.env.GITHUB_TOKEN || '').trim());
-  res.json({ ok: true, appVersion: 'v180', hasApiKey, hasOpenRouter, hasGitHubModels, hasAnthropic: Boolean(getAnthropicKey()), claudeGenModel: getAnthropicKey() ? CLAUDE_GEN_MODEL : '', hasSupabase: Boolean(sb), supabaseOk, supabaseError });
+  res.json({ ok: true, appVersion: 'v181', hasApiKey, hasOpenRouter, hasGitHubModels, hasAnthropic: Boolean(getAnthropicKey()), claudeGenModel: getAnthropicKey() ? CLAUDE_GEN_MODEL : '', hasSupabase: Boolean(sb), supabaseOk, supabaseError });
 });
 
 let CACHED_DISCOVERED_MODELS = { ts: 0, list: [] };
