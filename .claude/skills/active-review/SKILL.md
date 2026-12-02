@@ -46,4 +46,4 @@ python3 security_audit.py --audit-server
 ## 6. 보고 (한국어, 짧게)
 - 확인한 것: 명령·화면·시험 결과를 실제 출력 기준으로.
 - 확인 못 한 것과 남은 위험을 한두 줄로 따로.
-- 배포는 사용자가 "반영해줘"라고 한 뒤에만. 배포 전 `appVersion`·`SW_VERSION`을 올리고, 배포 후 라이브 `/api/system-status`의 버전으로 확인한다.
+- 배포는 사용자가 "반영해줘"라고 한 뒤에만. 배포 전 `appVersion`·`SW_VERSION`을 올리고, 배포 후 라이브 `/api/health`의 `appVersion`(또는 `/sw.js` 첫 줄)으로 확인한다. `/api/system-status`에는 버전이 없다.
