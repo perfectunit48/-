@@ -3438,11 +3438,14 @@ ${userPrompt || '2027학년도 수능 국어와 동등한 최고 난이도·완�
           _reqTimeoutMs: whole ? 330000 : (isHeavyPart ? 65000 : 55000), // 1회분 스트리밍은 3~5분 — 90초 상한에 잘리지 않게
           ...(whole ? { _budgetMs: 360000, _noAux: true } : {}), // Gemma(출력 8192 한도)로는 1회분이 안 들어감 → 실패하면 클라이언트가 세트별로 복구
           _thinkBudget: thinkBudget,
-          _onStreamProgress: (charLen) => {
-            const p = Math.min(85, 25 + Math.round((charLen / (whole ? 70000 : 5000)) * 60)); // 1회분은 응답이 약 14배 길어 막대가 금방 85%에 멈추지 않게
+          _onStreamProgress: (charLen, streamText) => {
+            // whole(=이번 요청 문항 수)일 때는 실제로 다 쓴 문항 수로 진행률을 셈("answer"는 문항 객체의 끝쪽 필드) — 글자 수로 어림하면 문제가 덜 나왔는데 80%까지 올라갔음
+            const qDone = whole ? Math.min(whole, (String(streamText || '').match(/"answer"\s*:/g) || []).length) : 0;
+            const p = whole ? 5 + Math.round((qDone / whole) * 80) : Math.min(85, 25 + Math.round((charLen / 5000) * 60));
             if (job && job.status === 'running') {
               if (p > Number(job.pct || 0)) job.pct = p;
-              if (charLen > 0) job.msg = `지문·문항 수신 중 (${charLen.toLocaleString()}자)...`;
+              if (whole) job.msg = `${qDone}/${whole}문항 작성됨`;
+              else if (charLen > 0) job.msg = `지문·문항 수신 중 (${charLen.toLocaleString()}자)...`;
               job.updatedAt = Date.now();
             }
           },
@@ -3612,25 +3615,32 @@ ${existingSummary}
     // 1회분 한 번에 출제(partKey 'all'): 요청 1번 + 검토 1번. 빠진·끊긴 세트는 여기서 다시 내지 않고 버려,
     // 클라이언트 복구(RECOVERY_SETS)가 그 세트만 짧게 다시 요청함(여기서 다시 내면 45문항짜리 큰 요청이 또 나감)
     if (partKey === 'all') {
-      updateJob(20, '1~45번 출제 중...');
-      const allDesc = Object.values(PART_DEFS).map(d => d[1]).join('\n');
-      const prompt = `${commonPolicy}\n\n[이번 요청: 시험지 1회분 1~45번 전체를 한 번에 출제]\n${allDesc}\n\n${kiceBlueprintFor('1~45번', elective)}\n지문 세트마다 passages 배열의 원소 하나로 쓰고(range: [1~3], [4~9], …), 출력이 길어도 끝까지 완결된 JSON으로 쓰세요. 반드시 1~45번(45문항)을 모두 출제하세요.`;
-      const raw = await callGeminiJson(prompt, 0, false, true, -1, true);
-      let pRes = (Array.isArray(raw) ? raw : []).filter(p => { const c = kicePassageCompleteness(p); return !c.cut && !c.short && !c.media; });
+      // subRange로 큰 덩어리만 받음(클라이언트: 1~17 / 18~34 / 35~45 동시 — 사용자 선택: 1개는 3~5분이라 너무 느림, 3개면 약 1/3 시간에 호출 6번)
+      const A = Math.max(1, Number(subRange && subRange[0]) || 1);
+      const B = Math.min(45, Number(subRange && subRange[1]) || 45);
+      const rg = `${A}~${B}번`;
+      const want = B - A + 1;
+      updateJob(5, `${rg} 출제 중...`);
+      const allDesc = Object.values(PART_DEFS).filter(d => d[3] >= A && d[4] <= B).map(d => d[1]).join('\n');
+      const prompt = `${commonPolicy}\n\n[이번 요청: ${rg}(${want}문항)을 한 번에 출제]\n${allDesc}\n\n${kiceBlueprintFor(rg, elective)}\n지문 세트마다 passages 배열의 원소 하나로 쓰고(range: [${A}~…], …), 출력이 길어도 끝까지 완결된 JSON으로 쓰세요. 반드시 ${A}~${B}번(${want}문항)만 모두 출제하세요.`;
+      const raw = await callGeminiJson(prompt, 0, false, true, -1, want);
+      let pRes = (Array.isArray(raw) ? raw : [])
+        .map(p => Object.assign({}, p, { questions: (p.questions || []).filter(q => { const n = Number(q && q.no); return n >= A && n <= B; }) }))
+        .filter(p => { if (!p.questions.length) return false; const c = kicePassageCompleteness(p); return !c.cut && !c.short && !c.media; });
       if (!pRes.length) {
         job.status = 'error';
-        job.error = `1~45번 생성 실패 (${[...new Set(partErrors)].slice(-2).join(' / ') || 'AI 응답 오류'})`;
+        job.error = `${rg} 생성 실패 (${[...new Set(partErrors)].slice(-2).join(' / ') || 'AI 응답 오류'})`;
         return;
       }
       pRes = hydratePassagesLocally(pRes);
-      try { kiceRememberTopics(examPlan, partKey, pRes); } catch (te) {}
+      try { kiceRememberTopics(examPlan, `all${A}`, pRes); } catch (te) {}
       if (partTimeLeft() > 100000 && geminiAnyModelReady()) {
-        updateJob(90, '1~45번 다시 풀기 검토 중 (정답 키 없이 직접 풀이)...');
-        try { await selfSolveCheck(pRes, (m) => updateJob(90, `1~45번 다시 풀기 검토 — ${m}`)); } catch (se) {}
+        updateJob(90, `${rg} 다시 풀기 검토 중 (정답 키 없이 직접 풀이)...`);
+        try { await selfSolveCheck(pRes, (m) => updateJob(90, `${rg} 다시 풀기 검토 — ${m}`)); } catch (se) {}
       }
       job.status = 'done';
       job.pct = 100;
-      job.msg = '1~45번 완료';
+      job.msg = `${rg} 완료`;
       job.result = { ok: true, partKey, passages: pRes };
       return;
     }
@@ -4503,8 +4513,9 @@ app.post('/api/korean-mock-generate/start', (req, res) => {
   for (const [k, v] of Object.entries(KOREAN_MOCK_JOBS)) {
     if (Date.now() - v.createdAt > 3600000) delete KOREAN_MOCK_JOBS[k];
   }
+  const geminiCalls = GEMINI_CALLS; // 출제 시작 전 값 — 클라이언트가 끝난 뒤 값과 빼서 '이번 1회분 Gemini ○번'을 보여 줌
   runHighQualityKoreanMockJob(jobId, { title, elective, userPrompt, apiKey, partKey, fastFallback: Boolean(fastFallback), examSeed: String(examSeed || '').slice(0, 48), deadlineAt: Math.min(Number(deadlineAt) || 0, Date.now() + 15 * 60000), subRange: Array.isArray(subRange) && subRange.length === 2 ? [Number(subRange[0]) || 0, Number(subRange[1]) || 0] : null });
-  res.json({ ok: true, jobId });
+  res.json({ ok: true, jobId, geminiCalls });
 });
 
 app.get('/api/korean-mock-generate/status/:jobId', (req, res) => {
@@ -4515,7 +4526,7 @@ app.get('/api/korean-mock-generate/status/:jobId', (req, res) => {
     return res.status(404).json({ ok: false, error: '출제 작업을 찾을 수 없습니다.' });
   }
   if (job.status === 'done') {
-    const outPayload = { ok: true, status: 'done', pct: 100, msg: job.msg, data: job.result };
+    const outPayload = { ok: true, status: 'done', pct: 100, msg: job.msg, data: job.result, geminiCalls: GEMINI_CALLS };
     delete KOREAN_MOCK_JOBS[req.params.jobId];
     return res.json(outPayload);
   }
@@ -4538,7 +4549,7 @@ app.get('/api/korean-mock-generate/status/:jobId', (req, res) => {
     clearInterval(timer);
     if (!cur) return res.status(404).json({ ok: false, error: '출제 작업을 찾을 수 없습니다.' });
     if (cur.status === 'done') {
-      const outPayload = { ok: true, status: 'done', pct: 100, msg: cur.msg, data: cur.result };
+      const outPayload = { ok: true, status: 'done', pct: 100, msg: cur.msg, data: cur.result, geminiCalls: GEMINI_CALLS };
       delete KOREAN_MOCK_JOBS[req.params.jobId];
       return res.json(outPayload);
     }
@@ -4893,11 +4904,13 @@ app.get('/api/health', async (req, res) => {
   }
   const hasOpenRouter = Boolean((process.env.OPENROUTER_API_KEY || '').trim());
   const hasGitHubModels = process.env.GITHUB_MODELS_ENABLE === '1' && Boolean((process.env.GITHUB_MODELS_TOKEN || process.env.GITHUB_TOKEN || '').trim());
-  res.json({ ok: true, appVersion: 'v184', hasApiKey, hasOpenRouter, hasGitHubModels, hasAnthropic: Boolean(getAnthropicKey()), claudeGenModel: getAnthropicKey() ? CLAUDE_GEN_MODEL : '', hasSupabase: Boolean(sb), supabaseOk, supabaseError });
+  res.json({ ok: true, appVersion: 'v185', hasApiKey, hasOpenRouter, hasGitHubModels, hasAnthropic: Boolean(getAnthropicKey()), claudeGenModel: getAnthropicKey() ? CLAUDE_GEN_MODEL : '', hasSupabase: Boolean(sb), supabaseOk, supabaseError });
 });
 
 let CACHED_DISCOVERED_MODELS = { ts: 0, list: [] };
 const BAD_GEMINI_MODELS = new Set();
+// Gemini 요청 수(하루 한도에 잡히는 것만 — 429 거절은 빼고 셈). 서버가 켜진 뒤 누적, 관리자 출제 화면이 '이번 1회분 ○번'으로 보여 줌
+let GEMINI_CALLS = 0;
 async function discoverAvailableGeminiModels(apiKey, forceRefresh = false) {
   if (!forceRefresh && CACHED_DISCOVERED_MODELS.list.length > 0 && (Date.now() - CACHED_DISCOVERED_MODELS.ts < 600000)) {
     return CACHED_DISCOVERED_MODELS.list.filter(m => !BAD_GEMINI_MODELS.has(m));
@@ -5518,6 +5531,7 @@ async function callGeminiWithFallback(apiKey, bodyObj, mode = 'vision') {
         body: JSON.stringify(reqBody),
         signal: controller.signal
       });
+      if (r.status !== 429) GEMINI_CALLS++;
       if (r.ok) {
         if (useSseNow && r.body && typeof r.body.getReader === 'function') {
           const reader = r.body.getReader();
@@ -5548,7 +5562,7 @@ async function callGeminiWithFallback(apiKey, bodyObj, mode = 'vision') {
             const lines = sseBuf.split(/\r?\n/);
             sseBuf = lines.pop() || '';
             parseLines(lines);
-            onStreamProgress(Math.max(text.length, Math.round(sseBytes * 0.45)));
+            onStreamProgress(Math.max(text.length, Math.round(sseBytes * 0.45)), text);
           }
           sseBuf += decoder.decode();
           if (sseBuf.trim()) parseLines([sseBuf]);

@@ -9387,7 +9387,7 @@
           // 진행 문구는 '1~9번 출제 중'처럼 짧게만 — 모델 이름·한도 같은 기술 용어는 보여 주지 않음
           const simplifyGenMsg = (m) => {
             m = String(m || '');
-            if (/출제 완료|출제 끝|문항만 완성/.test(m)) return m;
+            if (/출제 완료|출제 끝|문항만 완성|^\d+\/45문항 작성됨$/.test(m)) return m;
             if (/^\d{1,2}~\d{1,2}번 (출제 중|완성|검토 중|다시 출제 중|다시 시도 예정)$/.test(m) || m === '잠시 기다렸다 이어서 출제하는 중') return m;
             const range = (m.match(/(\d{1,2})\s*~\s*(\d{1,2})번/) || []).slice(1, 3).join('~');
             const miss = (m.match(/빠진 (\d+)문항/) || [])[1];
@@ -9451,6 +9451,7 @@
                     body: JSON.stringify({ title, elective, userPrompt, userId: uidStr, partKey, examSeed, fastFallback: attempt >= 3, deadlineAt: partDeadlineAt, subRange })
                   });
                   const sData = await sRes.json().catch(() => ({}));
+                  if (typeof sData.geminiCalls === 'number') window._korGc0 = Math.min(window._korGc0, sData.geminiCalls);
                   if (!sRes.ok || !sData.ok || !sData.jobId) {
                     if (attempt < 3) { await new Promise(r => setTimeout(r, 1000)); continue; }
                     throw new Error(sData.error || `${label} 시작 실패`);
@@ -9481,6 +9482,7 @@
                       if (failCnt <= 6) continue;
                       break;
                     }
+                    if (typeof pData.geminiCalls === 'number') window._korGc1 = Math.max(window._korGc1, pData.geminiCalls);
                     if (pData.status === 'done' && pData.data && Array.isArray(pData.data.passages)) {
                       return pData.data.passages;
                     }
@@ -9506,7 +9508,7 @@
                       lastSeenMsg = pData.msg || '';
                     }
                     if (typeof window._korUpdateRealPartPct === 'function' && pData.pct) {
-                      window._korUpdateRealPartPct(partKey, pData.pct, pData.msg || `${label} 처리 중...`);
+                      window._korUpdateRealPartPct(partKey === 'all' && subRange ? `all:${subRange[0]}` : partKey, pData.pct, pData.msg || `${label} 처리 중...`);
                     }
                   }
                 } catch (err) {
@@ -9535,6 +9537,8 @@
             ];
             const totalParts = partQueue.length;
             const realPartPct = {};
+            const chunkDone = {}; // 덩어리별로 다 쓴 문항 수
+            window._korGc0 = Infinity; window._korGc1 = 0; // 이번 1회분 Gemini 호출 수(시작 전·끝난 뒤 서버 누적값)
             const updateRealProgress = (msgText) => {
               const sum = Object.values(realPartPct).reduce((a, b) => a + Number(b || 0), 0);
               const overall = Math.max(1, Math.min(94, Math.round((sum / (totalParts * 100)) * 94)));
@@ -9545,7 +9549,22 @@
               if (gpCountEl) gpCountEl.textContent = String(Math.min(45, n));
             };
             window._korUpdateRealPartPct = (pk, pct, msgText) => {
-              if (pk === 'all') { partQueue.forEach(([k]) => window._korUpdateRealPartPct(k, Math.min(99, Number(pct || 0)), msgText)); updateRealProgress(msgText); return; } // 1회분 한 번 출제: 다섯 줄을 함께 갱신
+              if (String(pk).startsWith('all:')) {
+                // 덩어리 출제(1~17/18~34/35~45): 막대는 실제로 다 쓴 문항 수(서버 "12/17문항 작성됨")로만 움직임
+                const A = Number(String(pk).slice(4));
+                const isCheck = /검토|다시 풀/.test(String(msgText || ''));
+                ({ 1: ['p1', 'p2'], 18: ['p3_lit1', 'p4_lit2'], 35: ['p5_elec'] }[A] || []).forEach(k => {
+                  realPartPct[k] = Math.max(Number(realPartPct[k] || 0), Math.min(99, Number(pct || 0)));
+                  gpSetPart(k, 'work', isCheck ? '검토 중' : '출제 중');
+                });
+                const m = String(msgText || '').match(/(\d+)\/\d+문항 작성됨/);
+                if (m) chunkDone[A] = Number(m[1]);
+                if (isCheck) chunkDone[A] = { 1: 17, 18: 17, 35: 11 }[A] || chunkDone[A];
+                const sum = Object.values(chunkDone).reduce((s, v) => s + v, 0);
+                if (gpCountEl) gpCountEl.textContent = String(Math.min(45, sum));
+                setGenProgress(Math.max(1, Math.round((sum / 45) * 85)), `${sum}/45문항 작성됨`);
+                return;
+              }
               realPartPct[pk] = Math.max(Number(realPartPct[pk] || 0), Math.min(100, Number(pct || 0)));
               const m = String(msgText || '');
               const p = Number(pct || 0);
@@ -9592,18 +9611,21 @@
             };
             // 첫 출제는 시험지 1회분을 요청 1번에(무료 하루 한도는 요청 횟수로 셈 → 세트 10개 요청보다 한도를 1/10만 씀).
             // 빠지거나 끊긴 세트는 아래 복구 라운드가 세트 단위로 다시 요청. (runPartBySets는 쓰지 않지만 되돌릴 때를 위해 남겨 둠)
+            // 사용자 선택: 1개로는 3~5분이라 너무 느려 독서 1~17 / 문학 18~34 / 선택 35~45 세 덩어리를 동시에(약 1/3 시간, 호출 약 6번)
             const PART_OF = (n) => (n <= 9 ? 'p1' : n <= 17 ? 'p2' : n <= 26 ? 'p3_lit1' : n <= 34 ? 'p4_lit2' : 'p5_elec');
-            window._korUpdateRealPartPct('all', 10, '1~45번 출제 요청 중...');
-            try {
-              const whole = await runSinglePartWithRetry('all', '1~45번', genDeadlineAt);
-              (Array.isArray(whole) ? whole : []).forEach(p => {
-                const n = Number(((p && p.questions) || [])[0] && p.questions[0].no) || 0;
-                if (n >= 1 && n <= 45) (completedMap[PART_OF(n)] = completedMap[PART_OF(n)] || []).push(p);
-              });
-            } catch (wErr) {
-              if (wErr && wErr.message === 'CANCELLED') throw wErr;
-              window._korLastPartErr = (wErr && wErr.message) || '';
-            }
+            await Promise.all([[1, 17], [18, 34], [35, 45]].map(async ([a, b], i) => {
+              await new Promise(r => setTimeout(r, i * 300));
+              try {
+                const got = await runSinglePartWithRetry('all', `${a}~${b}번`, genDeadlineAt, [a, b]);
+                (Array.isArray(got) ? got : []).forEach(p => {
+                  const n = Number(((p && p.questions) || [])[0] && p.questions[0].no) || 0;
+                  if (n >= a && n <= b) (completedMap[PART_OF(n)] = completedMap[PART_OF(n)] || []).push(p);
+                });
+              } catch (wErr) {
+                if (wErr && wErr.message === 'CANCELLED') throw wErr;
+                window._korLastPartErr = (wErr && wErr.message) || '';
+              }
+            }));
             partQueue.forEach(([pk, lbl]) => {
               const has = Array.isArray(completedMap[pk]) && completedMap[pk].length > 0;
               if (has) donePartCount++;
@@ -9765,7 +9787,8 @@
             }
             // 완료 문구는 실제 문항 수 기준 (빠진 문항이 있는데 '45문항 출제 완료!'로 보이지 않게)
             const doneQCount = (d.ok && Array.isArray(d.passages)) ? new Set(d.passages.flatMap(p => (p.questions || []).map(q => Number(q.no)))).size : 0;
-            const doneMsg = doneQCount >= 45 ? '45문항 출제 완료!' : `출제 끝 — 45문항 중 ${doneQCount}문항만 완성 (아래 빨간 안내 확인)`;
+            const gcUsed = window._korGc0 !== Infinity && window._korGc1 >= window._korGc0 ? ` · Gemini ${window._korGc1 - window._korGc0}번 사용` : '';
+            const doneMsg = (doneQCount >= 45 ? '45문항 출제 완료!' : `출제 끝 — 45문항 중 ${doneQCount}문항만 완성 (아래 빨간 안내 확인)`) + gcUsed;
             if (d.ok) setGenProgress(100, doneMsg);
             if (d.ok && Array.isArray(d.passages)) {
               lastGeneratedKorMock = d;
