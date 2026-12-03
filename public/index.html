@@ -624,7 +624,7 @@
       .lp-login-overlay { backdrop-filter: none; -webkit-backdrop-filter: none; background: rgba(0,0,0,.5); }
     }
     /* ===== 모의고사 만들기 진행 카드 (gp-*) — 첫 화면 'AI 모의고사 만들기' 카드와 같은 모양 ===== */
-    .gp-card { max-width: 440px; background: #fff; border: 1px solid #e6e1fa; border-radius: 18px; padding: 16px; box-shadow: 0 24px 46px -28px rgba(76,61,180,.5); font-family: 'Pretendard Variable', Pretendard, 'Noto Sans KR', sans-serif; color: #1e1838; }
+    .gp-card { max-width: none; background: #fff; border: 1px solid #e6e1fa; border-radius: 18px; padding: 16px; box-shadow: 0 24px 46px -28px rgba(76,61,180,.5); font-family: 'Pretendard Variable', Pretendard, 'Noto Sans KR', sans-serif; color: #1e1838; }
     .gp-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
     .gp-head b { font-size: 14.5px; font-weight: 800; letter-spacing: -0.02em; }
     .gp-live { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 700; color: #6553e0; background: #eeeaff; padding: 3px 10px 3px 8px; border-radius: 9999px; }
@@ -657,6 +657,15 @@
     .gp-msg { display: flex; justify-content: space-between; gap: 10px; margin-top: 10px; padding-top: 10px; border-top: 1px dashed #e6e1fa; font-size: 12px; color: #7a7494; }
     .gp-msg span:last-child { font-variant-numeric: tabular-nums; font-weight: 700; color: #6553e0; }
     @media (prefers-reduced-motion: reduce) { .gp-live i, .gp-parts li .gp-dot { animation: none !important; } }
+    /* 넓은 화면: 5개 파트를 가로 한 줄로 (사용자 요청: 카드 오른쪽 빈 공간 없애기) */
+    @media (min-width: 768px) {
+      .gp-parts { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+      .gp-parts li { flex-direction: column; align-items: flex-start; gap: 5px; background: #f7f6fd; border-radius: 12px; padding: 12px 12px 11px; }
+      .gp-parts em { margin-left: 0; margin-top: 2px; }
+    }
+    /* 모의고사 만드는 동안 생성 버튼은 연회색, 누를 수 없음 */
+    #korGenSubmitBtn:disabled { background: #e5e5ea !important; color: #8e8e93 !important; box-shadow: none !important; cursor: not-allowed; transform: none !important; }
+    #korGenStatusText { font-size: 13px; font-weight: 500; color: #6e6e73; }
   </style>
   <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-2857484634759539" crossorigin="anonymous"></script>
 </head>
@@ -8370,8 +8379,16 @@
           if (/^\([가나다라]\)$/.test(t)) {
             return `<div style="font-family:${sansFont};font-weight:800;font-size:12px;letter-spacing:0.04em;margin:0;padding:6px 0 3px 0;">${fmtInline(t)}</div>`;
           }
-          if (/^\[중략/.test(t) || /^\[앞부분/.test(t)) {
-            return `<p style="text-indent:0;margin:0;padding:4px 0;text-align:justify;word-break:normal;overflow-wrap:break-word;">${fmtInline(t)}</p>`;
+          // 소설 줄거리: 기출처럼 '[앞부분 줄거리]'·'[중략 부분 줄거리]' 표지(고딕 10.5)에 요약문을 이어 본문(11.5)보다 작게(11), 들여쓰기 없이
+          const synM = t.match(/^[\[(]\s*(앞부분|중략\s*부분|중략|뒷부분)(?:의)?\s*줄거리\s*[\])]\s*([\s\S]*)$/);
+          if (synM) {
+            const lbl = `[${synM[1].replace(/^중략$/, '중략 부분').replace(/\s+/g, ' ')} 줄거리]`;
+            return `<p style="text-indent:0;margin:0;padding:2px 0 3px 0;text-align:justify;font-size:11px;line-height:1.55;word-break:normal;overflow-wrap:break-word;"><span style="font-family:${sansFont};font-size:10.5px;">${lbl}</span> ${fmtInline(synM[2])}</p>`;
+          }
+          // 방송 대본·대화 줄('진행자: …'): 기출처럼 말하는 사람 이름을 굵게, 둘째 줄부터는 이름 뒤에 맞춰 들여 씀
+          const spkM = isPassageBody && t.match(/^([가-힣]{1,6}(?:\s?\d)?)\s*[:：]\s*([\s\S]{2,})$/);
+          if (spkM) {
+            return `<p style="margin:0;padding:0 0 1px 0;padding-left:3.6em;text-indent:-3.6em;text-align:justify;word-break:normal;overflow-wrap:break-word;"><b style="font-family:${sansFont};font-size:10.8px;">${esc(spkM[1])}:</b> ${fmtInline(spkM[2], true)}</p>`;
           }
           const brM = t.match(/^(\[[A-D]\])\s+([\s\S]+)$/);
           if (brM && isPassageBody) {
@@ -8467,8 +8484,8 @@
               </div>`;
             }).join('');
             return `<div style="margin:6px 0;border:1.2px solid #111;border-radius:6px;overflow:hidden;background:#dbeafe;break-inside:avoid;font-family:${sansFont};">
-              <div style="background:#cbd5e1;border-bottom:1px solid #111;padding:4px 9px;font-weight:800;font-size:10.5px;display:flex;justify-content:space-between;align-items:center;">
-                <span>💬 ${esc(vis.title || '학생들의 대화')}</span>
+              <div style="${vis._cont ? 'display:none;' : ''}background:#cbd5e1;border-bottom:1px solid #111;padding:4px 9px;font-weight:800;font-size:10.5px;display:flex;justify-content:space-between;align-items:center;">
+                <span>${esc(vis.title || '학생들의 대화')}</span>
                 <span style="font-size:9px;font-weight:600;color:#334155;">${senders.length ? senders.length + '명 참여' : ''}</span>
               </div>
               <div style="padding:7px 8px;background:#e8eff7;">${msgs}</div>
@@ -8477,16 +8494,31 @@
 
           if (vis.type === 'webpage') {
             const cmts = Array.isArray(vis.comments) && vis.comments.length
-              ? `<div style="border-top:1px dashed #94a3b8;margin-top:5px;padding-top:4px;font-size:10px;color:#334155;">${vis.comments.map(c => `<div style="display:flex;gap:4px;margin-top:2px;"><span>•</span><span>${esc(String(c || '').replace(/^\s*[•\-*]\s*/, ''))}</span></div>`).join('')}</div>`
+              ? `<div style="border-top:1px solid #94a3b8;margin-top:6px;padding-top:4px;font-size:10px;color:#1e293b;"><div style="font-weight:700;margin-bottom:2px;">댓글 ${vis.comments.length}</div>${vis.comments.map(c => { const cm = String(c || '').replace(/^\s*[•\-*]\s*/, '').replace(/^댓글\s*\d+\s*[:：]\s*/, '').match(/^([^:：]{1,10})[:：]\s*([\s\S]+)$/); return `<div style="display:flex;gap:5px;margin-top:3px;border:1px solid #e2e8f0;background:#f8fafc;padding:3px 5px;"><span style="width:14px;height:14px;border-radius:999px;background:#cbd5e1;flex-shrink:0;"></span><span>${cm ? `<b>${esc(cm[1])}</b> ${esc(cm[2])}` : esc(String(c || '').replace(/^\s*[•\-*]\s*/, ''))}</span></div>`; }).join('')}</div>`
               : '';
-            return `<div style="margin:7px 0;border:1.2px solid #111;background:#fff;break-inside:avoid;font-family:${sansFont};">
-              <div style="background:#f1f5f9;border-bottom:1px solid #111;padding:3px 8px;font-size:10px;font-weight:700;display:flex;justify-content:space-between;">
-                <span>${esc(vis.site || '인터넷 누리집')}</span><span>🔍</span>
+            // 기출 매체 화면처럼: 브라우저 창 틀(탭·주소창) + 제목·글쓴이 + 여러 문단 + 소제목별 글·그림 칸·표 + 댓글
+            const blocksHtml = (Array.isArray(vis.blocks) ? vis.blocks : []).filter(b => b && typeof b === 'object').map(b => {
+              const tb = b.table && Array.isArray(b.table.headers)
+                ? `<table style="width:100%;border-collapse:collapse;margin:4px 0;font-size:9.8px;"><thead><tr>${b.table.headers.map(h => `<th style="border:1px solid #111;background:#f1f5f9;padding:2px 4px;">${esc(h)}</th>`).join('')}</tr></thead><tbody>${(Array.isArray(b.table.rows) ? b.table.rows : []).map(r => `<tr>${(Array.isArray(r) ? r : []).map(c => `<td style="border:1px solid #111;padding:2px 4px;text-align:center;">${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table>`
+                : '';
+              const fig = b.figure
+                ? `<div style="margin:4px auto;width:88%;border:1px solid #64748b;background:#f8fafc;padding:6px 6px 4px;text-align:center;"><svg viewBox="0 0 120 44" width="120" height="44" aria-hidden="true"><rect x="1" y="1" width="118" height="42" fill="#e2e8f0" stroke="#94a3b8"/><circle cx="26" cy="15" r="6" fill="#94a3b8"/><path d="M6 40 L38 20 L58 34 L80 14 L114 40 Z" fill="#cbd5e1" stroke="#64748b" stroke-width="0.8"/></svg><div style="font-size:9.3px;color:#334155;margin-top:2px;">${esc(b.figure)}</div></div>`
+                : '';
+              return `<div style="margin-top:6px;">${b.heading ? `<div style="font-weight:800;font-size:10.8px;border-left:3px solid #334155;padding-left:5px;margin-bottom:2px;">${esc(b.heading)}</div>` : ''}${b.text ? `<div style="font-family:${serifFont};font-size:10.8px;text-align:justify;">${fmtBody(b.text)}</div>` : ''}${fig}${tb}</div>`;
+            }).join('');
+            return `<div style="margin:7px 0;border:1.2px solid #111;border-radius:4px;overflow:hidden;background:#fff;break-inside:avoid;font-family:${sansFont};">
+              <div style="background:#e2e8f0;border-bottom:1px solid #94a3b8;padding:3px 6px 0;display:flex;align-items:flex-end;justify-content:space-between;font-size:9.5px;">
+                <span style="background:#fff;border:1px solid #94a3b8;border-bottom:none;border-radius:4px 4px 0 0;padding:2px 10px;font-weight:700;">${esc(vis.site || '인터넷 누리집')}</span>
+                <span style="letter-spacing:6px;color:#334155;padding-bottom:2px;">–□×</span>
+              </div>
+              <div style="display:flex;align-items:center;gap:5px;padding:3px 6px;border-bottom:1px solid #cbd5e1;font-size:9.5px;color:#475569;">
+                <span>←</span><span>↻</span><span style="flex:1;border:1px solid #cbd5e1;border-radius:8px;height:13px;"></span>
               </div>
               <div style="padding:7px 9px;line-height:1.48;">
                 <div style="font-weight:800;font-size:11.5px;margin-bottom:2px;">${esc(vis.title || '')}</div>
                 ${vis.meta ? `<div style="font-size:9.5px;color:#475569;margin-bottom:4px;">${esc(vis.meta)}</div>` : ''}
                 <div style="font-family:${serifFont};font-size:11px;text-align:justify;">${fmtBody(vis.body || '')}</div>
+                ${blocksHtml}
                 ${cmts}
               </div>
             </div>`;
@@ -8705,7 +8737,6 @@
           });
           const maxChoiceLen = Math.max(0, ...choicesArr.map(c => String(c || '').trim().length));
           let chHtml = '';
-          let choiceRows = null;
           if (choicesArr.length === 5 && maxChoiceLen <= 11 && choicesArr.every(c => !/\n/.test(c))) {
             chHtml = `<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2px 6px;margin-top:3px;font-family:${serifFont};font-size:11.7px;line-height:1.56;">` +
               choicesArr.map(c => `<div style="white-space:nowrap;">${fmtInline(c)}</div>`).join('') +
@@ -8715,7 +8746,7 @@
               choicesArr.map(c => `<div>${fmtInline(c)}</div>`).join('') +
               `</div>`;
           } else {
-            choiceRows = choicesArr.map(c => {
+            const choiceRows = choicesArr.map(c => {
               const cm = String(c || '').trim().match(/^([①②③④⑤])\s*([\s\S]*)$/);
               if (cm) {
                 return `<div style="display:flex;align-items:flex-start;gap:4px;font-family:${serifFont};line-height:1.56;margin-top:2px;font-size:11.7px;"><span style="width:1.15em;flex-shrink:0;">${cm[1]}</span><span style="flex:1;text-align:justify;word-break:normal;overflow-wrap:break-word;">${fmtInline(cm[2])}</span></div>`;
@@ -8728,10 +8759,6 @@
           const stemBlock = `<div style="font-family:${serifFont};font-weight:500;font-size:11.7px;line-height:1.56;text-align:justify;word-break:normal;overflow-wrap:break-word;">${fmtInline(stemTxt)}${pts}</div>
             ${standaloneVisHtml}
             ${boxHtml}`;
-          // 단 끝에 큰 공백이 생길 때만 쓰는 분할 조각: [발문+<보기>] / 선지 한 줄씩(격자형 선지는 한 덩어리)
-          if (opts && opts.parts) {
-            return { stemBlock, choiceParts: choiceRows ? choiceRows : (chHtml ? [chHtml] : []), isRowList: Boolean(choiceRows) };
-          }
           return `<div style="margin-top:0;margin-bottom:${KICE_Q_GAP}px;break-inside:avoid;page-break-inside:avoid;">
             ${stemBlock}
             ${chHtml}
@@ -8821,13 +8848,16 @@
             : (p.visual && typeof p.visual === 'object' && p.visual.type ? [p.visual] : []);
           if (firstQ >= 35 && !pVisList.some(v => v.type === 'chat')) {
             const dlgLines = bodyStr.split(/\n+/).filter(ln => /^[가-힣]{2,5}\s*[:：]\s*.{4,}/.test(ln.trim()));
-            if (dlgLines.length >= 3) {
+            // 방송·강연 대본(진행자·전문가…)은 기출처럼 글로 둔다(말풍선은 메신저 대화방만)
+            const isScript = dlgLines.some(ln => /^(진행자|사회자|앵커|기자|전문가|강연자|발표자|해설자)\s*[:：]/.test(ln.trim()));
+            if (dlgLines.length >= 3 && !isScript) {
               const chatMsgs = dlgLines.map(ln => {
                 const dm = ln.trim().match(/^([가-힣]{2,5})\s*[:：]\s*([\s\S]+)$/);
                 return dm ? { sender: dm[1].trim(), text: dm[2].trim() } : null;
               }).filter(Boolean);
               if (chatMsgs.length >= 3) {
-                pVisList.unshift({ type: 'chat', title: '학생들의 대화', messages: chatMsgs });
+                const firstLbl = (bodyStr.match(/\([가나다]\)/) || [])[0];
+                pVisList.unshift({ type: 'chat', title: '학생들의 대화', messages: chatMsgs, section: firstLbl });
                 bodyStr = bodyStr.split(/\n+/).filter(ln => !/^[가-힣]{2,5}\s*[:：]\s*.{4,}/.test(ln.trim())).join('\n').trim();
               }
             }
@@ -8837,18 +8867,41 @@
           const mergedParas = [];
           for (let mi = 0; mi < paras.length; mi++) {
             const cur = paras[mi];
-            if (/^\([가나다라]\)$/.test(cur.text) && mi + 1 < paras.length) {
+            if (/^\([가나다라]\)$/.test(cur.text) && mi + 1 < paras.length && !/^\([가나다라]\)$/.test(paras[mi + 1].text)) {
               mergedParas.push({ label: cur.text, text: paras[mi + 1].text, cont: paras[mi + 1].cont, pid: paras[mi + 1].pid, chunkLast: paras[mi + 1].chunkLast });
               mi++;
             } else {
               mergedParas.push(cur);
             }
           }
+          // 매체 자료(대화방·웹 화면)는 자기 (가)/(나) 자리 바로 뒤에 둔다 — 예전엔 글 문단 뒤에 몰아 붙여
+          // '(가) 제목 / (나) 제목'만 연달아 보이고 화면들은 그 아래에 모였음(사용자 지적). section 없는 자료는 예전처럼 끝에.
+          const seq = [];
+          const visLeft = pVisList.slice();
+          const takeVis = (lbl) => { for (let vi = 0; vi < visLeft.length;) { if (visLeft[vi].section === lbl) seq.push({ vis: visLeft.splice(vi, 1)[0] }); else vi++; } };
+          let curLbl = null;
+          mergedParas.forEach(pObj => {
+            const lbl = pObj.label || (/^\([가나다라]\)$/.test(pObj.text) ? pObj.text : null);
+            if (lbl && curLbl && lbl !== curLbl) takeVis(curLbl);
+            if (lbl) curLbl = lbl;
+            seq.push({ para: pObj });
+          });
+          if (curLbl) takeVis(curLbl);
+          visLeft.forEach(v => seq.push({ vis: v }));
           if (mergedParas.length > 0) {
-            mergedParas.forEach((pObj, pi) => {
+            seq.forEach((it, si) => {
+              const isLastItem = si === seq.length - 1;
+              if (it.vis) {
+                const visBoxStyle = 'border-left:1px solid #111;border-right:1px solid #111;padding:2px 8px 6px 8px;background:#fff;' + (isLastItem ? 'border-bottom:1px solid #111;margin-bottom:5px;' : '');
+                const visInner = renderKiceVisual(it.vis);
+                units.push({ isElective, isPassageBody: true, isPassageEnd: isLastItem, isVisualUnit: true, visInner, visBoxStyle, chatVis: (it.vis.type === 'chat' && Array.isArray(it.vis.messages)) ? it.vis : null, html: `<div style="${visBoxStyle}">${visInner}</div>` });
+                return;
+              }
+              const pObj = it.para;
+              const pi = mergedParas.indexOf(pObj);
               const pr = pObj.text;
-              const isFirstP = pi === 0;
-              const isLastP = (pi === mergedParas.length - 1) && !hasPVis;
+              const isFirstP = si === 0;
+              const isLastP = isLastItem;
               const bTop = isFirstP ? 'border-top:1px solid #111;padding-top:6px;' : 'padding-top:0;';
               const bBot = isLastP ? `border-bottom:1px solid #111;padding-bottom:6px;margin-bottom:${KICE_PASSAGE_END_GAP}px;` : 'padding-bottom:0;';
               const boxCore = `display:flow-root;border-left:1px solid #111;border-right:1px solid #111;padding-left:8px;padding-right:8px;background:#fff;font-family:${serifFont};font-size:11.5px;line-height:1.58;letter-spacing:-0.025em;text-align:justify;`;
@@ -8877,14 +8930,9 @@
             });
           } else {
             units.push({ isElective, html: hdrHtml });
-          }
-          if (hasPVis) {
-            const visBoxStyle = paras.length > 0
-              ? 'border-left:1px solid #111;border-right:1px solid #111;border-bottom:1px solid #111;padding:2px 8px 6px 8px;margin-bottom:5px;background:#fff;'
-              : '';
             pVisList.forEach((pv, pvi) => {
               const visInner = renderKiceVisual(pv);
-              units.push({ isElective, isPassageBody: paras.length > 0, isPassageEnd: pvi === pVisList.length - 1, isVisualUnit: true, visInner, visBoxStyle, html: `<div style="${visBoxStyle}">${visInner}</div>` });
+              units.push({ isElective, isPassageBody: false, isPassageEnd: pvi === pVisList.length - 1, isVisualUnit: true, visInner, visBoxStyle: '', html: `<div>${visInner}</div>` });
             });
           }
           const qs = (Array.isArray(p.questions) ? [...p.questions] : []).sort((a, b) => Number(a && a.no || 0) - Number(b && b.no || 0));
@@ -8916,9 +8964,10 @@
           });
         });
 
-        // Measure exact rendered heights in an offscreen 89.5mm column to guarantee identical A4 pagination on screen and PDF
+        // 실제 단과 같은 폭에서 잰다: 210mm − 좌우 여백 20mm = 190mm → 단 95mm − 안쪽 여백 3.5mm − 왼쪽 단 구분선 0.75pt(1px) = 91.5mm − 1px
+        // (예전 89.5mm는 실제보다 좁아, 단 끝에서 자른 문단이 실제 단에서 다시 줄바꿈되며 마지막 줄 글자 사이가 벌어지고 지문 상자 아래가 비었음)
         const measurer = document.createElement('div');
-        measurer.style.cssText = "position:fixed;left:-99999px;top:0;width:89.5mm;visibility:hidden;pointer-events:none;box-sizing:border-box;font-family:'Noto Serif KR','Batang','바탕','Nanum Myeongjo',serif;";
+        measurer.style.cssText = "position:fixed;left:-99999px;top:0;width:calc(91.5mm - 1px);visibility:hidden;pointer-events:none;box-sizing:border-box;font-family:'Noto Serif KR','Batang','바탕','Nanum Myeongjo',serif;";
         document.body.appendChild(measurer);
         const measureHtml = (html) => {
           const d = document.createElement('div');
@@ -8931,15 +8980,7 @@
           u.h = Math.max(16, measureHtml(u.html));
           u.topTrim = u.isGapTarget ? 0 : (u.isPassageStart ? KICE_HEADER_TOP_GAP - 2 : 0);
           if (u.isGapTarget) u.bTrim = u.qGap || KICE_Q_GAP;
-          // 큰 문항은 분할 조각을 미리 재 둔다: 단 끝 공백이 클 때 [발문+<보기>(+앞 선지)] / [나머지 선지]로 나눠 이어 배치
-          if (u.isGapTarget && u.qObj && u.h > 150) {
-            const pr = renderQuestionHtml(u.qObj, { parts: true });
-            if (pr && Array.isArray(pr.choiceParts) && pr.choiceParts.length) {
-              const topHtml = `<div style="margin:0;">${pr.stemBlock}</div>`;
-              u.splitTop = { html: topHtml, h: measureHtml(topHtml) };
-              u.splitPieces = pr.choiceParts.map(ph => ({ html: ph, h: measureHtml(ph) }));
-            }
-          }
+          // 문항은 절대 쪼개지 않는다(평가원 기출: 발문~⑤가 늘 한 단 안에). 단 끝 남는 자리는 justifyColHtml이 문항 간격으로 고르게 나눔
         });
         // (측정용 measurer는 아래 단 채우기에서 지문 문단을 쪼갤 때도 쓰므로 배치가 끝난 뒤에 제거)
 
@@ -8955,8 +8996,6 @@
 
         const getColLimit = (isTopHeaderPage) => (isTopHeaderPage ? 936 : 972);
 
-        // 단을 넘길 때 남는 공백이 이 값 이상이면 문항을 쪼개 남은 자리를 채운다 (갑작스러운 큰 공백 방지)
-        const SPLIT_MIN_GAP = 56;
         const advanceColumn = (nextU, isFirstLike) => {
           if (col === 1) {
             col = 2;
@@ -9019,6 +9058,27 @@
             if (h <= rem - 4) return Object.assign({}, u, { html, h });
           }
           return null;
+        };
+        // 대화방은 메시지 단위로 나눠 단 끝에서 이어 감(긴 대화방이 통째로 다음 단으로 넘어가 지문 상자 안에 큰 빈칸이 생기던 문제)
+        const trySplitChat = (u, rem) => {
+          const v = u && u.chatVis;
+          if (!v || rem < 110 || v.messages.length < 3) return null;
+          const midStyle = u.visBoxStyle.replace('border-bottom:1px solid #111;margin-bottom:5px;', '');
+          let best = 0, bestHtml = '', bestH = 0;
+          for (let k = 2; k < v.messages.length; k++) {
+            const html = `<div style="${midStyle}">${renderKiceVisual(Object.assign({}, v, { messages: v.messages.slice(0, k) }))}</div>`;
+            const h = measureHtml(html);
+            if (h > rem - 4) break;
+            best = k; bestHtml = html; bestH = h;
+          }
+          if (!best) return null;
+          const restVis = Object.assign({}, v, { messages: v.messages.slice(best), _cont: true });
+          const tailInner = renderKiceVisual(restVis);
+          const tailHtml = `<div style="${u.visBoxStyle}">${tailInner}</div>`;
+          return {
+            head: Object.assign({}, u, { html: bestHtml, h: bestH, visInner: null, chatVis: null, isPassageEnd: false }),
+            tail: Object.assign({}, u, { chatVis: restVis, visInner: tailInner, html: tailHtml, h: measureHtml(tailHtml) })
+          };
         };
         const PASSAGE_SPLIT_MIN = 22; // 남은 공간이 1줄(약 18px)도 안 되면 쪼개지 않음 (기출도 단 끝 한 줄에서 지문을 이어 감)
         // 지문 블록에 한해 단 한도 위로 더 쓰는 높이: 한도는 실제 단(958/996px)보다 22~24px 낮고,
@@ -9105,29 +9165,16 @@
           }
 
           const rem = maxColH - curH;
-          if (u.splitTop && u.splitPieces && rem >= SPLIT_MIN_GAP && u.splitTop.h <= rem) {
-            let used = u.splitTop.h;
-            let k = 0;
-            while (k < u.splitPieces.length && used + u.splitPieces[k].h <= rem) { used += u.splitPieces[k].h; k++; }
-            // 발문만 덩그러니 남기지 않도록: 선지를 최소 1줄 함께 두거나, <보기>까지 들어가 발문 조각이 충분히 클 때만 분할
-            if (k < u.splitPieces.length && (k >= 1 || u.splitTop.h >= 120)) {
-              const rest = u.splitPieces.slice(k);
-              placeInCur({
-                isElective: u.isElective, isGapTarget: true, isSplitHead: true, h: used, topTrim: 0, bTrim: 0,
-                html: `<div style="margin:0;">${u.splitTop.html}${u.splitPieces.slice(0, k).map(x => x.html).join('')}</div>`
-              }, used);
-              queue.splice(qi + 1, 0, {
-                isElective: u.isElective, isGapTarget: true, isSplitTail: true,
-                h: rest.reduce((sum, x) => sum + x.h, 0) + (u.qGap || KICE_Q_GAP), topTrim: 0, bTrim: (u.qGap || KICE_Q_GAP), qGap: u.qGap, setLastQ: u.setLastQ,
-                html: `<div style="margin-top:0;margin-bottom:${u.qGap || KICE_Q_GAP}px;">${rest.map(x => x.html).join('')}</div>`
-              });
-              advanceColumn(queue[qi + 1], isFirstLike);
-              continue;
-            }
-          }
           // 그림·대화창 같은 시각 자료는 쪼갤 수 없으므로, 조금(15% 이내) 모자랄 때만 축소해 남은 자리에 넣음 (큰 공백 방지)
           const vFit = trySquashVisual(u, rem);
           if (vFit) { placeInCur(vFit, vFit.h); continue; }
+          const cSplit = trySplitChat(u, rem + PASSAGE_EXTRA);
+          if (cSplit) {
+            placeInCur(cSplit.head, cSplit.head.h);
+            queue.splice(qi + 1, 0, cSplit.tail);
+            advanceColumn(cSplit.tail, isFirstLike);
+            continue;
+          }
           // 지문 문단이 통째로 안 들어가면: 남은 높이를 실제로 재어 들어가는 만큼(단어 단위)만 이 단에 넣고 나머지는 다음 단 맨 위로
           // (단 높이 한도는 실제 단보다 22~24px 낮게 잡혀 있음 — 쪼갠 앞부분은 실제로 재므로 그중 PASSAGE_EXTRA까지 더 씀)
           const pSplit = trySplitPassageUnit(u, rem + PASSAGE_EXTRA);
@@ -9197,14 +9244,17 @@
               const breaksAtColEnd = i === list.length - 1 && !last.chunkLast;
               const pStyle = `text-indent:${first.cont ? '0' : '1em'};margin:0;padding:0;text-align:justify;${breaksAtColEnd ? 'text-align-last:justify;' : ''}word-break:normal;overflow-wrap:break-word;`;
               const html = first.hdr + `<div style="${first.boxCore}${first.bTop}${last.bBot}">${first.lbl}<p style="${pStyle}">${group.map(g => g.chunkInner).join(' ')}</p></div>`;
-              out.push(Object.assign({}, first, { html, h: group.reduce((sum, g) => sum + (g.h || 0), 0), isPassageEnd: last.isPassageEnd, bTrim: last.bTrim, pid: null, chunkLast: last.chunkLast }));
+              // 높이는 이어 붙인 실제 높이(_grpH, 단 맨 위면 머리 여백을 뺀 값)로 — 조각 높이 합은 실제보다 커서 남는 높이를 적게 셌음
+              const grpH = (group.length > 1 && first._grpH != null) ? first._grpH + (out.length === 0 ? (first.topTrim || 0) : 0) : group.reduce((sum, g) => sum + (g.h || 0), 0);
+              out.push(Object.assign({}, first, { html, h: grpH, isPassageEnd: last.isPassageEnd, bTrim: last.bTrim, pid: null, chunkLast: last.chunkLast }));
             }
             return out;
           };
           const justifyColHtml = (colUnits, isTopHdr) => {
             const arr = mergeParagraphChunks(colUnits || []);
             if (!arr.length) return '';
-            const colH = arr.reduce((s, u, ui) => s + Math.max(16, (u.h || 0) - (ui === 0 ? (u.topTrim || 0) : 0)), 0);
+            // 단의 마지막 블록 아래 여백은 그릴 때 0으로 지우므로 높이에서도 뺀다(빼지 않으면 남는 높이를 50~100px 적게 셈)
+            const colH = arr.reduce((s, u, ui) => s + Math.max(16, (u.h || 0) - (ui === 0 ? (u.topTrim || 0) : 0)), 0) - (arr[arr.length - 1].bTrim || 0);
             // 문항 간격을 벌려 채울 목표 높이: 실제 단 높이(약 958/996px)보다 넉넉히 낮게 잡아 측정 오차로 넘치지 않게
             const maxH = isTopHdr ? 924 : 962;
             const spare = Math.max(0, maxH - colH);
@@ -9219,14 +9269,21 @@
             // 문단 사이에는 여백을 넣지 않음 (기출처럼 들여쓰기로만 문단 구분)
             const pExtra = 0;
             // 문항이 있는 단은 남는 높이를 문항 사이 간격에 조금씩 나눠 단 아래가 갑자기 비지 않게 함 (간격당 최대 +22px)
-            const gapIdx = arr.map((u, ui) => ((u.isGapTarget && !u.isSplitHead && !u.setLastQ && ui < arr.length - 1) ? ui : -1)).filter(i => i >= 0);
-            const qExtra = (gapIdx.length >= 1 && colH >= maxH * 0.72 && spare > 8)
-              ? Math.min(44, Math.floor(spare / gapIdx.length))
+            // 기출처럼 단 아래 남는 높이를 문항 사이(세트 끝 문항 아래 포함) 간격에 고르게 나눔 — 문항을 쪼개지 않는 대신 큰 빈칸이 한곳에 몰리지 않게
+            let gapIdx = arr.map((u, ui) => ((u.isGapTarget && ui < arr.length - 1) ? ui : -1)).filter(i => i >= 0);
+            // 지문 + 문항 하나뿐인 단은 문항 사이 간격이 없으므로 지문 끝↔첫 문항 간격에 나눔
+            if (!gapIdx.length) gapIdx = arr.map((u, ui) => ((u.isPassageEnd && !u.isVisualUnit && ui < arr.length - 1 && arr[ui + 1].isGapTarget) ? ui : -1)).filter(i => i >= 0);
+            const qExtra = (gapIdx.length >= 1 && colH >= maxH * 0.6 && spare > 8)
+              ? Math.min(160, Math.floor(spare / gapIdx.length))
               : 0;
             arr.forEach((u, ui) => {
               let h = u.html;
               if (qExtra > 0 && gapIdx.includes(ui)) {
-                h = h.replace(`margin-bottom:${KICE_Q_GAP}px;`, `margin-bottom:${KICE_Q_GAP + qExtra}px;`);
+                h = !u.isGapTarget
+                  ? h.replace(`margin-bottom:${KICE_PASSAGE_END_GAP}px;`, `margin-bottom:${KICE_PASSAGE_END_GAP + qExtra}px;`)
+                  : u.setLastQ
+                  ? h.replace(`margin-bottom:${KICE_Q_GAP_SET_END}px;`, `margin-bottom:${KICE_Q_GAP_SET_END + qExtra}px;`)
+                  : h.replace(`margin-bottom:${KICE_Q_GAP}px;`, `margin-bottom:${KICE_Q_GAP + qExtra}px;`);
               }
               // 단의 마지막 블록 아래 여백은 쪽 아래로 밀려나 바닥글을 가리므로 제거
               if (ui === arr.length - 1) {
@@ -9234,7 +9291,9 @@
               }
               // 앞 단에서 이어지는 지문: 단 맨 위에서 박스 윗변을 닫아 줌
               if (ui === 0 && u.isPassageBody && !u.isPassageStart) {
-                h = h.replace(/padding-top:0;/, 'border-top:1px solid #111;padding-top:6px;');
+                h = u.isVisualUnit
+                  ? h.replace('border-left:1px solid #111;', 'border-top:1px solid #111;border-left:1px solid #111;')
+                  : h.replace(/padding-top:0;/, 'border-top:1px solid #111;padding-top:6px;');
               }
               if (ui === 0) {
                 h = h
@@ -9367,7 +9426,7 @@
             if (pPct) pPct.textContent = curDispPct + '%';
             const sm = simplifyGenMsg(curMsg);
             if (pLbl && sm) pLbl.textContent = sm;
-            if (stEl && sm) stEl.textContent = `${sm} (${curDispPct}%)`;
+            if (stEl) stEl.textContent = '시간이 조금 걸려요. 이 화면을 켜 둔 채 커피 한 잔 하시거나 다른 업무 보고 오세요.';
           };
           const setGenProgress = (pct, msg) => {
             const p = Math.min(100, Math.max(1, Number(pct || 1)));
@@ -9486,6 +9545,7 @@
               if (gpCountEl) gpCountEl.textContent = String(Math.min(45, n));
             };
             window._korUpdateRealPartPct = (pk, pct, msgText) => {
+              if (pk === 'all') { partQueue.forEach(([k]) => window._korUpdateRealPartPct(k, Math.min(99, Number(pct || 0)), msgText)); updateRealProgress(msgText); return; } // 1회분 한 번 출제: 다섯 줄을 함께 갱신
               realPartPct[pk] = Math.max(Number(realPartPct[pk] || 0), Math.min(100, Number(pct || 0)));
               const m = String(msgText || '');
               const p = Number(pct || 0);
@@ -9501,32 +9561,56 @@
               updateRealProgress(say);
             };
             setGenProgress(1, '출제 중');
-            let qIdx = 0;
-            const runWorker = async (workerDelayMs) => {
-              if (workerDelayMs) await new Promise(r => setTimeout(r, workerDelayMs));
-              while (qIdx < partQueue.length) {
-                const myIdx = qIdx++;
-                const [pk, lbl] = partQueue[myIdx];
-                window._korUpdateRealPartPct(pk, 10, `${lbl} 출제 요청 중...`);
-                let res = [];
+            // 첫 출제: 파트마다 지문 세트 2개로 나눠 10개 세트를 한꺼번에 출제 → 요청 하나가 쓰는 분량이 절반이라 전체 시간이 크게 줆
+            // (AI는 글자를 일정한 속도로 써 내려가므로 '가장 긴 요청'이 제작 시간을 정함. 소재 설계표는 examSeed로 10개 세트가 공유)
+            const FIRST_PASS_SETS = { p1: [[1, 3], [4, 9]], p2: [[10, 13], [14, 17]], p3_lit1: [[18, 21], [22, 26]], p4_lit2: [[27, 30], [31, 34]], p5_elec: [[35, 39], [40, 45]] };
+            const runPartBySets = async ([pk, lbl], partIdx) => {
+              window._korUpdateRealPartPct(pk, 10, `${lbl} 출제 요청 중...`);
+              const sets = FIRST_PASS_SETS[pk];
+              const lists = await Promise.all(sets.map(async ([a, b], setIdx) => {
+                await new Promise(r => setTimeout(r, (partIdx * 2 + setIdx) * 250)); // 한꺼번에 몰리지 않게 0.25초씩 띄워 시작
                 try {
-                  res = await runSinglePartWithRetry(pk, lbl);
-                } catch (partErr) {
-                  if (partErr && partErr.message === 'CANCELLED') throw partErr;
-                  window._korLastPartErr = (partErr && partErr.message) || window._korLastPartErr || '';
-                  res = [];
+                  const res = await runSinglePartWithRetry(pk, `${lbl.replace(/\d+~\d+번/, '')}${a}~${b}번`.trim(), genDeadlineAt, [a, b]);
+                  return (Array.isArray(res) ? res : []).map(p => Object.assign({}, p, { questions: ((p && p.questions) || []).filter(q => { const n = Number(q && q.no); return n >= a && n <= b; }) })).filter(p => p.questions.length);
+                } catch (setErr) {
+                  if (setErr && setErr.message === 'CANCELLED') throw setErr;
+                  window._korLastPartErr = (setErr && setErr.message) || window._korLastPartErr || '';
+                  return []; // 이 세트만 비면 아래 복구 라운드가 그 번호만 다시 출제
                 }
-                completedMap[pk] = Array.isArray(res) ? res : [];
-                if (completedMap[pk].length > 0) {
-                  donePartCount++;
-                  window._korUpdateRealPartPct(pk, 100, `${lbl} 완료 (${donePartCount}/${totalParts} 파트)`);
-                } else {
-                  window._korUpdateRealPartPct(pk, 0, `${lbl} 응답 지연 · 다음 파트 진행 중...`);
-                }
+              }));
+              completedMap[pk] = [].concat(...lists);
+              const lo = sets[0][0], hi = sets[sets.length - 1][1];
+              const got = new Set();
+              completedMap[pk].forEach(p => (p.questions || []).forEach(q => { const n = Number(q && q.no); if (n >= lo && n <= hi) got.add(n); }));
+              const stillMiss = (hi - lo + 1) - got.size;
+              if (completedMap[pk].length > 0) {
+                donePartCount++;
+                window._korUpdateRealPartPct(pk, stillMiss ? 60 : 100, stillMiss ? `${lbl} 일부 보충 예정` : `${lbl} 완료 (${donePartCount}/${totalParts} 파트)`);
+              } else {
+                window._korUpdateRealPartPct(pk, 0, `${lbl} 응답 지연 · 다음 파트 진행 중...`);
               }
             };
-            // 5개 파트를 한꺼번에 출제 (예전 3슬롯은 4·5번째 파트가 앞 파트가 끝날 때까지 기다려 제작 시간이 거의 2배였음)
-            await Promise.all(partQueue.map((_, i) => runWorker(i * 300)));
+            // 첫 출제는 시험지 1회분을 요청 1번에(무료 하루 한도는 요청 횟수로 셈 → 세트 10개 요청보다 한도를 1/10만 씀).
+            // 빠지거나 끊긴 세트는 아래 복구 라운드가 세트 단위로 다시 요청. (runPartBySets는 쓰지 않지만 되돌릴 때를 위해 남겨 둠)
+            const PART_OF = (n) => (n <= 9 ? 'p1' : n <= 17 ? 'p2' : n <= 26 ? 'p3_lit1' : n <= 34 ? 'p4_lit2' : 'p5_elec');
+            window._korUpdateRealPartPct('all', 10, '1~45번 출제 요청 중...');
+            try {
+              const whole = await runSinglePartWithRetry('all', '1~45번', genDeadlineAt);
+              (Array.isArray(whole) ? whole : []).forEach(p => {
+                const n = Number(((p && p.questions) || [])[0] && p.questions[0].no) || 0;
+                if (n >= 1 && n <= 45) (completedMap[PART_OF(n)] = completedMap[PART_OF(n)] || []).push(p);
+              });
+            } catch (wErr) {
+              if (wErr && wErr.message === 'CANCELLED') throw wErr;
+              window._korLastPartErr = (wErr && wErr.message) || '';
+            }
+            partQueue.forEach(([pk, lbl]) => {
+              const has = Array.isArray(completedMap[pk]) && completedMap[pk].length > 0;
+              if (has) donePartCount++;
+              const want = { p1: 9, p2: 8, p3_lit1: 9, p4_lit2: 8, p5_elec: 11 }[pk];
+              const miss = has ? want - new Set(completedMap[pk].flatMap(p => (p.questions || []).map(q => Number(q && q.no)))).size : 1;
+              window._korUpdateRealPartPct(pk, has ? (miss ? 60 : 100) : 0, has ? (miss ? `${lbl} 일부 보충 예정` : `${lbl} 완료`) : `${lbl} 응답 지연 · 다시 출제 예정`);
+            });
 
             // 실패한 파트는 무료 API 분당 한도가 풀리도록 기다렸다가 다시 출제 (최대 3라운드, 라운드마다 대기 시간 증가)
             // 문제 모음집 대체가 없으므로, 여기서도 실패하면 어떤 파트가 왜 비었는지 분명히 알린다
@@ -9687,6 +9771,20 @@
               lastGeneratedKorMock = d;
               resWrap.classList.remove('hidden');
               document.getElementById('korGenResultHeaderTitle').textContent = `${d.title} (${d.elective} · 총 ${d.passages.reduce((a, p) => a + (p.questions ? p.questions.length : 0), 0)}문항)`;
+              // 조판은 글자 높이를 실제로 재서 단을 나누므로, 시험지 글꼴(Noto Serif/Sans KR)의 이번 시험지 글자 조각을 먼저 받아 둔다
+              // (덜 받은 상태로 재면 대체 글꼴 높이로 나뉘어 실제 화면에서 단 끝이 비거나 넘침)
+              try {
+                const fp = document.createElement('div');
+                fp.style.cssText = 'position:fixed;left:-99999px;top:0;visibility:hidden;';
+                const allTxt = JSON.stringify(d.passages || []).slice(0, 300000);
+                [["'Noto Serif KR'", 400], ["'Noto Serif KR'", 700], ["'Noto Sans KR'", 400], ["'Noto Sans KR'", 700]].forEach(([fam, w]) => {
+                  const sp = document.createElement('span'); sp.style.fontFamily = fam; sp.style.fontWeight = w; sp.textContent = allTxt; fp.appendChild(sp);
+                });
+                document.body.appendChild(fp);
+                void fp.offsetHeight;
+                if (document.fonts && document.fonts.ready) await Promise.race([document.fonts.ready, new Promise(r => setTimeout(r, 5000))]);
+                fp.remove();
+              } catch (fe) {}
               paperEl.innerHTML = buildKicePaperHtml(d);
               try {
                 const availW = Math.max(280, paperEl.clientWidth - 28);
@@ -9739,7 +9837,7 @@
                 : '';
               if (rvEl) rvEl.innerHTML = missHtml + gcHtml + scHtml + ovlHtml + (d.claudeReview ? buildClaudeReviewHtml(d.claudeReview) : '');
               if (window._korMissingPartsMsg) showToast(window._korMissingPartsMsg, 'error');
-              if (stEl) stEl.textContent = doneQCount >= 45 ? '출제 완료!' : doneMsg;
+              if (stEl) stEl.textContent = doneQCount >= 45 ? '완료!' : doneMsg;
               if (gpCountEl) gpCountEl.textContent = String(Math.min(45, doneQCount));
               if (typeof window._gpFinish === 'function') window._gpFinish(doneQCount);
               if (!window._korMissingPartsMsg) showToast(`${d.title} 생성이 완료되었습니다!`, 'success');

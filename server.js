@@ -2654,7 +2654,7 @@ function kiceTidyPassage(p) {
   const firstNo = Number((qs[0] && qs[0].no) || (String(p.range || '').match(/\d+/) || [0])[0]);
   let next = (firstNo >= 1 && firstNo <= 17 && p.body) ? Object.assign({}, p, { body: kiceMergeShortParagraphs(p.body) }) : p;
   if (firstNo >= 1 && firstNo <= 17) next = kiceMoveReadingFigureToBogi(next);
-  if (firstNo >= 18 && firstNo <= 34 && next.body) next = Object.assign({}, next, { body: kiceEnsureWorkLabels(next.body) });
+  if (firstNo >= 18 && firstNo <= 34 && next.body) next = Object.assign({}, next, { body: kiceEnsureWorkLabels(kiceNormalizeSynopsis(next.body)) });
   return kiceScrubPassageMath(next);
 }
 
@@ -2699,8 +2699,58 @@ function kicePassageCompleteness(p) {
     firstNo,
     len: body.length,
     cut: firstNo >= 1 && firstNo <= 17 && body.length > 0 && !endsSentence,
-    short: min > 0 && body.length < min * 0.7
+    short: min > 0 && body.length < min * 0.7,
+    media: kiceMediaIssues(p)
   };
+}
+// 선택과목(35~45) 세트 점검 → 문제 이유 문자열('' = 통과): 영어 단어, (가)·(나) 자리에 설명 문구만 있음, 글이 거의 없는 웹 화면
+// (사용자 지적: 'debate' 같은 영어, '(나) 학생 블로그 게시글 내용' 한 줄, 제목 한 줄뿐인 누리집 화면)
+function kiceMediaIssues(p) {
+  const qs = Array.isArray(p && p.questions) ? p.questions : [];
+  const firstNo = Number((qs[0] && qs[0].no) || (String((p && p.range) || '').match(/\d+/) || [0])[0]);
+  if (firstNo < 35) return '';
+  const isVis = (v) => v && typeof v === 'object' && v.type;
+  const passVis = [p.visual, ...(Array.isArray(p.visuals) ? p.visuals : [])].filter(isVis);
+  const allVis = passVis.concat(...qs.map(q => [q && q.visual, ...((q && Array.isArray(q.visuals)) ? q.visuals : [])].filter(isVis)));
+  const SKIP = new Set(['type', 'chartType', 'svg', 'section', 'id', 'from', 'to', 'time']);
+  const strVals = (v) => typeof v === 'string' ? [v] : Array.isArray(v) ? v.flatMap(strVals)
+    : (v && typeof v === 'object') ? Object.entries(v).filter(([k]) => !SKIP.has(k)).flatMap(([, x]) => strVals(x)) : [];
+  const strip = (t) => String(t || '').replace(/<[^>]+>/g, '');
+  const body = strip(p.body);
+  const issues = [];
+  const UNITS = /^(kg|km|cm|mm|ml|kwh|db|hz|khz|mhz|ghz|ppm|lux)$/i;
+  const latin = [...new Set(((body + ' ' + strVals(passVis).map(strip).join(' ')).match(/[A-Za-z]{3,}/g) || []).filter(w => /[a-z]/.test(w) && !UNITS.test(w)))];
+  if (latin.length) issues.push(`영어 단어(${latin.slice(0, 3).join(', ')})를 우리말로 바꿀 것`);
+  if (firstNo >= 40) {
+    const secs = body.split(/(\([가나다]\))/);
+    const shortSecs = [];
+    for (let i = 1; i < secs.length; i += 2) {
+      if (secs[i + 1].replace(/\s+/g, '').length < 40 && !passVis.some(v => v.section === secs[i])) shortSecs.push(secs[i]);
+    }
+    if (shortSecs.length > passVis.filter(v => !v.section).length) issues.push(`${shortSecs.join('·')} 자리에 설명 문구만 있고 실제 내용이 없음`);
+    const thin = allVis.filter(v => v.type === 'webpage' && strVals([v.body, v.blocks]).map(strip).join('').replace(/\s+/g, '').length < 120);
+    if (thin.length) issues.push('웹 화면(webpage)에 제목뿐이고 본문·blocks가 거의 없음');
+  }
+  return issues.join(' / ');
+}
+// 소설 줄거리 표지를 평가원 표기([앞부분 줄거리]/[중략 부분 줄거리])로 맞춤. 요약 없이 표지만 있으면
+// 다음 문단이 요약이면 붙이고, 소설 본문이면 맨 앞 표지는 지우고 중간 표지는 '(중략)'으로 바꿈
+function kiceNormalizeSynopsis(body) {
+  const src = String(body || '');
+  if (!/줄거리/.test(src)) return src;
+  const segs = src.split(/(\n+)/);
+  for (let i = 0; i < segs.length; i += 2) {
+    const t = segs[i].trim().replace(/^[\[(]\s*(앞부분|중략\s*부분|중략)(?:의)?\s*줄거리\s*[\])]\s*/, (_, k) => `[${/앞/.test(k) ? '앞부분' : '중략 부분'} 줄거리] `).trim();
+    const m = t.match(/^\[(앞부분|중략 부분) 줄거리\]$/);
+    if (!m) { segs[i] = t; continue; }
+    const nx = String(segs[i + 2] || '').trim();
+    // 기출 줄거리는 짧은 현재형 요약('~한다.'), 소설 본문은 과거형 서술('~였다.')이라 이것으로 구분
+    const ends = [...nx.matchAll(/([가-힣])다[.”"']*(?=\s|$)/g)].map(x => x[1]);
+    const presentOnly = ends.length > 0 && ends.every(c => (c.charCodeAt(0) - 0xAC00) % 28 === 4 || '는이있없같'.includes(c));
+    if (nx && nx.length <= 160 && !/^[\[(]/.test(nx) && presentOnly) { segs[i] = `${t} ${nx}`; segs[i + 1] = ''; segs[i + 2] = ''; i += 2; }
+    else segs[i] = i === 0 ? '' : '(중략)';
+  }
+  return segs.join('').replace(/^\n+/, '').replace(/\n{3,}/g, '\n\n');
 }
 // 문장 중간에서 끊긴 지문은 마지막 완결 문장까지만 남긴다 (태그가 열린 채 잘리지 않도록 열린 <u>/<b>는 닫아 줌)
 function kiceTrimToLastSentence(body) {
@@ -3020,10 +3070,10 @@ ${setText}`;
       // Gemma로 검토하지 않음: 검토 요청은 지문 전체를 보내 Gemma 분당 토큰 한도를 크게 잡아먹어 다른 파트 출제가 실패했음
       _onModelStatus: (m) => { if (onStatus) onStatus(m); }, // 한도 대기 중에도 진행 상황을 갱신
       _budgetMs: Math.max(40000, Math.min(100000, partTimeLeft() - 20000)), // 마감까지 남은 시간 안에서 · 시작 270초 이내 + 100초(+시도 1회 초과분) → 클라이언트 파트 대기 480초 안에 끝남
-      _reqTimeoutMs: 70000,
+      _reqTimeoutMs: targets.length > 4 ? 150000 : 70000, // 1회분(45문항)을 한 번에 검토할 때는 더 오래 걸림
       contents: [{ parts: [{ text: prompt }] }],
       // 생각(thinking) 토큰도 출력 한도에 포함되므로 넉넉히
-      generationConfig: { temperature: 0.1, maxOutputTokens: 8192, responseMimeType: 'application/json' }
+      generationConfig: { temperature: 0.1, maxOutputTokens: targets.length > 4 ? 24576 : 8192, responseMimeType: 'application/json' }
     }, 'chat');
     if (!r || !r.text) return;
     let parsed = null;
@@ -3223,7 +3273,8 @@ ${recentWorks.join(' / ')}` : ''}
   · [14~17] 사회·법·경제: **4~5문단(문단당 5~7문장 390~560자로 밀도 있게 서술), 총 1,950~2,150자**
   · **[14~17] 사회 지문의 <보 기> 문항(17번 [3점] 등)**: 실제 기출처럼 '갑'과 '을' 또는 'A사/B국' 등의 구체적 사례·발언·조건을 **6~7문장, 320~420자 이상**으로 길고 치밀하게 작성해 지문 속 대립 입장(㉮/㉯ 등)을 입체적으로 적용해 풀도록 출제하세요.
   각 핵심 문단은 짧은 2줄짜리로 쪼개지 말고 **문단당 5~8문장(370~560자)**의 호흡이 긴 완성형 문단으로 작성하며, [A], [B] 구간 표지나 ㉠~㉤, ⓐ~ⓔ 표지를 실제 수능처럼 배치하세요.
-- 문학 지문도 실제 수능처럼 인물 대사·서술·시 연·고전 어휘 현대어 풀이(예: 즈믄 해=천 년), [중략 줄거리]가 살아있는 완성도 높은 분량으로 작성하세요.
+- 문학 지문도 실제 수능처럼 인물 대사·서술·시 연·고전 어휘 현대어 풀이(예: 즈믄 해=천 년)가 살아있는 완성도 높은 분량으로 작성하세요.
+- **소설 줄거리 표기(평가원 기출 형식)**: 소설 지문([18~21]·[27~30])은 body 맨 앞 문단을 '[앞부분 줄거리] 앞 내용 요약 2~3문장'으로 쓰고(시험지에는 작은 글씨로 찍힘), 중간을 건너뛸 때는 '[중략 부분 줄거리] 건너뛴 사건 요약 1~2문장' 문단 또는 단독 줄 '(중략)'을 쓰세요. 표지 뒤에는 반드시 같은 문단에 요약문을 이어 쓰고, '[중략 줄거리]'처럼 줄인 표지나 요약 없는 표지만 단독으로 쓰지 마세요.
 - box 필드(<보기> 내용) 안에는 절대 "<보 기>"나 "<보기>" 제목 글자를 쓰지 마세요. 또한 모든 발문(stem)·선지(choices)·해설(explain) 안에서도 띄어쓰기 없는 "<보기>"로만 표기하세요(절대 "<보 기>"처럼 가운데 공백을 넣지 마세요).
 - **독서 지문 <보 기> 출제 개수(필수 준수)**: **(가)·(나) 복합 지문([4~9])에는 반드시 <보 기> 문항을 2개 출제하고, 나머지 독서 지문([1~3], [10~13], [14~17])에는 각각 <보 기> 문항을 1개씩 필수로 출제하세요.**
 - 독서 어휘 문항은 실제 2026·2027 수능 PDF처럼 **[1~3] 독서 이론에는 절대 출제하지 말고**, [4~9] (가)/(나) 지문 마지막 문항(9번)에 1문항 + [10~13] 또는 [14~17] 지문 마지막 문항(13번 또는 17번)에 1문항, 총 2문항만 출제하세요(box는 반드시 빈 문자열 ""):
@@ -3238,6 +3289,7 @@ ${recentWorks.join(' / ')}` : ''}
 - **[10~13] 과학·기술 세트의 그림은 지문이 아니라 <보기>에만 넣으세요.** 지문(passage.visual)에는 그림을 넣지 말고(null), 지문 본문에서 '<그림>'을 언급하지도 마세요. 대신 [3점] <보기> 문항(보통 12번)의 question.visual에 원리·구조·과정을 보여 주는 그림 1개를 {"type":"svg","title":"<그림> 제목","svg":"<svg viewBox=...>...</svg>"}(장치 구조·단면·그래프) 또는 {"type":"diagram","title":"<그림> 제목","nodes":[최대 4단계],"edges":[...]}(과정 흐름)로 넣고, <보기> 글(box)에서 '<그림>은 ~을 나타낸 것이다'처럼 그 그림을 가리키세요. 나머지 독서 지문도 그림 없이(passage.visual: null) 출제하세요.
 - **독서 지문 문단 규칙(기출 기준)**: 문단은 빈 줄 하나로만 구분하고 문장 중간에서 줄을 바꾸지 마세요. 한두 문장짜리 토막 문단 금지, 한 지문은 4~6문단((가)/(나)는 각각 3~4문단), 문단당 5~8문장으로 묵직하게 쓰세요.
 - 화법과 작문([35~37] 발표, [43~45] 자료 활용)과 언어와 매체([40~45] 누리 소통망 대화방·인터넷 게시판/기사)에는 실제 기출처럼 visual을 적극 활용하세요.
+- **매체 세트([40~43]·[44~45]) 기출 형식**: passage.header는 '[40~43] (가)는 인터넷 방송의 일부이고, (나)는 방송을 시청한 학생의 블로그이다. 물음에 답하시오.'처럼 (가)·(나)가 무엇인지 밝히세요. 매체 화면(webpage·chat)은 question.visual이 아니라 passage.visuals에 넣고 각 자료에 "section":"(가)" 또는 "(나)"를 적으세요. (가)·(나) 자리에 '학생 블로그 게시글 내용'처럼 무엇인지 설명하는 문구만 쓰지 말고 실제 내용을 쓰세요. 방송 대본은 body에 '진행자: …', '전문가: …' 형식의 실제 발화로, 대화방은 메시지 12~20개로, 블로그·누리집·발표 자료는 body 3문단 이상(400자+)과 blocks(소제목·글·그림 설명·표), comments 2~4개로 채우세요. 영어 단어(debate, live, click 등)는 쓰지 말고 우리말로 쓰세요(QR, SNS 같은 대문자 약어만 허용).
 - <보 기>(box) 텍스트 안에는 절대 'labels:', 'series:', 'values:', 'chartType:' 같은 영문 JSON 속성명을 쓰지 말고 순수 한국어 설명만 적으세요.
 - [40~45] 매체·화작 세트에서 발문이 (가)·(나)를 언급할 때는 반드시 passage.body에도 (가)·(나)의 실제 지문/소개/대화 내용을 충실히 채워 비어 있지 않게 하세요.
 - 한국어 단어 중간에 한자를 섞어 쓰지 마세요(예: '무謂손실' 금지 -> '무위손실' 또는 '무위손실(無爲損失)').
@@ -3245,8 +3297,8 @@ ${recentWorks.join(' / ')}` : ''}
   1) {"type":"chart","chartType":"bar"|"line"|"pie","title":"[자료 1] 제목","unit":"단위(%)","labels":["항목1","항목2","항목3"],"series":[{"name":"계열1","values":[30,50,20]}]}
   2) {"type":"diagram","title":"<그림> 제목","nodes":[{"id":"A","label":"핵심 개념 A"},{"id":"B","label":"핵심 개념 B"},{"id":"C","label":"결과 C"}],"edges":[{"from":"A","to":"B","label":"조건/작용"},{"from":"B","to":"C","label":"산출"}]}
   3) {"type":"table","title":"<표> 제목","headers":["구분","내용1","내용2"],"rows":[["항목A","값1","값2"],["항목B","값3","값4"]]}
-  4) {"type":"chat","title":"누리 소통망 대화방 (동아리 발표 준비)","messages":[{"sender":"윤호","time":"오후 4:10","text":"발표 자료 초안 공유할게."},{"sender":"서연","time":"오후 4:12","text":"여기에 그래프를 추가하면 좋겠어."}]}
-  5) {"type":"webpage","site":"○○일보 / ○○고등학교 누리집","title":"기사·게시글 제목","meta":"작성자 ○○○ | 2026.11.15. | 조회 412","body":"게시글/기사 본문 내용","comments":["댓글1: ...","댓글2: ..."]}
+  4) {"type":"chat","section":"(가)","title":"누리 소통망 대화방 (동아리 발표 준비)","messages":[{"sender":"윤호","time":"오후 4:10","text":"발표 자료 초안 공유할게."},{"sender":"서연","time":"오후 4:12","text":"여기에 그래프를 추가하면 좋겠어."}]}
+  5) {"type":"webpage","section":"(나)","site":"○○일보 / ○○고등학교 누리집","title":"기사·게시글 제목","meta":"작성자 ○○○ | 2026.11.15. | 조회 412","body":"게시글/기사 본문(3문단 이상, 문단은 \\n\\n)","blocks":[{"heading":"소제목","text":"그 부분 글","figure":"그림·사진 설명(예: 박람회장 부스 배치도)","table":{"headers":["구분","내용"],"rows":[["항목","값"]]}}],"comments":["댓글1: ...","댓글2: ..."]}
 
 [회차별 다양성 지침]
 ${uniquePromptSeed}
@@ -3277,10 +3329,21 @@ ${userPrompt || '2027학년도 수능 국어와 동등한 최고 난이도·완�
         const fixed = candidate.replace(/,\s*([}\]])/g, '$1').replace(/[\u0000-\u0019]+/g, ' ');
         return tryExtract(fixed);
       } catch (e2) {
+        // 잘린 응답 살리기: passages 배열에서 끝까지 닫힌 지문 객체만 골라냄(괄호 깊이를 세어 — 줄바꿈·들여쓰기된 JSON도 됨)
         const recovered = [];
-        const pMatches = candidate.match(/\{"range"\s*:[\s\S]*?"questions"\s*:\s*\[[\s\S]*?\]\s*\}/g) || [];
-        for (const pm of pMatches) {
-          try { recovered.push(JSON.parse(pm.replace(/,\s*([}\]])/g, '$1'))); } catch (e3) {}
+        let depth = 0, inStr = false, esc = false, objStart = -1;
+        for (let i = cleaned.indexOf('[') + 1; i > 0 && i < cleaned.length; i++) {
+          const ch = cleaned[i];
+          if (inStr) { if (esc) esc = false; else if (ch === '\\') esc = true; else if (ch === '"') inStr = false; continue; }
+          if (ch === '"') inStr = true;
+          else if (ch === '{') { if (depth === 0) objStart = i; depth++; }
+          else if (ch === '}') {
+            depth--;
+            if (depth === 0 && objStart >= 0) {
+              try { const o = JSON.parse(cleaned.slice(objStart, i + 1).replace(/[\u0000-\u0019]+/g, ' ')); if (o && Array.isArray(o.questions)) recovered.push(o); } catch (e3) {}
+              objStart = -1;
+            }
+          } else if (ch === ']' && depth === 0) break;
         }
         return recovered;
       }
@@ -3322,7 +3385,8 @@ ${userPrompt || '2027학년도 수능 국어와 동등한 최고 난이도·완�
   };
 
   const partErrors = [];
-  const callGeminiJson = async (promptText, thinkBudget = 256, useFastModel = fastFallback, isHeavyPart = false, shardIndex = -1) => {
+  // whole: 시험지 1회분(45문항)을 요청 1번에 — 무료 하루 한도가 '요청 횟수'라 작은 요청 여러 번보다 큰 요청 1번이 한도를 훨씬 덜 씀
+  const callGeminiJson = async (promptText, thinkBudget = 256, useFastModel = fastFallback, isHeavyPart = false, shardIndex = -1, whole = false) => {
     // 1순위: Claude 출제위원(ANTHROPIC_API_KEY가 있을 때). 실패하면 아래 Gemini → OpenRouter → GitHub Models 체인으로 넘어감
     if (getAnthropicKey() && Date.now() >= CLAUDE_GEN_COOLDOWN_UNTIL) {
       const clStartedAt = Date.now();
@@ -3356,10 +3420,12 @@ ${userPrompt || '2027학년도 수능 국어와 동등한 최고 난이도·완�
       touch('Claude 응답 실패 → 보조 엔진(Gemini)으로 전환 중...');
     }
     const cgjStartedAt = Date.now();
-    const configs = [
-      { temperature: 0.75, maxOutputTokens: 16384, responseMimeType: 'application/json' },
-      { temperature: 0.68, maxOutputTokens: 8192 }
-    ];
+    const configs = whole
+      ? [{ temperature: 0.75, maxOutputTokens: 65536, responseMimeType: 'application/json' }] // 8192짜리 재시도는 시험지 1회분이 안 들어가 호출만 늘림 → 1번만
+      : [
+        { temperature: 0.75, maxOutputTokens: 16384, responseMimeType: 'application/json' },
+        { temperature: 0.68, maxOutputTokens: 8192 }
+      ];
     for (const genCfg of configs) {
       if (Date.now() - cgjStartedAt > 95000) break;
       const r = await callGeminiWithFallback(
@@ -3367,12 +3433,13 @@ ${userPrompt || '2027학년도 수능 국어와 동등한 최고 난이도·완�
         {
           _fastThinking: true,
           _skipDiscover: true,
-          _preferFast: Boolean(useFastModel),
+          _preferFast: whole ? false : Boolean(useFastModel),
           _shardIndex: shardIndex,
-          _reqTimeoutMs: isHeavyPart ? 65000 : 55000,
+          _reqTimeoutMs: whole ? 330000 : (isHeavyPart ? 65000 : 55000), // 1회분 스트리밍은 3~5분 — 90초 상한에 잘리지 않게
+          ...(whole ? { _budgetMs: 360000, _noAux: true } : {}), // Gemma(출력 8192 한도)로는 1회분이 안 들어감 → 실패하면 클라이언트가 세트별로 복구
           _thinkBudget: thinkBudget,
           _onStreamProgress: (charLen) => {
-            const p = Math.min(85, 25 + Math.round((charLen / 5000) * 60));
+            const p = Math.min(85, 25 + Math.round((charLen / (whole ? 70000 : 5000)) * 60)); // 1회분은 응답이 약 14배 길어 막대가 금방 85%에 멈추지 않게
             if (job && job.status === 'running') {
               if (p > Number(job.pct || 0)) job.pct = p;
               if (charLen > 0) job.msg = `지문·문항 수신 중 (${charLen.toLocaleString()}자)...`;
@@ -3397,7 +3464,7 @@ ${userPrompt || '2027학년도 수능 국어와 동등한 최고 난이도·완�
         partErrors.push('JSON 파싱 실패');
       } else {
         if (r && r.error) partErrors.push(r.error);
-        if (r && r.error && /429/.test(r.error)) {
+        if ((r && r.error && /429/.test(r.error)) || whole) {
           break; // Already waited 12s & retried inside callGeminiWithFallback; don't double-wait!
         }
         const rFallback = await callGeminiWithFallback(
@@ -3526,8 +3593,9 @@ ${existingSummary}
       ? `선택과목 '언어와 매체' 35~45번(총 11문항):
   - [35~36] 국어 문법/어문 규정 지문(1,200자+) + 2문항(36번은 <보 기> 자료표 포함 [3점]).
   - 37번, 38번, 39번: 각각 독립 문법·중세국어 문항(<학습 활동> 또는 <보 기>/<자 료> 표 포함).
-  - [40~43] (가) 인터넷 방송/온라인 알림 + (나) 학생 블로그·카드뉴스(반드시 visual:{"type":"webpage",...} 또는 diagram 포함, 글자만 출제 금지) + 4문항.
-  - [44~45] (가) 누리 소통망 메신저 대화방(반드시 visual:{"type":"chat",...} 포함) + (나) 발표 자료 슬라이드/특집 기사 웹 화면(반드시 visual:{"type":"webpage"|"table"|"chart",...} 포함, 절대 글만 있는 지문 금지) + 2문항.`
+  - [40~43] header "[40~43] (가)는 ○○의 일부이고, (나)는 ○○이다. 물음에 답하시오." + (가) 인터넷 방송 대본(body에 "진행자: …"/"전문가: …" 실제 발화 8~12개, 700자+) + (나) 학생 블로그·카드뉴스(passage.visuals에 {"type":"webpage","section":"(나)",...}: body 3문단 400자+, blocks 2~3개, comments 2~4개) + 4문항.
+  - [44~45] header "[44~45] (가)는 ○○이고, (나)는 (가)를 바탕으로 만든 ○○이다. 물음에 답하시오." + (가) 누리 소통망 대화방(passage.visuals에 {"type":"chat","section":"(가)",messages 12~20개}) + (나) 발표 자료/웹 화면(passage.visuals에 {"type":"webpage","section":"(나)",blocks 2~3개: 소제목+글/표/그림 설명}) + 2문항.
+  - 매체 자료는 question.visual이 아니라 passage.visuals에 넣고, (가)·(나) 자리에 설명 문구만 두지 말 것. 영어 단어 금지(대문자 약어 QR·SNS만 허용).`
       : `선택과목 '화법과 작문' 35~45번(총 11문항):
   - [35~37] 학생 발표(1,100자+, (㉠~㉢ 자료 제시)) + 36번 [자료 1], [자료 2] (필요시 [자료 3])는 절대 1개 그래프에 합치지 말고 반드시 question.visuals 배열에 자료별로 각각 분리해 실제 기출 수준의 비교 표/다중 막대·꺾은선 그래프/구조화 도식으로 출제 + 3문항.
   - [38~42] (가) 학생들의 대화(반드시 passage.visual:{"type":"chat","title":"모둠 활동 대화방","messages":[...]} 형태로 메신저 대화방 UI로 구조화하거나 화자: 대사 형식 포함) + (나) 초고/보고서(합산 2,200자+) + 5문항.
@@ -3536,10 +3604,36 @@ ${existingSummary}
     const PART_DEFS = {
       p1: ['독서 1~9번', '공통과목 독서 1~9번(총 9문항): [1~3] 독서 이론(3문단 1,250~1,450자, 영단어 금지, ㉠ <u>구절</u>·㉡ <u>구절</u>·㉢ <u>구절</u> 밑줄 필수, <보기> 1개, 어휘 금지) + [4~9] 인문·사회 (가)/(나)((가) 3문단 1,350자([A] 포함) + (나) 4문단 1,450자, (나) 첫 문장 접속부사 금지, <보기> 2개, 9번 다의어 ⓐ, [3점] 포함). 반드시 1~9번(9문항)을 모두 출제하세요.', '1~9번', 1, 9],
       p2: ['독서 10~17번', '공통과목 독서 10~17번(총 8문항): [10~13] 과학·기술(5문단 1,950~2,150자, <보기> 1개, 13번 ⓐ~ⓔ 바꿔쓰기 1문항, [3점] 포함) + [14~17] 법·경제(4~5문단 1,950~2,150자, <보기> 1개 17번 사례형 6~7문장 320자+ [3점], 어휘 금지). 반드시 10~17번(8문항)을 모두 출제하세요.', '10~17번', 10, 17],
-      p3_lit1: ['문학 18~26번', '공통과목 문학 18~26번(총 9문항): [18~21] 현대소설(2,400~2,800자, 비기출 참신 작품, [A] 구간) + [22~26] 갈래복합 (가) 시 + (나) 시 + (다) 수필(1,050~1,350자 1.5배 분량, 총 2,600자+, 각 작품 끝 "- 작가명, 「작품명」 -"). 반드시 18~26번(9문항)을 모두 출제하세요.', '18~26번', 18, 26],
-      p4_lit2: ['문학 27~34번', '공통과목 문학 27~34번(총 8문항): [27~30] 고전소설(2,400~2,800자, [중략 줄거리]·어휘 각주 포함, 비기출 작품) + [31~34] 현대시 (가)/(나) 2편 전문(passage.body에 (가)·(나) 배치, "- 작가명, 「작품명」 -"). 반드시 27~34번(8문항)을 모두 출제하세요.', '27~34번', 27, 34],
+      p3_lit1: ['문학 18~26번', '공통과목 문학 18~26번(총 9문항): [18~21] 현대소설(2,400~2,800자, 비기출 참신 작품, 맨 앞 ‘[앞부분 줄거리] 요약 2~3문장’, [A] 구간) + [22~26] 갈래복합 (가) 시 + (나) 시 + (다) 수필(1,050~1,350자 1.5배 분량, 총 2,600자+, 각 작품 끝 "- 작가명, 「작품명」 -"). 반드시 18~26번(9문항)을 모두 출제하세요.', '18~26번', 18, 26],
+      p4_lit2: ['문학 27~34번', '공통과목 문학 27~34번(총 8문항): [27~30] 고전소설(2,400~2,800자, 맨 앞 ‘[앞부분 줄거리] 요약 2~3문장’·필요시 ‘[중략 부분 줄거리] 요약’·어휘 각주 포함, 비기출 작품) + [31~34] 현대시 (가)/(나) 2편 전문(passage.body에 (가)·(나) 배치, "- 작가명, 「작품명」 -"). 반드시 27~34번(8문항)을 모두 출제하세요.', '27~34번', 27, 34],
       p5_elec: [`선택과목 ${elective} 35~45번`, p3Spec, '35~45번', 35, 45]
     };
+
+    // 1회분 한 번에 출제(partKey 'all'): 요청 1번 + 검토 1번. 빠진·끊긴 세트는 여기서 다시 내지 않고 버려,
+    // 클라이언트 복구(RECOVERY_SETS)가 그 세트만 짧게 다시 요청함(여기서 다시 내면 45문항짜리 큰 요청이 또 나감)
+    if (partKey === 'all') {
+      updateJob(20, '1~45번 출제 중...');
+      const allDesc = Object.values(PART_DEFS).map(d => d[1]).join('\n');
+      const prompt = `${commonPolicy}\n\n[이번 요청: 시험지 1회분 1~45번 전체를 한 번에 출제]\n${allDesc}\n\n${kiceBlueprintFor('1~45번', elective)}\n지문 세트마다 passages 배열의 원소 하나로 쓰고(range: [1~3], [4~9], …), 출력이 길어도 끝까지 완결된 JSON으로 쓰세요. 반드시 1~45번(45문항)을 모두 출제하세요.`;
+      const raw = await callGeminiJson(prompt, 0, false, true, -1, true);
+      let pRes = (Array.isArray(raw) ? raw : []).filter(p => { const c = kicePassageCompleteness(p); return !c.cut && !c.short && !c.media; });
+      if (!pRes.length) {
+        job.status = 'error';
+        job.error = `1~45번 생성 실패 (${[...new Set(partErrors)].slice(-2).join(' / ') || 'AI 응답 오류'})`;
+        return;
+      }
+      pRes = hydratePassagesLocally(pRes);
+      try { kiceRememberTopics(examPlan, partKey, pRes); } catch (te) {}
+      if (partTimeLeft() > 100000 && geminiAnyModelReady()) {
+        updateJob(90, '1~45번 다시 풀기 검토 중 (정답 키 없이 직접 풀이)...');
+        try { await selfSolveCheck(pRes, (m) => updateJob(90, `1~45번 다시 풀기 검토 — ${m}`)); } catch (se) {}
+      }
+      job.status = 'done';
+      job.pct = 100;
+      job.msg = '1~45번 완료';
+      job.result = { ok: true, partKey, passages: pRes };
+      return;
+    }
 
     if (partKey && PART_DEFS[partKey]) {
       const [pName, pDesc, pRange, sNo, eNo] = PART_DEFS[partKey];
@@ -3598,22 +3692,22 @@ ${existingSummary}
       }
       // 지문 완결성 검사: AI 응답이 길이 한도 등으로 잘려 지문이 문장 중간에서 끝났거나 지정 분량보다 크게 짧으면 1번 다시 출제.
       // 다시 낸 세트가 온전하면 세트째 교체, 그래도 안 되면 마지막 완결 문장까지만 남겨 잘린 문장이 시험지에 보이지 않게 함.
-      const badSets = pRes.filter(p => { const c = kicePassageCompleteness(p); return c.cut || c.short; });
+      const badSets = pRes.filter(p => { const c = kicePassageCompleteness(p); return c.cut || c.short || c.media; });
       if (badSets.length && Date.now() - partJobStartedAt < 150000 && partTimeLeft() > 180000) {
         updateJob(75, `${pName} 지문이 끊기거나 짧아 해당 세트를 다시 출제 중...`);
         try {
-          const retryDesc = `${effDesc}\n[재출제 주의] 직전 출제에서 지문이 중간에 끊겼거나 지정 분량보다 너무 짧았습니다. 모든 지문을 지정 분량대로 마지막 문장까지 완결해서 쓰고, 출력이 잘리지 않도록 문항 해설(explain)은 15자 이내로 짧게 쓰세요.`;
+          const retryDesc = `${effDesc}\n[재출제 주의] 직전 출제에서 지문이 중간에 끊겼거나 지정 분량보다 너무 짧았습니다. 모든 지문을 지정 분량대로 마지막 문장까지 완결해서 쓰고, 출력이 잘리지 않도록 문항 해설(explain)은 15자 이내로 짧게 쓰세요.${badSets.map(p => kicePassageCompleteness(p).media).filter(Boolean).map(m => `\n[매체 형식 고칠 점] ${m}`).join('')}`;
           let again = await draftAndRefinePart(effName, retryDesc, isSub ? `${rA}~${rB}번` : pRange, partBudget, partShard);
           again = await ensureRangeComplete(effName, again, effS, effE, effDesc);
           const keyOf = (p) => String(p.range || '').replace(/[^\d~]/g, '') || String(((p.questions || [])[0] || {}).no || '');
           pRes = pRes.map(p => {
             const c = kicePassageCompleteness(p);
-            if (!c.cut && !c.short) return p;
+            if (!c.cut && !c.short && !c.media) return p;
             const alt = (again || []).find(a => keyOf(a) === keyOf(p));
             if (alt) {
               const ca = kicePassageCompleteness(alt);
               const altQs = (alt.questions || []).length;
-              if (!ca.cut && !ca.short && altQs >= (p.questions || []).length) return alt;
+              if (!ca.cut && !ca.short && !ca.media && altQs >= (p.questions || []).length) return alt;
             }
             return p;
           });
@@ -3656,7 +3750,7 @@ ${existingSummary}
 
 
     let [p2b_1, p2b_2, p3] = await Promise.all([
-      draftAndRefinePart('고전소설 27~30번', '공통과목 문학 [27~30] 고전소설(총 4문항, 27~30번): 2,400~2,800자, 7~10문단, 인물 대화·고전 문체·사건 전개·[중략 줄거리]·[A] 구간·어휘 각주 포함. 반드시 27~30번만 출제하세요.', '27~30번'),
+      draftAndRefinePart('고전소설 27~30번', '공통과목 문학 [27~30] 고전소설(총 4문항, 27~30번): 2,400~2,800자, 7~10문단, 인물 대화·고전 문체·사건 전개·맨 앞 ‘[앞부분 줄거리] 요약’·‘[중략 부분 줄거리] 요약’·[A] 구간·어휘 각주 포함. 반드시 27~30번만 출제하세요.', '27~30번'),
       draftAndRefinePart('현대시 31~34번', '공통과목 문학 [31~34] 현대시 (가)/(나) 2편 전문(총 4문항, 31~34번): passage.header="[31~34] 다음 글을 읽고 물음에 답하시오.", passage.body에 (가), (나) 시 배치 — 절대 문항 <보 기> 안에 시를 넣지 말 것! 반드시 31~34번만 출제하세요.', '31~34번'),
       draftAndRefinePart(`선택과목 ${elective} 35~45번`, p3Spec, '35~45번')
     ]);
@@ -4799,7 +4893,7 @@ app.get('/api/health', async (req, res) => {
   }
   const hasOpenRouter = Boolean((process.env.OPENROUTER_API_KEY || '').trim());
   const hasGitHubModels = process.env.GITHUB_MODELS_ENABLE === '1' && Boolean((process.env.GITHUB_MODELS_TOKEN || process.env.GITHUB_TOKEN || '').trim());
-  res.json({ ok: true, appVersion: 'v183', hasApiKey, hasOpenRouter, hasGitHubModels, hasAnthropic: Boolean(getAnthropicKey()), claudeGenModel: getAnthropicKey() ? CLAUDE_GEN_MODEL : '', hasSupabase: Boolean(sb), supabaseOk, supabaseError });
+  res.json({ ok: true, appVersion: 'v184', hasApiKey, hasOpenRouter, hasGitHubModels, hasAnthropic: Boolean(getAnthropicKey()), claudeGenModel: getAnthropicKey() ? CLAUDE_GEN_MODEL : '', hasSupabase: Boolean(sb), supabaseOk, supabaseError });
 });
 
 let CACHED_DISCOVERED_MODELS = { ts: 0, list: [] };
@@ -5344,7 +5438,8 @@ ${JSON.stringify(compact).slice(0, 12000)}`;
 
 let mockOrch = null;
 try { mockOrch = require('./mock_orchestrator.js'); } catch (e) {}
-const adaptiveQueue = mockOrch ? new mockOrch.AdaptiveGeminiQueue(5, 700) : null;
+// 동시 출제 10개: 클라이언트가 10개 지문 세트를 한꺼번에 요청함(요청 하나의 분량을 절반으로 줄여 제작 시간 단축). 시작 간격 0.7초는 유지
+const adaptiveQueue = mockOrch ? new mockOrch.AdaptiveGeminiQueue(10, 700) : null;
 function enqueueGeminiTask(fn) {
   if (adaptiveQueue) return adaptiveQueue.enqueue(fn);
   return fn();
@@ -5406,6 +5501,8 @@ async function callGeminiWithFallback(apiKey, bodyObj, mode = 'vision') {
       timer = setTimeout(() => controller.abort(), 24000);
     };
     const reqBody = JSON.parse(JSON.stringify(cleanBaseBody));
+    // 2.0 Flash는 출력 8192 토큰까지만 받음(1회분 요청의 65536을 그대로 보내면 400)
+    if (/gemini-(?:1\.|2\.0)/.test(model) && reqBody.generationConfig && reqBody.generationConfig.maxOutputTokens > 8192) reqBody.generationConfig.maxOutputTokens = 8192;
     const customTb = cleanBaseBody._thinkBudget;
     delete reqBody._thinkBudget;
     if (fastThink && /2\.5|3\./.test(model)) {
