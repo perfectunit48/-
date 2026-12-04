@@ -3195,6 +3195,20 @@
   <div id="toastContainer" class="fixed bottom-20 md:bottom-5 right-4 left-4 sm:left-auto z-50 space-y-2 pointer-events-none flex flex-col items-end"></div>
 
   <script>
+      // 단 끝에서 다음 단으로 이어지는 문단은 마지막 줄을 양쪽 정렬하는데, 그 줄이 덜 차 있으면 띄어쓰기가 30~70px로 벌어짐(사용자 지적: 지문 띄어쓰기).
+      // 실제로 그려진 뒤 마지막 줄이 90% 미만으로 차 있으면 양쪽 정렬을 풂. 미리보기·인쇄 창 둘 다에서 실행(숨겨진 화면에선 잴 수 없어 그대로 둠).
+      window.kiceFixLastLines = function kiceFixLastLines(root) {
+        try {
+          (root || document).querySelectorAll('p').forEach(function (p) {
+            if (p.style.textAlignLast !== 'justify') return;
+            p.style.textAlignLast = 'auto';
+            var r = document.createRange(); r.selectNodeContents(p);
+            var rects = r.getClientRects(); var pb = p.getBoundingClientRect();
+            if (!rects.length || !pb.width) { p.style.textAlignLast = 'justify'; return; }
+            if ((rects[rects.length - 1].right - pb.left) / pb.width >= 0.9) p.style.textAlignLast = 'justify';
+          });
+        } catch (e) {}
+      };
     (function setupSecureApiFetch() {
       const origFetch = window.fetch.bind(window);
       window.getSmAuthToken = function () {
@@ -9567,7 +9581,7 @@
             const realPartPct = {};
             const chunkDone = {}; // 덩어리별로 스트림에서 다 쓴 문항 수(아직 끝나지 않은 덩어리만 셈)
             const chunkFinished = {};
-            window._korGc0 = Infinity; window._korGc1 = 0; // 이번 1회분 Gemini 호출 수(시작 전·끝난 뒤 서버 누적값)
+            window._korGc0 = Infinity; window._korGc1 = 0; window._korGcHide = false; // 이번 1회분 Gemini 호출 수(시작 전·끝난 뒤 서버 누적값)
             // 진행률 = 실제로 만들어진 문항 수 / 45 (사용자 지적: 17문항인데 88% — 예전엔 파트 평균·복구 단계 고정값 88%로 올라갔음)
             const doneCount = () => {
               const got = new Set();
@@ -9585,6 +9599,7 @@
               if (String(pk).startsWith('all:')) {
                 // 덩어리 출제(1~17/18~34/35~45): 막대는 실제로 다 쓴 문항 수(서버 "12/17문항 작성됨")로만 움직임
                 const A = Number(String(pk).slice(4));
+                if (chunkFinished[A]) return; // 은행으로 먼저 채우고 넘어간 덩어리의 늦은 진행 소식은 무시
                 const isCheck = /검토|다시 풀/.test(String(msgText || ''));
                 ({ 1: ['p1', 'p2'], 18: ['p3_lit1', 'p4_lit2'], 35: ['p5_elec'] }[A] || []).forEach(k => {
                   realPartPct[k] = Math.max(Number(realPartPct[k] || 0), Math.min(99, Number(pct || 0)));
@@ -9681,21 +9696,40 @@
             }
             // 덩어리 전체가 비었을 때만 덩어리째 출제, 일부만 빈 덩어리는 아래 복구 라운드가 빠진 세트만 요청
             const firstChunks = apiOff ? [] : [[1, 17], [18, 34], [35, 45]].filter(([a, b]) => ALL_SETS.filter(([x, y]) => x >= a && y <= b).every(setMissing));
-            await Promise.all(firstChunks.map(async ([a, b], i) => {
+            const pendingChunks = new Set(firstChunks.map(([a]) => a));
+            const CHUNK_WANT = { 1: 17, 18: 17, 35: 11 };
+            const firstRuns = Promise.all(firstChunks.map(async ([a, b], i) => {
               await new Promise(r => setTimeout(r, i * 300));
               try {
                 const got = await runSinglePartWithRetry('all', `${a}~${b}번`, genDeadlineAt, [a, b]);
+                const have = gotNos(); // 늦게 온 덩어리: 은행 세트로 이미 채운 번호는 다시 넣지 않음
                 (Array.isArray(got) ? got : []).forEach(p => {
                   const n = Number(((p && p.questions) || [])[0] && p.questions[0].no) || 0;
-                  if (n >= a && n <= b) (completedMap[PART_OF(n)] = completedMap[PART_OF(n)] || []).push(p);
+                  if (n >= a && n <= b && !have.has(n)) (completedMap[PART_OF(n)] = completedMap[PART_OF(n)] || []).push(p);
                 });
               } catch (wErr) {
                 if (wErr && wErr.message === 'CANCELLED') throw wErr;
                 window._korLastPartErr = (wErr && wErr.message) || '';
               } finally {
                 chunkFinished[a] = true; // 이제 이 덩어리 문항은 completedMap으로 셈(스트림 개수는 버림)
+                pendingChunks.delete(a);
+                markFullParts(); // 끝난 덩어리는 다른 덩어리를 기다리지 않고 바로 '완성' 표시(사용자 지적: 42문항인데 완료가 안 뜸)
+                gpUpdateCount();
               }
             }));
+            // 사용자 요청: 더 빠르게 — 가장 느린 덩어리를 끝까지 기다리지 않음. 2분 30초가 지나면(거의 다 쓴 덩어리는 최대 4분까지 기다림)
+            // 아직 안 끝난 덩어리의 세트는 문제 은행에서 바로 끼우고 넘어감. 은행에 없는 세트가 있으면 그 덩어리는 끝까지 기다림.
+            firstRuns.catch(() => {}); // 기다리지 않고 넘어간 경우의 처리 안 된 오류 방지(취소는 아래 단계의 mySeq 검사가 처리)
+            const fpStart = Date.now();
+            const fpSleep = (ms) => new Promise(r => setTimeout(r, ms));
+            await Promise.race([firstRuns, fpSleep(150000)]);
+            while (pendingChunks.size && Date.now() - fpStart < 240000 && [...pendingChunks].some(a => (chunkDone[a] || 0) >= 0.7 * CHUNK_WANT[a])) await Promise.race([firstRuns, fpSleep(2000)]);
+            if (pendingChunks.size && !userPrompt) {
+              await takeBank(ALL_SETS.filter(setMissing));
+              markFullParts();
+              if (ALL_SETS.some(setMissing)) await firstRuns;
+              else { pendingChunks.forEach(a => { chunkFinished[a] = true; }); window._korGcHide = true; updateRealProgress(`${doneCount()}/45문항 준비됨`); } // 끝까지 안 기다린 덩어리의 호출 수는 알 수 없어 '○번 사용' 표시를 숨김
+            } else await firstRuns;
             // 첫 출제에서 제대로 안 나온 세트만 문제 은행에서 불러옴 → 남은 빈 세트만 아래 복구 라운드가 API로 다시 출제
             if (ALL_SETS.some(setMissing)) await takeBank(ALL_SETS.filter(setMissing));
             partQueue.forEach(([pk, lbl]) => {
@@ -9862,7 +9896,7 @@
             }
             // 완료 문구는 실제 문항 수 기준 (빠진 문항이 있는데 '45문항 출제 완료!'로 보이지 않게)
             const doneQCount = (d.ok && Array.isArray(d.passages)) ? new Set(d.passages.flatMap(p => (p.questions || []).map(q => Number(q.no)))).size : 0;
-            const gcUsed = window._korGc0 !== Infinity && window._korGc1 >= window._korGc0 ? ` · Gemini ${window._korGc1 - window._korGc0}번 사용` : '';
+            const gcUsed = !window._korGcHide && window._korGc0 !== Infinity && window._korGc1 >= window._korGc0 ? ` · Gemini ${window._korGc1 - window._korGc0}번 사용` : '';
             const doneMsg = (doneQCount >= 45 ? '45문항 출제 완료!' : `출제 끝 — 45문항 중 ${doneQCount}문항만 완성 (아래 빨간 안내 확인)`) + gcUsed;
             if (d.ok) setGenProgress(100, doneMsg);
             if (d.ok && Array.isArray(d.passages)) {
@@ -9896,6 +9930,7 @@
                   }
                 });
               } catch (ze) {}
+              if (window.kiceFixLastLines) { if (paperEl.offsetWidth) window.kiceFixLastLines(paperEl); else { const io = new IntersectionObserver((es) => { if (es[0].isIntersecting) { io.disconnect(); window.kiceFixLastLines(paperEl); } }); io.observe(paperEl); } } // 축소(zoom) 뒤 실제 보이는 줄로 판단, 숨긴 탭에선 줄 폭을 잴 수 없어 보일 때 실행
 
               const allQs = d.passages.flatMap(p => p.questions || []).sort((a, b) => Number(a.no) - Number(b.no));
               ansEl.innerHTML = `<h4 class="text-sm font-bold text-slate-900">정답 및 간단 해설</h4>
@@ -10007,7 +10042,7 @@
           if (!paperEl || !paperEl.innerHTML) return;
           const w = window.open('', '_blank');
           if (!w) return;
-          w.document.write(`<!DOCTYPE html><html lang="ko"><head><meta charset="UTF-8"><title>${escapeHtml(lastGeneratedKorMock ? lastGeneratedKorMock.title : '국어 모의고사')}</title><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;700;800;900&family=Noto+Serif+KR:wght@400;500;600;700;900&display=swap" /><style>*{box-sizing:border-box;} html,body{margin:0;padding:0;background:#fff;-webkit-print-color-adjust:exact;print-color-adjust:exact;font-family:'Noto Serif KR','Batang','바탕','Nanum Myeongjo',serif;} .kice-page{width:210mm;height:296.5mm;min-height:296.5mm;max-height:296.5mm;overflow:hidden;margin:0 auto;padding:7mm 10mm 9.5mm 10mm;background:#fff;display:flex;flex-direction:column;justify-content:space-between;page-break-after:always;break-after:page;} .kice-page:last-child{page-break-after:auto;break-after:auto;} .kice-cols{flex:1;display:grid;grid-template-columns:1fr 1fr;gap:0;align-items:stretch;align-content:stretch;} .kice-col-left{min-width:0;padding-right:3.5mm;border-right:0.75pt solid #111;} .kice-col-right{min-width:0;padding-left:3.5mm;} @media print { @page { size: A4 portrait; margin: 0; } }</style></head><body class="bg-white">${paperEl.innerHTML}<script>(function(){var printed=false;function fitPages(){try{document.querySelectorAll('.kice-page').forEach(function(pg){var ch=pg.clientHeight;var sh=pg.scrollHeight;if(ch>0&&sh>ch+1){var ratio=Math.max(0.88,(ch-2)/sh);pg.style.zoom=ratio.toFixed(4);}});}catch(e){}}function go(){if(printed)return;printed=true;fitPages();setTimeout(function(){window.print();},120);}if(document.fonts&&document.fonts.ready){document.fonts.ready.then(function(){setTimeout(go,250);});}setTimeout(go,2200);})();<\/script></body></html>`);
+          w.document.write(`<!DOCTYPE html><html lang="ko"><head><meta charset="UTF-8"><title>${escapeHtml(lastGeneratedKorMock ? lastGeneratedKorMock.title : '국어 모의고사')}</title><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;700;800;900&family=Noto+Serif+KR:wght@400;500;600;700;900&display=swap" /><style>*{box-sizing:border-box;} html,body{margin:0;padding:0;background:#fff;-webkit-print-color-adjust:exact;print-color-adjust:exact;font-family:'Noto Serif KR','Batang','바탕','Nanum Myeongjo',serif;} .kice-page{width:210mm;height:296.5mm;min-height:296.5mm;max-height:296.5mm;overflow:hidden;margin:0 auto;padding:7mm 10mm 9.5mm 10mm;background:#fff;display:flex;flex-direction:column;justify-content:space-between;page-break-after:always;break-after:page;} .kice-page:last-child{page-break-after:auto;break-after:auto;} .kice-cols{flex:1;display:grid;grid-template-columns:1fr 1fr;gap:0;align-items:stretch;align-content:stretch;} .kice-col-left{min-width:0;padding-right:3.5mm;border-right:0.75pt solid #111;} .kice-col-right{min-width:0;padding-left:3.5mm;} @media print { @page { size: A4 portrait; margin: 0; } }</style></head><body class="bg-white">${paperEl.innerHTML}<script>${window.kiceFixLastLines.toString()}(function(){var printed=false;function fitPages(){kiceFixLastLines(document);try{document.querySelectorAll('.kice-page').forEach(function(pg){var ch=pg.clientHeight;var sh=pg.scrollHeight;if(ch>0&&sh>ch+1){var ratio=Math.max(0.88,(ch-2)/sh);pg.style.zoom=ratio.toFixed(4);}});}catch(e){}}function go(){if(printed)return;printed=true;fitPages();setTimeout(function(){window.print();},120);}if(document.fonts&&document.fonts.ready){document.fonts.ready.then(function(){setTimeout(go,250);});}setTimeout(go,2200);})();<\/script></body></html>`);
           w.document.close();
         });
       }
