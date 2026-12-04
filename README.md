@@ -1,4 +1,4 @@
-# 과외생 관리 · 대입 인문논술 & 수능 국어 과외 통합 관리 플랫폼
+# 과외 학생 관리 · 대입 인문논술 & 수능 국어 과외 통합 관리 플랫폼
 
 - **공식 웹 서비스**: [https://student-manager-0rsy.onrender.com/](https://student-manager-0rsy.onrender.com/)
 - **사이트맵**: [sitemap.xml](https://student-manager-0rsy.onrender.com/sitemap.xml)

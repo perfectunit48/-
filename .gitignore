@@ -1,0 +1,8 @@
+.env
+node_modules/
+__pycache__/
+*.pyc
+fast_qa
+db.json
+kice_cache.json
+kice_bank_history.json
