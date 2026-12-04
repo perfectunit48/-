@@ -3164,6 +3164,10 @@
       </div>
       <h3 class="text-lg font-bold text-slate-900">시스템 점검 중입니다</h3>
       <p class="text-xs sm:text-sm text-slate-600 leading-relaxed">현재 서비스 점검이 진행 중이라 일시적으로 앱 이용이 제한됩니다. 점검이 끝난 뒤 다시 접속해 주세요.</p>
+      <div id="maintOverlayAdmin" class="hidden gap-2 pt-1">
+        <button type="button" id="maintOverlayEndBtn" class="flex-1 py-2.5 rounded-xl bg-rose-600 text-white text-sm font-bold whitespace-nowrap">점검 해제</button>
+        <button type="button" id="maintOverlayCloseBtn" class="flex-1 py-2.5 rounded-xl bg-slate-200 text-slate-700 text-sm font-bold whitespace-nowrap">닫기</button>
+      </div>
     </div>
   </div>
 
@@ -6436,6 +6440,7 @@
           sessionStorage.removeItem(SESSION_USER_KEY);
         } catch (e) {}
         currentUserId = null;
+        { const mo = document.getElementById('maintenanceOverlay'); if (mo) { mo.classList.add('hidden'); mo.classList.remove('flex'); } }
         if (typeof window.resetStudioWorkspace === 'function') window.resetStudioWorkspace();
         const lp = document.getElementById('loginPwInput');
         if (lp) lp.value = '';
@@ -8165,7 +8170,12 @@
 
             const ov = document.getElementById('maintenanceOverlay');
             if (ov) {
-              const showBlock = Boolean(d.blocked);
+              // 로그인한 뒤에만 띄움. jace48은 막히지 않지만 점검 중이면 해제 버튼과 함께 보여 줌(닫으면 이번 점검 동안 다시 안 띄움)
+              const adminSee = isJace48() && d.maintenance && window._maintClosedAt !== d.startAt;
+              const showBlock = Boolean(currentUserId) && (Boolean(d.blocked) || adminSee);
+              const adm = document.getElementById('maintOverlayAdmin');
+              if (adm) { adm.classList.toggle('hidden', !adminSee); adm.classList.toggle('flex', adminSee); }
+              window._maintStartAt = d.startAt;
               ov.classList.toggle('hidden', !showBlock);
               ov.classList.toggle('flex', showBlock);
             }
@@ -8243,6 +8253,12 @@
       });
       document.getElementById('closeDevModeBtn').addEventListener('click', () => { devModeModal.classList.add('hidden'); devModeModal.classList.remove('flex'); });
       document.getElementById('refreshDevAccountsBtn').addEventListener('click', loadDevAccounts);
+      document.getElementById('maintOverlayCloseBtn').addEventListener('click', () => { window._maintClosedAt = window._maintStartAt; const ov = document.getElementById('maintenanceOverlay'); ov.classList.add('hidden'); ov.classList.remove('flex'); });
+      document.getElementById('maintOverlayEndBtn').addEventListener('click', async () => {
+        if (!isJace48()) return;
+        const r = await fetch('/api/admin/maintenance', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ userId: currentUserId, enabled: false }) });
+        if (r.ok) { await syncSystemStatus(); showToast('서버 점검을 종료했습니다.', 'info'); } else showToast('점검 해제에 실패했습니다.', 'error');
+      });
       document.getElementById('toggleMaintenanceBtn').addEventListener('click', async () => {
         if (!isJace48() || typeof USE_LOCAL_NODE_SERVER === 'undefined' || !USE_LOCAL_NODE_SERVER) return;
         const r = await fetch('/api/admin/maintenance', {

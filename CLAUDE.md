@@ -1,4 +1,4 @@
-# 과외 학생 관리 (Student Manager) - 프로젝트 지침 (현재 기준: v188)
+# 과외 학생 관리 (Student Manager) - 프로젝트 지침 (현재 기준: v189)
 
 ## 1. 아키텍처 및 파일 구조
 - **배포/DB**: Render (`https://student-manager-0rsy.onrender.com`), Supabase (`tutor_accounts` 테이블)
@@ -27,6 +27,7 @@
 - 비밀번호는 `scrypt` 솔트 해시만 저장, `localStorage`에 평문 비밀번호 저장 금지.
 - `/api/pdf-proxy`는 `isSafePublicPdfUrl`로 사설 IP·메타데이터 SSRF 차단 + 리다이렉트마다 재검사 + `safePublicLookup`(DNS 해석 IP 검사), `requireAuth` 로그인 필수 + 계정당 10분 120건 + 40MB 상한 + `%PDF` 매직 바이트 확인, 캐시는 `private`.
 - 비밀번호가 빈 계정은 로그인 차단(`verifyPasswordSafe` 빈 값 `false`).
+- 서버 점검 화면(`#maintenanceOverlay`)은 로그인한 뒤에만 뜸(사용자 요청) — 서버 `blocked`는 userId가 있을 때만 true, 로그아웃하면 숨김. jace48은 막히지 않지만 점검 중이면 같은 창에 '점검 해제'(`/api/admin/maintenance` enabled:false)·'닫기' 버튼이 뜸.
 - `app.disable('x-powered-by')` 및 프로토타입 오염(`__proto__`, `constructor`, `prototype`) 차단 미들웨어 유지.
 
 ## 3. AI 모의고사 하이브리드 & 대역폭 규칙
