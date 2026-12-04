@@ -9710,6 +9710,7 @@
               } catch (wErr) {
                 if (wErr && wErr.message === 'CANCELLED') throw wErr;
                 window._korLastPartErr = (wErr && wErr.message) || '';
+                if (!userPrompt) await takeBank(ALL_SETS.filter(([x, y]) => x >= a && y <= b).filter(setMissing)); // API가 막히면 기다리지 않고 바로 은행 세트로(사용자 요청: API 탓에 멈추지 말 것)
               } finally {
                 chunkFinished[a] = true; // 이제 이 덩어리 문항은 completedMap으로 셈(스트림 개수는 버림)
                 pendingChunks.delete(a);
@@ -9727,8 +9728,7 @@
             if (pendingChunks.size && !userPrompt) {
               await takeBank(ALL_SETS.filter(setMissing));
               markFullParts();
-              if (ALL_SETS.some(setMissing)) await firstRuns;
-              else { pendingChunks.forEach(a => { chunkFinished[a] = true; }); window._korGcHide = true; updateRealProgress(`${doneCount()}/45문항 준비됨`); } // 끝까지 안 기다린 덩어리의 호출 수는 알 수 없어 '○번 사용' 표시를 숨김
+              { pendingChunks.forEach(a => { chunkFinished[a] = true; }); window._korGcHide = true; updateRealProgress(`${doneCount()}/45문항 준비됨`); } // 끝까지 안 기다린 덩어리의 호출 수는 알 수 없어 '○번 사용' 표시를 숨김
             } else await firstRuns;
             // 첫 출제에서 제대로 안 나온 세트만 문제 은행에서 불러옴 → 남은 빈 세트만 아래 복구 라운드가 API로 다시 출제
             if (ALL_SETS.some(setMissing)) await takeBank(ALL_SETS.filter(setMissing));
@@ -9769,8 +9769,9 @@
               return kept.concat(fresh);
             };
             const RECOVERY_WAITS = [10, 20, 30, 45, 60];
+            let noGain = 0;
             for (let round = 0; ; round++) {
-              if (apiOff) break; // 오늘 AI 사용량 절반을 넘음 → API로 더 만들지 않음
+              if (apiOff || noGain >= 2) break; // API가 두 번 연속 하나도 못 채우면 있는 문항으로 시험지를 만듦 // 오늘 AI 사용량 절반을 넘음 → API로 더 만들지 않음
               const tasks = [];
               partQueue.forEach(([pk, lbl]) => {
                 const miss = missingNosOf(pk, completedMap[pk]);
@@ -9787,6 +9788,7 @@
               }
               if (mySeq !== window._korMockSessionSeq) throw new Error('CANCELLED');
               const roundDeadline = Math.min(Date.now() + 8 * 60 * 1000, genHardCapAt);
+              const missBefore = missCnt;
               await Promise.all(tasks.map(async ([pk, lbl, a, b], i) => {
                 if (i) await new Promise(r => setTimeout(r, i * 12000));
                 if (mySeq !== window._korMockSessionSeq) throw new Error('CANCELLED');
@@ -9806,6 +9808,8 @@
                   window._korLastPartErr = (recErr && recErr.message) || window._korLastPartErr || '';
                 }
               }));
+              const missAfter = partQueue.reduce((a2, [pk]) => a2 + missingNosOf(pk, completedMap[pk]).length, 0);
+              noGain = missAfter < missBefore ? 0 : noGain + 1;
             }
             const finalMissing = partQueue.map(([pk, lbl]) => ({ pk, lbl, miss: missingNosOf(pk, completedMap[pk]) })).filter(x => x.miss.length > 0);
             finalMissing.forEach(x => gpSetPart(x.pk, 'miss', `${x.miss.length}문항 빠짐`));

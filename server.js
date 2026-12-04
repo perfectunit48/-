@@ -4646,8 +4646,28 @@ app.post('/api/korean-mock-generate/bank/take', async (req, res) => {
   const used = new Set((rec && rec.state && Array.isArray(rec.state.ids)) ? rec.state.ids : []);
   const out = [];
   for (const [a, b] of want) {
-    const s = loadMockBank().find(x => x.range[0] === a && x.range[1] === b && (a <= 34 ? !x.elective : x.elective === elective) && !used.has(x.id));
-    if (s) { used.add(s.id); out.push({ range: [a, b], passages: JSON.parse(JSON.stringify(s.passages)) }); }
+    const pick = (ra, rb) => loadMockBank().find(x => x.range[0] === ra && x.range[1] === rb && (a <= 34 ? !x.elective : x.elective === elective) && !used.has(x.id));
+    let s = pick(a, b);
+    // 소설 세트(18~21·27~30, 둘 다 4문항·마지막이 3점)는 서로 빌려 씀 — API가 막혀도 은행만으로 진행되게(사용자 요청)
+    const alt = (a === 18 && b === 21) ? [27, 30] : (a === 27 && b === 30) ? [18, 21] : null;
+    if (!s && alt) s = pick(alt[0], alt[1]);
+    // 다 쓴 칸은 가장 오래전에 쓴 세트를 다시 씀 — 은행이 바닥나도 시험지가 빠짐없이 나오게(사용자 요청: API가 막혀도 진행)
+    if (!s) {
+      const fits = x => [[a, b], alt].some(r => r && x.range[0] === r[0] && x.range[1] === r[1]) && (a <= 34 ? !x.elective : x.elective === elective);
+      const bank = loadMockBank();
+      const oldId = [...used].find(id => { const x = bank.find(y => y.id === id); return x && fits(x); });
+      if (oldId) { s = bank.find(y => y.id === oldId); used.delete(oldId); }
+    }
+    if (s) {
+      used.add(s.id);
+      const d = a - s.range[0];
+      const passages = JSON.parse(JSON.stringify(s.passages));
+      if (d) passages.forEach(p => {
+        if (typeof p.range === "string") p.range = `[${a}~${b}]`;
+        (p.questions || []).forEach(q => { q.no = Number(q.no) + d; q.stem = String(q.stem || "").replace(/^\d+\./, `${q.no}.`); });
+      });
+      out.push({ range: [a, b], passages });
+    }
   }
   if (out.length) await dbSaveAccount(MOCK_BANK_USED_ID, { name: 'SYSTEM_MOCK_BANK_USED', pw: '', state: { ids: [...used] } });
   res.json({ ok: true, sets: out, apiOk: mockApiAllowed() });
@@ -5010,7 +5030,7 @@ app.get('/api/health', async (req, res) => {
   }
   const hasOpenRouter = Boolean((process.env.OPENROUTER_API_KEY || '').trim());
   const hasGitHubModels = process.env.GITHUB_MODELS_ENABLE === '1' && Boolean((process.env.GITHUB_MODELS_TOKEN || process.env.GITHUB_TOKEN || '').trim());
-  res.json({ ok: true, appVersion: 'v187', hasApiKey, hasOpenRouter, hasGitHubModels, hasAnthropic: Boolean(getAnthropicKey()), claudeGenModel: getAnthropicKey() ? CLAUDE_GEN_MODEL : '', hasSupabase: Boolean(sb), supabaseOk, supabaseError });
+  res.json({ ok: true, appVersion: 'v188', hasApiKey, hasOpenRouter, hasGitHubModels, hasAnthropic: Boolean(getAnthropicKey()), claudeGenModel: getAnthropicKey() ? CLAUDE_GEN_MODEL : '', hasSupabase: Boolean(sb), supabaseOk, supabaseError });
 });
 
 let CACHED_DISCOVERED_MODELS = { ts: 0, list: [] };
