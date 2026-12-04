@@ -9685,8 +9685,8 @@
             const putPassages = (list) => (Array.isArray(list) ? list : []).forEach(p => { const n = Number(((p && p.questions) || [])[0] && p.questions[0].no) || 0; if (n >= 1 && n <= 45) (completedMap[PART_OF(n)] = completedMap[PART_OF(n)] || []).push(p); });
             const gotNos = () => new Set(Object.values(completedMap).flat().flatMap(p => ((p && p.questions) || []).map(q => Number(q && q.no))));
             const setMissing = ([a, b]) => { const g = gotNos(); for (let n = a; n <= b; n++) if (!g.has(n)) return true; return false; };
-            const takeBank = async (sets) => {
-              if (userPrompt) return;
+            const takeBank = async (sets, force) => {
+              if (userPrompt && !apiOff && !force && sets.length) return; // 요청 사항이 있으면 새로 출제 — 단, API를 못 쓰면 요청 사항이 있어도 은행으로(사용자 요청: 멈추지 말 것)
               try {
                 const br = await fetch('/api/korean-mock-generate/bank/take', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ elective, userId: uidStr, sets }) });
                 const bj = await br.json().catch(() => null);
@@ -9702,8 +9702,8 @@
               const g0 = gotNos();
               partQueue.forEach(([pk]) => { const [s0, e0] = { p1: [1, 9], p2: [10, 17], p3_lit1: [18, 26], p4_lit2: [27, 34], p5_elec: [35, 45] }[pk]; let full = true; for (let n = s0; n <= e0; n++) if (!g0.has(n)) full = false; if (full) gpSetPart(pk, 'done', '완성'); });
             };
-            if (!userPrompt) {
-              await takeBank([]); // 세트는 안 꺼내고 오늘 API를 써도 되는지만 확인
+            await takeBank([]); // 세트는 안 꺼내고 오늘 API를 써도 되는지만 확인
+            if (!userPrompt || apiOff) {
               try {
                 const sr = await fetch('/api/korean-mock-generate/stock/take', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ elective, userId: uidStr }) });
                 const sj = await sr.json().catch(() => null);
@@ -9729,7 +9729,7 @@
               } catch (wErr) {
                 if (wErr && wErr.message === 'CANCELLED') throw wErr;
                 window._korLastPartErr = (wErr && wErr.message) || '';
-                if (!userPrompt) await takeBank(ALL_SETS.filter(([x, y]) => x >= a && y <= b).filter(setMissing)); // API가 막히면 기다리지 않고 바로 은행 세트로(사용자 요청: API 탓에 멈추지 말 것)
+                await takeBank(ALL_SETS.filter(([x, y]) => x >= a && y <= b).filter(setMissing), true); // API가 막히면 기다리지 않고 바로 은행 세트로(사용자 요청: API 탓에 멈추지 말 것)
               } finally {
                 chunkFinished[a] = true; // 이제 이 덩어리 문항은 completedMap으로 셈(스트림 개수는 버림)
                 pendingChunks.delete(a);
@@ -9744,7 +9744,7 @@
             const fpSleep = (ms) => new Promise(r => setTimeout(r, ms));
             await Promise.race([firstRuns, fpSleep(150000)]);
             while (pendingChunks.size && Date.now() - fpStart < 240000 && [...pendingChunks].some(a => (chunkDone[a] || 0) >= 0.7 * CHUNK_WANT[a])) await Promise.race([firstRuns, fpSleep(2000)]);
-            if (pendingChunks.size && !userPrompt) {
+            if (pendingChunks.size && (!userPrompt || apiOff)) {
               await takeBank(ALL_SETS.filter(setMissing));
               markFullParts();
               { pendingChunks.forEach(a => { chunkFinished[a] = true; }); window._korGcHide = true; updateRealProgress(`${doneCount()}/45문항 준비됨`); } // 끝까지 안 기다린 덩어리의 호출 수는 알 수 없어 '○번 사용' 표시를 숨김
@@ -9830,6 +9830,7 @@
               const missAfter = partQueue.reduce((a2, [pk]) => a2 + missingNosOf(pk, completedMap[pk]).length, 0);
               noGain = missAfter < missBefore ? 0 : noGain + 1;
             }
+            if (ALL_SETS.some(setMissing)) await takeBank(ALL_SETS.filter(setMissing), true); // 마지막 안전망: API로 못 채운 세트는 요청 사항이 있어도 은행으로(멈추지 말 것)
             const finalMissing = partQueue.map(([pk, lbl]) => ({ pk, lbl, miss: missingNosOf(pk, completedMap[pk]) })).filter(x => x.miss.length > 0);
             finalMissing.forEach(x => gpSetPart(x.pk, 'miss', `${x.miss.length}문항 빠짐`));
             if (finalMissing.length > 0) {
