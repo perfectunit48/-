@@ -3164,6 +3164,7 @@
       </div>
       <h3 class="text-lg font-bold text-slate-900">시스템 점검 중입니다</h3>
       <p class="text-xs sm:text-sm text-slate-600 leading-relaxed">현재 서비스 점검이 진행 중이라 일시적으로 앱 이용이 제한됩니다. 점검이 끝난 뒤 다시 접속해 주세요.</p>
+      <button type="button" id="maintOverlayHomeBtn" class="hidden w-full py-2.5 rounded-xl bg-indigo-600 text-white text-sm font-bold whitespace-nowrap">초기 화면으로 돌아가기</button>
       <div id="maintOverlayAdmin" class="hidden gap-2 pt-1">
         <button type="button" id="maintOverlayEndBtn" class="flex-1 py-2.5 rounded-xl bg-rose-600 text-white text-sm font-bold whitespace-nowrap">점검 해제</button>
         <button type="button" id="maintOverlayCloseBtn" class="flex-1 py-2.5 rounded-xl bg-slate-200 text-slate-700 text-sm font-bold whitespace-nowrap">닫기</button>
@@ -8176,6 +8177,7 @@
               const adm = document.getElementById('maintOverlayAdmin');
               if (adm) { adm.classList.toggle('hidden', !adminSee); adm.classList.toggle('flex', adminSee); }
               window._maintStartAt = d.startAt;
+              const homeBtn = document.getElementById('maintOverlayHomeBtn'); if (homeBtn) homeBtn.classList.toggle('hidden', adminSee);
               ov.classList.toggle('hidden', !showBlock);
               ov.classList.toggle('flex', showBlock);
             }
@@ -8253,6 +8255,7 @@
       });
       document.getElementById('closeDevModeBtn').addEventListener('click', () => { devModeModal.classList.add('hidden'); devModeModal.classList.remove('flex'); });
       document.getElementById('refreshDevAccountsBtn').addEventListener('click', loadDevAccounts);
+      document.getElementById('maintOverlayHomeBtn').addEventListener('click', () => { document.getElementById('logoutBtn').click(); }); // 점검 중 다른 계정: 로그아웃하고 로그인 전 첫 화면으로
       document.getElementById('maintOverlayCloseBtn').addEventListener('click', () => { window._maintClosedAt = window._maintStartAt; const ov = document.getElementById('maintenanceOverlay'); ov.classList.add('hidden'); ov.classList.remove('flex'); });
       document.getElementById('maintOverlayEndBtn').addEventListener('click', async () => {
         if (!isJace48()) return;
