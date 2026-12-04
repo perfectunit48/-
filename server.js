@@ -2939,6 +2939,66 @@ function saveMockHistorySoon() {
     dbSaveAccount(MOCK_HISTORY_ID, { name: 'SYSTEM_MOCK_HISTORY', pw: '', state: MOCK_HISTORY }).catch(() => {});
   }, 3000);
 }
+// ── 미리 만들어 둔 시험지(재고): 한가할 때 1회분을 만들어 Supabase __sys_mock_stock__에 두고, 출제 버튼을 누르면 바로 꺼내 씀 ──
+// 꺼낸 시험지는 즉시 지워 한 번만 쓰임(반복 없음). 호출 수는 그대로(약 6~9번)지만 기다리는 시간이 0에 가까워짐.
+const MOCK_STOCK_ID = '__sys_mock_stock__';
+const MOCK_STOCK_CAP = 1; // 선택과목마다 1회분 — 행 크기(약 100~200KB)와 미리 쓰는 하루 한도를 작게
+let MOCK_STOCK = null;
+const _stockBuilding = new Set();
+async function loadMockStock() {
+  if (MOCK_STOCK) return MOCK_STOCK;
+  let st = {};
+  try { const rec = await dbGetAccount(MOCK_STOCK_ID); st = (rec && rec.state && typeof rec.state === 'object') ? rec.state : {}; } catch (e) {}
+  if (!MOCK_STOCK) MOCK_STOCK = {};
+  for (const [k, v] of Object.entries(st)) if (Array.isArray(v) && !MOCK_STOCK[k]) MOCK_STOCK[k] = v.filter(Array.isArray);
+  return MOCK_STOCK;
+}
+function saveMockStock() { return dbSaveAccount(MOCK_STOCK_ID, { name: 'SYSTEM_MOCK_STOCK', pw: '', state: MOCK_STOCK || {} }).catch(() => {}); }
+async function runStockPart(opts) {
+  const id = 'kstock_' + Date.now() + '_' + crypto.randomBytes(3).toString('hex');
+  KOREAN_MOCK_JOBS[id] = { id, stock: true, status: 'running', pct: 0, msg: '', createdAt: Date.now(), updatedAt: Date.now(), result: null, error: '' };
+  try { await runHighQualityKoreanMockJob(id, opts); } catch (e) {}
+  const j = KOREAN_MOCK_JOBS[id]; delete KOREAN_MOCK_JOBS[id];
+  return (j && j.status === 'done' && j.result && Array.isArray(j.result.passages)) ? j.result.passages : [];
+}
+const STOCK_SETS = [[1, 3, 'p1'], [4, 9, 'p1'], [10, 13, 'p2'], [14, 17, 'p2'], [18, 21, 'p3_lit1'], [22, 26, 'p3_lit1'], [27, 30, 'p4_lit2'], [31, 34, 'p4_lit2'], [35, 39, 'p5_elec'], [40, 45, 'p5_elec']];
+const stockNos = (list) => new Set(list.flatMap(p => (p.questions || []).map(q => Number(q && q.no))));
+async function buildStockExam(elective) {
+  const apiKey = (process.env.GEMINI_API_KEY || '').trim();
+  const examSeed = 'stock_' + crypto.randomBytes(6).toString('hex'); // 같은 시험지의 모든 요청이 소재 설계표를 공유
+  const base = { title: '재고', elective, userPrompt: '', apiKey, examSeed };
+  // 독서·화작·언매는 대체 세트 은행(mock_bank.json)에서 오므로, 재고는 은행에 없는 문학 18~34번만 미리 만듦(요청 1번 + 검토 1번)
+  let list = await runStockPart({ ...base, partKey: 'all', subRange: [18, 34], deadlineAt: Date.now() + 9 * 60000 });
+  for (let round = 0; round < 3; round++) { // 빠진 세트만 하나씩(분당 한도를 넘지 않게 차례로) 다시 출제
+    if (!mockApiAllowed()) break;
+    const todo = STOCK_SETS.filter(([a, b]) => a >= 18 && b <= 34).filter(([a, b]) => { const got = stockNos(list); for (let n = a; n <= b; n++) if (!got.has(n)) return true; return false; });
+    if (!todo.length) break;
+    for (const [a, b, pk] of todo) {
+      await new Promise(r => setTimeout(r, 15000));
+      const fresh = (await runStockPart({ ...base, partKey: pk, subRange: [a, b], deadlineAt: Date.now() + 6 * 60000 }))
+        .map(p => Object.assign({}, p, { questions: (p.questions || []).filter(q => { const n = Number(q && q.no); return n >= a && n <= b; }) })).filter(p => p.questions.length);
+      const inR = (l) => [...stockNos(l)].filter(n => n >= a && n <= b).length;
+      if (inR(fresh) > inR(list)) list = list.filter(p => !(p.questions || []).some(q => { const n = Number(q && q.no); return n >= a && n <= b; })).concat(fresh);
+    }
+  }
+  return [...stockNos(list)].filter(n => n >= 18 && n <= 34).length >= 17 ? list.sort((x, y) => Number(x.questions[0].no) - Number(y.questions[0].no)) : null;
+}
+function liveMockRunning() { return Object.values(KOREAN_MOCK_JOBS).some(j => j && j.status === 'running' && !j.stock && String(j.id || '').startsWith('kmock_')); }
+async function refillMockStock(elective, tries = 0) {
+  if (!elective || _stockBuilding.has(elective) || !(process.env.GEMINI_API_KEY || '').trim() || !mockApiAllowed()) return;
+  const stock = await loadMockStock();
+  if ((stock[elective] || []).length >= MOCK_STOCK_CAP) return;
+  // 실시간 출제와 분당 한도를 다투지 않게, 출제 중이면 2분 뒤 다시 확인
+  if (liveMockRunning()) { if (tries < 30) setTimeout(() => refillMockStock(elective, tries + 1), 120000); return; }
+  _stockBuilding.add(elective);
+  try {
+    const exam = await buildStockExam('화법과 작문'); // 문학만 만드므로 선택과목 값은 아무거나
+    if (exam) { (stock[elective] = stock[elective] || []).push(exam); await saveMockStock(); console.log(`[stock] ${elective} 1회분 준비 완료`); }
+    else console.log(`[stock] ${elective} 재고 만들기 실패(빠진 문항) — 다음 출제 뒤 다시 시도`);
+  } catch (e) { console.log('[stock] 오류', e && e.message); }
+  finally { _stockBuilding.delete(elective); }
+}
+
 // 문학 출처 줄("- 작가, 「작품」")에서 작품 목록을 뽑는다
 function kiceExtractWorks(passages) {
   const out = [];
@@ -3046,7 +3106,7 @@ async function runHighQualityKoreanMockJob(jobId, { title, elective, userPrompt,
     const SC_CIRC = ['①', '②', '③', '④', '⑤'];
     const strip = (c) => String(c || '').replace(/^\s*[①②③④⑤]\s*/, '').trim();
     const targets = (list || []).filter(p => Array.isArray(p.questions) && p.questions.length > 0);
-    if (!targets.length) return;
+    if (!targets.length || !mockApiAllowed()) return;
     const setText = targets.map(p => {
       const qTxt = p.questions.map(q => {
         const extra = [
@@ -3387,6 +3447,7 @@ ${userPrompt || '2027학년도 수능 국어와 동등한 최고 난이도·완�
   const partErrors = [];
   // whole: 시험지 1회분(45문항)을 요청 1번에 — 무료 하루 한도가 '요청 횟수'라 작은 요청 여러 번보다 큰 요청 1번이 한도를 훨씬 덜 씀
   const callGeminiJson = async (promptText, thinkBudget = 256, useFastModel = fastFallback, isHeavyPart = false, shardIndex = -1, whole = false) => {
+    if (!mockApiAllowed()) throw new Error('오늘 AI 사용량이 절반을 넘어 API 출제를 멈췄습니다');
     // 1순위: Claude 출제위원(ANTHROPIC_API_KEY가 있을 때). 실패하면 아래 Gemini → OpenRouter → GitHub Models 체인으로 넘어감
     if (getAnthropicKey() && Date.now() >= CLAUDE_GEN_COOLDOWN_UNTIL) {
       const clStartedAt = Date.now();
@@ -3634,7 +3695,8 @@ ${existingSummary}
       }
       pRes = hydratePassagesLocally(pRes);
       try { kiceRememberTopics(examPlan, `all${A}`, pRes); } catch (te) {}
-      if (partTimeLeft() > 100000 && geminiAnyModelReady()) {
+      // 다시 풀기 검토는 미리 만들어 두는 시험지(job.stock)에서만 — 실시간 출제에서는 호출 3번·1~2분을 아낌
+      if (job && job.stock && partTimeLeft() > 100000 && geminiAnyModelReady()) {
         updateJob(90, `${rg} 다시 풀기 검토 중 (정답 키 없이 직접 풀이)...`);
         try { await selfSolveCheck(pRes, (m) => updateJob(90, `${rg} 다시 풀기 검토 — ${m}`)); } catch (se) {}
       }
@@ -3728,7 +3790,8 @@ ${existingSummary}
       try { kiceRememberTopics(examPlan, partKey, pRes); } catch (te) {}
       // 무료 '다시 풀기' 검토: 파트 시작 270초 이내일 때만 (검토 예산 100초 → 클라이언트 파트 대기 8분 안) (넘치면 건너뛰고 "검토 못 함"으로 표시)
       // Gemini가 한도(429) 쿨다운 중이면 건너뜀 — 검토 호출이 다른 파트의 출제 한도를 잡아먹지 않게
-      if (Date.now() - partJobStartedAt < 270000 && partTimeLeft() > 100000 && geminiAnyModelReady()) {
+      // 빠진 세트만 다시 내는 요청(subRange)은 검토를 건너뜀 — 세트마다 호출이 2번이 되어 하루 한도를 빨리 씀(사용자 요청: API 적게)
+      if (!subRange && Date.now() - partJobStartedAt < 270000 && partTimeLeft() > 100000 && geminiAnyModelReady()) {
         updateJob(90, `${pName} 다시 풀기 검토 중 (정답 키 없이 직접 풀이)...`);
         try { await selfSolveCheck(pRes, (m) => updateJob(90, `${pName} 다시 풀기 검토 — ${m}`)); } catch (se) {}
       }
@@ -4498,6 +4561,7 @@ app.post('/api/korean-mock-generate/start', (req, res) => {
     return res.status(503).json({ ok: false, error: 'GEMINI_API_KEY가 설정되어 있지 않습니다.' });
   }
   const { title = 'AI 자체제작 모의고사 1회', elective = '화법과 작문', userPrompt = '', partKey = '', fastFallback = false, examSeed = '', deadlineAt = 0, subRange = null } = req.body || {};
+  if (!mockApiAllowed()) return res.json({ ok: false, code: 'API_HALF', error: '오늘 AI 사용량이 절반을 넘어 API 출제를 멈췄습니다(남은 사용량은 모의고사 질문용).' });
   const jobId = 'kmock_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8);
   KOREAN_MOCK_JOBS[jobId] = {
     id: jobId,
@@ -4560,10 +4624,52 @@ app.get('/api/korean-mock-generate/status/:jobId', (req, res) => {
   res.on('close', () => { if (!finished) { finished = true; clearInterval(timer); } });
 });
 
+// 대체 세트 은행(mock_bank.json, 독서·화작·언매 세트): 출제가 오래 걸려 빠진 세트만 여기서 끼움. 한 번 쓴 세트는 다시 안 씀
+// (Render는 깰 때마다 로컬 파일이 사라지므로 '쓴 세트' 목록은 Supabase __sys_mock_bank_used__에 둠)
+const MOCK_BANK_USED_ID = '__sys_mock_bank_used__';
+let MOCK_BANK = null;
+function loadMockBank() {
+  if (MOCK_BANK) return MOCK_BANK;
+  try {
+    const j = JSON.parse(fs.readFileSync(path.join(__dirname, 'mock_bank.json'), 'utf8'));
+    // 세트 = { id, range:[a,b], elective('' = 독서 공통), passages:[{range, body, questions:[{no, stem, box, choices, answer, explain}]}] }
+    MOCK_BANK = (Array.isArray(j.sets) ? j.sets : []).filter(s => s && s.id && Array.isArray(s.range) && Array.isArray(s.passages) && s.passages.length);
+  } catch (e) { MOCK_BANK = []; }
+  return MOCK_BANK;
+}
+app.post('/api/korean-mock-generate/bank/take', async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  if (!requireAdmin(req, res)) return;
+  const elective = String((req.body && req.body.elective) || '').slice(0, 40);
+  const want = (Array.isArray(req.body && req.body.sets) ? req.body.sets : []).slice(0, 10).map(r => [Number(r && r[0]) || 0, Number(r && r[1]) || 0]);
+  const rec = await dbGetAccount(MOCK_BANK_USED_ID).catch(() => null);
+  const used = new Set((rec && rec.state && Array.isArray(rec.state.ids)) ? rec.state.ids : []);
+  const out = [];
+  for (const [a, b] of want) {
+    const s = loadMockBank().find(x => x.range[0] === a && x.range[1] === b && (a <= 34 ? !x.elective : x.elective === elective) && !used.has(x.id));
+    if (s) { used.add(s.id); out.push({ range: [a, b], passages: JSON.parse(JSON.stringify(s.passages)) }); }
+  }
+  if (out.length) await dbSaveAccount(MOCK_BANK_USED_ID, { name: 'SYSTEM_MOCK_BANK_USED', pw: '', state: { ids: [...used] } });
+  res.json({ ok: true, sets: out, apiOk: mockApiAllowed() });
+});
+
+// 미리 만들어 둔 시험지 1회분 꺼내기 — 꺼내는 즉시 재고에서 지우고 저장한 뒤 응답(한 번만 쓰임)
+app.post('/api/korean-mock-generate/stock/take', async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  if (!requireAdmin(req, res)) return;
+  const elective = 'lit'; // 재고는 선택과목과 상관없는 문학 18~34번만
+  const stock = await loadMockStock();
+  const exam = (stock[elective] || []).shift();
+  if (!exam) { if (!stock[elective]) { stock[elective] = []; saveMockStock(); } return res.json({ ok: false }); } // 처음 쓰면 기록해 두어 재시작 때 채움
+  await saveMockStock();
+  res.json({ ok: true, passages: exam });
+});
+
 app.post('/api/korean-mock-generate/finalize', async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   if (!requireAdmin(req, res)) return;
   const { title = 'AI 자체제작 모의고사 1회', elective = '화법과 작문', rawPassages = [] } = req.body || {};
+  setTimeout(() => refillMockStock('lit'), 5000); // 다음 클릭을 위해 문학 1회분을 미리 채움
   try {
     const seenGlobal = new Set();
     const passages = (Array.isArray(rawPassages) ? rawPassages : []).filter(p => p && typeof p === 'object').map(p => {
@@ -4904,13 +5010,26 @@ app.get('/api/health', async (req, res) => {
   }
   const hasOpenRouter = Boolean((process.env.OPENROUTER_API_KEY || '').trim());
   const hasGitHubModels = process.env.GITHUB_MODELS_ENABLE === '1' && Boolean((process.env.GITHUB_MODELS_TOKEN || process.env.GITHUB_TOKEN || '').trim());
-  res.json({ ok: true, appVersion: 'v185', hasApiKey, hasOpenRouter, hasGitHubModels, hasAnthropic: Boolean(getAnthropicKey()), claudeGenModel: getAnthropicKey() ? CLAUDE_GEN_MODEL : '', hasSupabase: Boolean(sb), supabaseOk, supabaseError });
+  res.json({ ok: true, appVersion: 'v186', hasApiKey, hasOpenRouter, hasGitHubModels, hasAnthropic: Boolean(getAnthropicKey()), claudeGenModel: getAnthropicKey() ? CLAUDE_GEN_MODEL : '', hasSupabase: Boolean(sb), supabaseOk, supabaseError });
 });
 
 let CACHED_DISCOVERED_MODELS = { ts: 0, list: [] };
 const BAD_GEMINI_MODELS = new Set();
 // Gemini 요청 수(하루 한도에 잡히는 것만 — 429 거절은 빼고 셈). 서버가 켜진 뒤 누적, 관리자 출제 화면이 '이번 1회분 ○번'으로 보여 줌
 let GEMINI_CALLS = 0;
+// 오늘(태평양 날짜, 한도 초기화 기준) Gemini 요청 수 — 하루 한도의 절반을 넘으면 모의고사는 API로 만들지 않음(사용자 요청: 나머지는 모의고사 질문용)
+// shortcut: 모델별 한도를 합쳐 하나로 셈, 실제 한도(AI Studio에 표시)를 GEMINI_DAILY_LIMIT에 넣으면 정확해짐
+const GEMINI_DAILY_LIMIT = Math.max(2, Number(process.env.GEMINI_DAILY_LIMIT) || 20);
+const GEMINI_USAGE_ID = '__sys_gemini_usage__';
+let GEMINI_DAY = { day: '', n: 0 };
+let _geminiUsageTimer = null;
+const pacificDay = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' });
+function geminiDayCount() { const d = pacificDay(); if (GEMINI_DAY.day !== d) GEMINI_DAY = { day: d, n: 0 }; return GEMINI_DAY.n; }
+function geminiDayBump() {
+  geminiDayCount(); GEMINI_DAY.n++;
+  if (!_geminiUsageTimer) _geminiUsageTimer = setTimeout(() => { _geminiUsageTimer = null; dbSaveAccount(GEMINI_USAGE_ID, { name: 'SYSTEM_GEMINI_USAGE', pw: '', state: GEMINI_DAY }).catch(() => {}); }, 20000);
+}
+function mockApiAllowed() { return geminiDayCount() < GEMINI_DAILY_LIMIT / 2; }
 async function discoverAvailableGeminiModels(apiKey, forceRefresh = false) {
   if (!forceRefresh && CACHED_DISCOVERED_MODELS.list.length > 0 && (Date.now() - CACHED_DISCOVERED_MODELS.ts < 600000)) {
     return CACHED_DISCOVERED_MODELS.list.filter(m => !BAD_GEMINI_MODELS.has(m));
@@ -5531,7 +5650,7 @@ async function callGeminiWithFallback(apiKey, bodyObj, mode = 'vision') {
         body: JSON.stringify(reqBody),
         signal: controller.signal
       });
-      if (r.status !== 429) GEMINI_CALLS++;
+      if (r.status !== 429) { GEMINI_CALLS++; geminiDayBump(); }
       if (r.ok) {
         if (useSseNow && r.body && typeof r.body.getReader === 'function') {
           const reader = r.body.getReader();
@@ -6314,4 +6433,8 @@ app.get('/api/admin/suggestions', async (req, res) => {
 
 app.listen(PORT, '0.0.0.0', () => {
   console.log(`학생관리 서버 실행 중: http://0.0.0.0:${PORT}`);
+  // 재시작 뒤 재고가 비어 있는 과목(한 번이라도 출제한 과목)만 채움 — 재고는 Supabase에 남아 있어 다시 만들지 않음
+  // 오늘 Gemini 사용량을 되살림(Render가 잠들었다 깨도 '절반' 기준이 0부터 다시 세지 않게)
+  dbGetAccount(GEMINI_USAGE_ID).then(rec => { const s = rec && rec.state; if (s && s.day === pacificDay()) { geminiDayCount(); GEMINI_DAY.n = Math.max(GEMINI_DAY.n, Number(s.n) || 0); } }).catch(() => {});
+  setTimeout(() => loadMockStock().then(s => { if (s.lit) refillMockStock('lit'); }).catch(() => {}), 30000);
 });

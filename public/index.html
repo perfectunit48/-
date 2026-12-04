@@ -8379,11 +8379,16 @@
           if (/^\([가나다라]\)$/.test(t)) {
             return `<div style="font-family:${sansFont};font-weight:800;font-size:12px;letter-spacing:0.04em;margin:0;padding:6px 0 3px 0;">${fmtInline(t)}</div>`;
           }
-          // 소설 줄거리: 기출처럼 '[앞부분 줄거리]'·'[중략 부분 줄거리]' 표지(고딕 10.5)에 요약문을 이어 본문(11.5)보다 작게(11), 들여쓰기 없이
+          // 소설 줄거리(2026·2027 수능 PDF 실측): 표지·요약문 모두 고딕(본문은 명조). 표지 굵게 9.97pt, 요약문 10.45pt, 본문 10.93pt
+          // → 본문 11.5px 기준 10.5px/11px. 줄 간격은 본문(행간 1.68)보다 좁은 1.48, 첫 줄 1글자 들여쓰기, 아래 본문과는 반 줄쯤 더 띄움
           const synM = t.match(/^[\[(]\s*(앞부분|중략\s*부분|중략|뒷부분)(?:의)?\s*줄거리\s*[\])]\s*([\s\S]*)$/);
           if (synM) {
             const lbl = `[${synM[1].replace(/^중략$/, '중략 부분').replace(/\s+/g, ' ')} 줄거리]`;
-            return `<p style="text-indent:0;margin:0;padding:2px 0 3px 0;text-align:justify;font-size:11px;line-height:1.55;word-break:normal;overflow-wrap:break-word;"><span style="font-family:${sansFont};font-size:10.5px;">${lbl}</span> ${fmtInline(synM[2])}</p>`;
+            return `<p style="font-family:${sansFont};text-indent:1em;margin:0;padding:2px 0 6px 0;text-align:justify;font-size:11px;line-height:1.48;letter-spacing:-0.02em;word-break:normal;overflow-wrap:break-word;"><span style="font-weight:700;font-size:10.5px;">${lbl}</span> ${fmtInline(synM[2])}</p>`;
+          }
+          // 소설·시 중간 생략 '(중략)': 기출은 고딕으로 단 가운데, 위아래로 반 줄씩 더 띄움
+          if (/^\(\s*중\s*략\s*\)$/.test(t)) {
+            return `<p style="font-family:${sansFont};text-indent:0;margin:0;padding:5px 0;text-align:center;font-size:11px;">(중략)</p>`;
           }
           // 방송 대본·대화 줄('진행자: …'): 기출처럼 말하는 사람 이름을 굵게, 둘째 줄부터는 이름 뒤에 맞춰 들여 씀
           const spkM = isPassageBody && t.match(/^([가-힣]{1,6}(?:\s?\d)?)\s*[:：]\s*([\s\S]{2,})$/);
@@ -9015,7 +9020,7 @@
           const first = g[0];
           const last = g[g.length - 1];
           const pStyle = `text-indent:${first.cont ? '0' : '1em'};margin:0;padding:0;text-align:justify;${lastJustify ? 'text-align-last:justify;' : ''}word-break:normal;overflow-wrap:break-word;`;
-          return first.hdr + `<div style="${first.boxCore}${first.bTop}${last.bBot}">${first.lbl}<p style="${pStyle}">${g.map(x => x.chunkInner).join(' ')}</p></div>`;
+          return first.hdr + `<div style="${first.boxCore}${first.bTop}${last.bBot}">${first.lbl}<p style="${pStyle}">${g.map((x, i) => (i && !x.glue ? ' ' : '') + x.chunkInner).join('')}</p></div>`;
         };
         const trailingGroup = (arr, pid) => {
           let j = arr.length;
@@ -9118,8 +9123,29 @@
             if (h <= limit) { best = mid; bestH = h; lo = mid + 1; } else { hi = mid - 1; }
           }
           if (best < 0) return null;
-          const headInner = headInnerAt(best);
-          const tailInner = tailInnerAt(best);
+          let headInner = headInnerAt(best);
+          let tailInner = tailInnerAt(best);
+          let glue = false;
+          // 어절 경계에서만 자르면 단 끝 줄이 덜 차서 text-align-last:justify가 띄어쓰기를 크게 벌림(사용자 지적: 띄어쓰기 들쭉날쭉).
+          // 기출처럼 다음 어절 안에서 글자 단위로 이어 잘라 마지막 줄을 꽉 채움(본문은 word-break:normal이라 어절 중간 줄바꿈은 원래 일어남)
+          const wIdx = cuts[best] + 1;
+          const word = toks[wIdx];
+          if (word && !/^</.test(word) && !/^\s/.test(word) && word.length > 1 && !/[&;]/.test(word)) {
+            let lo2 = 1, hi2 = word.length - 1, bestJ = 0;
+            const before = toks.slice(0, wIdx).join('');
+            const after = toks.slice(wIdx + 1).join('');
+            while (lo2 <= hi2) {
+              const j = (lo2 + hi2) >> 1;
+              const inner = before + word.slice(0, j) + closeTags(opensAt[best]);
+              const h = joinCost(Object.assign({}, u, { chunkInner: inner, chunkLast: false }), measureHtml(headHtmlOf(inner)));
+              if (h <= bestH + 0.5) { bestJ = j; lo2 = j + 1; } else { hi2 = j - 1; }
+            }
+            if (bestJ > 0) {
+              headInner = before + word.slice(0, bestJ) + closeTags(opensAt[best]);
+              tailInner = opensAt[best].join('') + word.slice(bestJ) + after;
+              glue = true;
+            }
+          }
           if (!tailInner.trim() || !headInner.trim()) return null;
           const tailHtml = `<div style="${u.boxCore}padding-top:0;${u.bBot}"><p style="${pStyle('0', false)}">${tailInner}</p></div>`;
           const head = Object.assign({}, u, {
@@ -9127,7 +9153,7 @@
             chunkInner: headInner, html: headHtmlOf(headInner), h: bestH
           });
           const tail = Object.assign({}, u, {
-            isPassageStart: false, hdr: '', lbl: '', bTop: 'padding-top:0;', cont: true, topTrim: 0,
+            isPassageStart: false, hdr: '', lbl: '', bTop: 'padding-top:0;', cont: true, topTrim: 0, glue,
             chunkInner: tailInner, html: tailHtml, h: Math.max(16, measureHtml(tailHtml))
           });
           return { head, tail };
@@ -9243,7 +9269,7 @@
               // 단 끝에서 문단이 다음 단으로 이어지면 마지막 줄도 양쪽 정렬해 줄이 끊긴 것처럼 보이지 않게
               const breaksAtColEnd = i === list.length - 1 && !last.chunkLast;
               const pStyle = `text-indent:${first.cont ? '0' : '1em'};margin:0;padding:0;text-align:justify;${breaksAtColEnd ? 'text-align-last:justify;' : ''}word-break:normal;overflow-wrap:break-word;`;
-              const html = first.hdr + `<div style="${first.boxCore}${first.bTop}${last.bBot}">${first.lbl}<p style="${pStyle}">${group.map(g => g.chunkInner).join(' ')}</p></div>`;
+              const html = first.hdr + `<div style="${first.boxCore}${first.bTop}${last.bBot}">${first.lbl}<p style="${pStyle}">${group.map((g, i) => (i && !g.glue ? ' ' : '') + g.chunkInner).join('')}</p></div>`;
               // 높이는 이어 붙인 실제 높이(_grpH, 단 맨 위면 머리 여백을 뺀 값)로 — 조각 높이 합은 실제보다 커서 남는 높이를 적게 셌음
               const grpH = (group.length > 1 && first._grpH != null) ? first._grpH + (out.length === 0 ? (first.topTrim || 0) : 0) : group.reduce((sum, g) => sum + (g.h || 0), 0);
               out.push(Object.assign({}, first, { html, h: grpH, isPassageEnd: last.isPassageEnd, bTrim: last.bTrim, pid: null, chunkLast: last.chunkLast }));
@@ -9438,7 +9464,8 @@
           setGenProgress(1, '17~27학년도 기출 기반 45문항 출제 시작...');
           try {
             const uidStr = typeof currentUserId !== 'undefined' ? currentUserId : '';
-            const runSinglePartWithRetry = async (partKey, label, partDeadlineAt = genDeadlineAt, subRange = null) => {
+            let apiOff = false; // 서버가 '오늘 AI 사용량 절반 넘음'이라고 하면 true — 그 뒤로는 API 출제 요청을 보내지 않음
+            const runSinglePartWithRetry =async (partKey, label, partDeadlineAt = genDeadlineAt, subRange = null) => {
               const timeLeft = () => partDeadlineAt - Date.now();
               for (let attempt = 1; attempt <= 3; attempt++) {
                 if (mySeq !== window._korMockSessionSeq) throw new Error('CANCELLED');
@@ -9452,6 +9479,7 @@
                   });
                   const sData = await sRes.json().catch(() => ({}));
                   if (typeof sData.geminiCalls === 'number') window._korGc0 = Math.min(window._korGc0, sData.geminiCalls);
+                  if (sData.code === 'API_HALF') { apiOff = true; throw new Error(sData.error); } // 오늘 사용량 절반 넘음 → 더 요청하지 않음
                   if (!sRes.ok || !sData.ok || !sData.jobId) {
                     if (attempt < 3) { await new Promise(r => setTimeout(r, 1000)); continue; }
                     throw new Error(sData.error || `${label} 시작 실패`);
@@ -9513,7 +9541,7 @@
                   }
                 } catch (err) {
                   if (err && err.message === 'CANCELLED') throw err;
-                  if (attempt >= 3) {
+                  if (apiOff || attempt >= 3) {
                     const msg = (err && err.message === 'Failed to fetch')
                       ? '서버/네트워크 연결이 일시적으로 끊겼습니다. 잠시 후 다시 시도해 주세요.'
                       : (err && err.message ? err.message : `${label} 생성 중 오류`);
@@ -9537,16 +9565,21 @@
             ];
             const totalParts = partQueue.length;
             const realPartPct = {};
-            const chunkDone = {}; // 덩어리별로 다 쓴 문항 수
+            const chunkDone = {}; // 덩어리별로 스트림에서 다 쓴 문항 수(아직 끝나지 않은 덩어리만 셈)
+            const chunkFinished = {};
             window._korGc0 = Infinity; window._korGc1 = 0; // 이번 1회분 Gemini 호출 수(시작 전·끝난 뒤 서버 누적값)
-            const updateRealProgress = (msgText) => {
-              const sum = Object.values(realPartPct).reduce((a, b) => a + Number(b || 0), 0);
-              const overall = Math.max(1, Math.min(94, Math.round((sum / (totalParts * 100)) * 94)));
-              setGenProgress(overall, msgText);
+            // 진행률 = 실제로 만들어진 문항 수 / 45 (사용자 지적: 17문항인데 88% — 예전엔 파트 평균·복구 단계 고정값 88%로 올라갔음)
+            const doneCount = () => {
+              const got = new Set();
+              Object.values(completedMap).forEach(list => (Array.isArray(list) ? list : []).forEach(p => ((p && p.questions) || []).forEach(q => { const n = Number(q && q.no); if (n >= 1 && n <= 45) got.add(n); })));
+              let n = got.size;
+              Object.entries(chunkDone).forEach(([A, v]) => { if (!chunkFinished[A]) n += v; });
+              return Math.min(45, n);
             };
-            const gpUpdateCount = () => {
-              const n = Object.values(completedMap).reduce((a2, list) => a2 + (Array.isArray(list) ? list.reduce((b2, p) => b2 + ((p && p.questions) || []).length, 0) : 0), 0);
-              if (gpCountEl) gpCountEl.textContent = String(Math.min(45, n));
+            const gpUpdateCount = () => { if (gpCountEl) gpCountEl.textContent = String(doneCount()); };
+            const updateRealProgress = (msgText) => {
+              gpUpdateCount();
+              setGenProgress(Math.max(1, Math.round((doneCount() / 45) * 90)), msgText); // 45문항이 다 나와야 90%, 나머지 10%는 조판·검토
             };
             window._korUpdateRealPartPct = (pk, pct, msgText) => {
               if (String(pk).startsWith('all:')) {
@@ -9560,9 +9593,7 @@
                 const m = String(msgText || '').match(/(\d+)\/\d+문항 작성됨/);
                 if (m) chunkDone[A] = Number(m[1]);
                 if (isCheck) chunkDone[A] = { 1: 17, 18: 17, 35: 11 }[A] || chunkDone[A];
-                const sum = Object.values(chunkDone).reduce((s, v) => s + v, 0);
-                if (gpCountEl) gpCountEl.textContent = String(Math.min(45, sum));
-                setGenProgress(Math.max(1, Math.round((sum / 45) * 85)), `${sum}/45문항 작성됨`);
+                updateRealProgress(`${doneCount()}/45문항 작성됨`);
                 return;
               }
               realPartPct[pk] = Math.max(Number(realPartPct[pk] || 0), Math.min(100, Number(pct || 0)));
@@ -9613,7 +9644,44 @@
             // 빠지거나 끊긴 세트는 아래 복구 라운드가 세트 단위로 다시 요청. (runPartBySets는 쓰지 않지만 되돌릴 때를 위해 남겨 둠)
             // 사용자 선택: 1개로는 3~5분이라 너무 느려 독서 1~17 / 문학 18~34 / 선택 35~45 세 덩어리를 동시에(약 1/3 시간, 호출 약 6번)
             const PART_OF = (n) => (n <= 9 ? 'p1' : n <= 17 ? 'p2' : n <= 26 ? 'p3_lit1' : n <= 34 ? 'p4_lit2' : 'p5_elec');
-            await Promise.all([[1, 17], [18, 34], [35, 45]].map(async ([a, b], i) => {
+            // 사용자 요청(2026-12-04): API로 먼저 출제하고, 제대로 안 만들어진 세트(예: 4~9번)만 문제 은행(mock_bank.json)에서 그 세트를 불러와 끼움.
+            // 한 번 쓴 세트는 서버가 다시 안 줌. 오늘 API 사용량이 하루 한도 절반을 넘었으면 API 없이 은행으로만.
+            // 문학 18~34번은 서버가 미리 만든 재고가 있으면 먼저 꺼냄(API로 만든 것). 요청 사항을 적었으면 은행·재고 없이 전부 새로 출제.
+            const ALL_SETS = [[1, 3], [4, 9], [10, 13], [14, 17], [18, 21], [22, 26], [27, 30], [31, 34], [35, 39], [40, 45]];
+            const putPassages = (list) => (Array.isArray(list) ? list : []).forEach(p => { const n = Number(((p && p.questions) || [])[0] && p.questions[0].no) || 0; if (n >= 1 && n <= 45) (completedMap[PART_OF(n)] = completedMap[PART_OF(n)] || []).push(p); });
+            const gotNos = () => new Set(Object.values(completedMap).flat().flatMap(p => ((p && p.questions) || []).map(q => Number(q && q.no))));
+            const setMissing = ([a, b]) => { const g = gotNos(); for (let n = a; n <= b; n++) if (!g.has(n)) return true; return false; };
+            const takeBank = async (sets) => {
+              if (userPrompt) return;
+              try {
+                const br = await fetch('/api/korean-mock-generate/bank/take', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ elective, userId: uidStr, sets }) });
+                const bj = await br.json().catch(() => null);
+                ((bj && bj.sets) || []).forEach(s => {
+                  const [a, b] = s.range; // 그 세트 번호의 불완전한 AI 지문은 빼고 은행 세트로 통째로 바꿔 끼움
+                  Object.keys(completedMap).forEach(k => { completedMap[k] = (completedMap[k] || []).filter(p => !((p && p.questions) || []).some(q => { const n = Number(q && q.no); return n >= a && n <= b; })); });
+                  putPassages(s.passages);
+                });
+                if (bj && bj.apiOk === false) apiOff = true;
+              } catch (be) {}
+            };
+            const markFullParts = () => {
+              const g0 = gotNos();
+              partQueue.forEach(([pk]) => { const [s0, e0] = { p1: [1, 9], p2: [10, 17], p3_lit1: [18, 26], p4_lit2: [27, 34], p5_elec: [35, 45] }[pk]; let full = true; for (let n = s0; n <= e0; n++) if (!g0.has(n)) full = false; if (full) gpSetPart(pk, 'done', '완성'); });
+            };
+            if (!userPrompt) {
+              await takeBank([]); // 세트는 안 꺼내고 오늘 API를 써도 되는지만 확인
+              try {
+                const sr = await fetch('/api/korean-mock-generate/stock/take', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ elective, userId: uidStr }) });
+                const sj = await sr.json().catch(() => null);
+                if (sr.ok && sj && sj.ok) putPassages(sj.passages);
+              } catch (se) {}
+              if (apiOff) await takeBank(ALL_SETS.filter(setMissing));
+              markFullParts();
+              updateRealProgress(`${doneCount()}/45문항 준비됨`);
+            }
+            // 덩어리 전체가 비었을 때만 덩어리째 출제, 일부만 빈 덩어리는 아래 복구 라운드가 빠진 세트만 요청
+            const firstChunks = apiOff ? [] : [[1, 17], [18, 34], [35, 45]].filter(([a, b]) => ALL_SETS.filter(([x, y]) => x >= a && y <= b).every(setMissing));
+            await Promise.all(firstChunks.map(async ([a, b], i) => {
               await new Promise(r => setTimeout(r, i * 300));
               try {
                 const got = await runSinglePartWithRetry('all', `${a}~${b}번`, genDeadlineAt, [a, b]);
@@ -9624,8 +9692,12 @@
               } catch (wErr) {
                 if (wErr && wErr.message === 'CANCELLED') throw wErr;
                 window._korLastPartErr = (wErr && wErr.message) || '';
+              } finally {
+                chunkFinished[a] = true; // 이제 이 덩어리 문항은 completedMap으로 셈(스트림 개수는 버림)
               }
             }));
+            // 첫 출제에서 제대로 안 나온 세트만 문제 은행에서 불러옴 → 남은 빈 세트만 아래 복구 라운드가 API로 다시 출제
+            if (ALL_SETS.some(setMissing)) await takeBank(ALL_SETS.filter(setMissing));
             partQueue.forEach(([pk, lbl]) => {
               const has = Array.isArray(completedMap[pk]) && completedMap[pk].length > 0;
               if (has) donePartCount++;
@@ -9664,6 +9736,7 @@
             };
             const RECOVERY_WAITS = [10, 20, 30, 45, 60];
             for (let round = 0; ; round++) {
+              if (apiOff) break; // 오늘 AI 사용량 절반을 넘음 → API로 더 만들지 않음
               const tasks = [];
               partQueue.forEach(([pk, lbl]) => {
                 const miss = missingNosOf(pk, completedMap[pk]);
@@ -9675,7 +9748,7 @@
               const missCnt = partQueue.reduce((a2, [pk]) => a2 + missingNosOf(pk, completedMap[pk]).length, 0);
               for (let left = wait; left > 0; left--) {
                 if (mySeq !== window._korMockSessionSeq) throw new Error('CANCELLED');
-                setGenProgress(88, `빠진 ${missCnt}문항 다시 출제 중`);
+                updateRealProgress(`빠진 ${missCnt}문항 다시 출제 중`);
                 await new Promise(r => setTimeout(r, 1000));
               }
               if (mySeq !== window._korMockSessionSeq) throw new Error('CANCELLED');
@@ -9705,7 +9778,9 @@
             if (finalMissing.length > 0) {
               const quotaLike = /429|한도|quota|RESOURCE_EXHAUSTED/i.test(String(window._korLastPartErr || ''));
               const totalMiss = finalMissing.reduce((a2, x) => a2 + x.miss.length, 0);
-              window._korMissingPartsMsg = `45문항 중 ${totalMiss}문항이 빠졌습니다 (${finalMissing.map(x => `${x.lbl}: ${x.miss.join('·')}번`).join(' / ')}). ` + (quotaLike
+              window._korMissingPartsMsg = `45문항 중 ${totalMiss}문항이 빠졌습니다 (${finalMissing.map(x => `${x.lbl}: ${x.miss.join('·')}번`).join(' / ')}). ` + (apiOff
+                ? '오늘 AI 사용량이 하루 한도의 절반을 넘어(남은 양은 모의고사 질문용) 문제 은행에 없는 세트는 만들지 않았습니다. 한국 시간 오후 5시 무렵(여름철 오후 4시) 초기화된 뒤 다시 만들면 됩니다.'
+                : quotaLike
                 ? '무료 AI 사용 한도에 걸린 것으로 보입니다. 분당 한도라면 몇 분 뒤, 하루 한도라면 한국 시간 오후 5시 무렵(여름철 오후 4시) 초기화된 뒤 다시 만들면 됩니다.'
                 : (window._korLastPartErr ? `원인: ${String(window._korLastPartErr).slice(0, 160)}` : 'AI가 일부 문항을 빠뜨린 채 응답했습니다. 다시 만들어 주세요.'));
             } else {
