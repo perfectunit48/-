@@ -515,6 +515,33 @@ app.get(['/', '/index.html'], (req, res) => {
   const rootIdx = path.join(__dirname, 'index.html');
   res.sendFile(fs.existsSync(pubIdx) ? pubIdx : rootIdx);
 });
+// 미리 만든 Tailwind CSS(public/app.css)를 압축해 두고 보냄. ?v=가 붙으면 1년 캐시 (tools/build-css.sh가 v를 바꿈)
+let CACHED_APPCSS = null;
+(function precompressAppCss() {
+  try {
+    const f = path.join(__dirname, 'public', 'app.css');
+    if (!fs.existsSync(f)) return;
+    const raw = fs.readFileSync(f);
+    CACHED_APPCSS = {
+      raw,
+      br: typeof zlib.brotliCompressSync === 'function' ? zlib.brotliCompressSync(raw, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 11 } }) : null,
+      gz: zlib.gzipSync(raw, { level: 9 }),
+      etag: '"css-' + crypto.createHash('sha1').update(raw).digest('hex').slice(0, 16) + '"'
+    };
+  } catch (e) {}
+})();
+app.get('/app.css', (req, res, next) => {
+  if (!CACHED_APPCSS) return next();
+  res.setHeader('Content-Type', 'text/css; charset=utf-8');
+  res.setHeader('Vary', 'Accept-Encoding');
+  res.setHeader('ETag', CACHED_APPCSS.etag);
+  res.setHeader('Cache-Control', req.query && req.query.v ? 'public, max-age=31536000, immutable' : 'no-cache');
+  if (req.headers['if-none-match'] === CACHED_APPCSS.etag) return res.status(304).end();
+  const accept = String(req.headers['accept-encoding'] || '');
+  if (CACHED_APPCSS.br && accept.includes('br')) { res.setHeader('Content-Encoding', 'br'); return res.end(CACHED_APPCSS.br); }
+  if (accept.includes('gzip')) { res.setHeader('Content-Encoding', 'gzip'); return res.end(CACHED_APPCSS.gz); }
+  return res.end(CACHED_APPCSS.raw);
+});
 // 정적 파일은 '/', '/index.html' 전용 Brotli·ETag 라우트 뒤에 등록해야 /index.html 직접 요청도 압축 캐시를 탑니다.
 app.use(express.static(path.join(__dirname, 'public'), {
   index: false,
@@ -734,13 +761,24 @@ app.put('/api/state/:userId', async (req, res) => {
   if (req.body && req.body.pw && req.body.currentPw && verifyPasswordSafe(existing.pw, req.body.currentPw)) {
     nextPw = hashPasswordScrypt(req.body.pw);
   }
+  // 두 기기 동시 저장 보호(사용자 요청 2026-12-12): state.__rev는 저장할 때마다 1씩 오르는 번호.
+  // 앱이 baseRev(마지막으로 맞춘 번호)를 보냈는데 지금 번호와 다르면 덮어쓰지 않고 409 + 최신 기록을 돌려줘서 앱이 합치게 함.
+  const curState = (existing.state && typeof existing.state === 'object') ? existing.state : {};
+  const curRev = Number(curState.__rev) || 0;
+  const hasBase = req.body && req.body.baseRev !== undefined && req.body.baseRev !== null;
+  if (hasBase && Number(req.body.baseRev) !== curRev) {
+    res.setHeader('Cache-Control', 'no-store');
+    return res.status(409).json({ ok: false, conflict: true, rev: curRev, state: curState });
+  }
+  const incoming = (req.body && req.body.state && typeof req.body.state === 'object' && !Array.isArray(req.body.state)) ? req.body.state : null;
+  const nextRev = curRev + 1;
   const nextAcc = {
     name: (req.body && req.body.name) || existing.name || userId,
     pw: nextPw,
-    state: (req.body && req.body.state) || existing.state || {}
+    state: incoming ? { ...incoming, __rev: nextRev } : curState
   };
   await dbSaveAccount(userId, nextAcc);
-  res.json({ ok: true });
+  res.json({ ok: true, rev: incoming ? nextRev : curRev });
 });
 
 app.post('/api/logout', async (req, res) => {
@@ -1103,7 +1141,7 @@ function renderSharePage(stu, rec) {
   if (show.hw) {
     const hws = (Array.isArray(stu.homeworks) ? stu.homeworks : []).slice(-5).reverse();
     parts.push(sec('과제', hws.length
-      ? `<ul class="list">${hws.map(h => `<li><span>${shareEsc(h.title)}${h.dueDate ? ` <em>${shareEsc(h.dueDate)}까지</em>` : ''}</span><i class="${h.status === '완료' ? 'ok' : (h.status === '부분완료' ? 'mid' : 'no')}">${shareEsc(h.status || '미완료')}</i></li>`).join('')}</ul>`
+      ? `<ul class="list">${hws.map(h => `<li><span>${shareEsc(h.title)}${h.startDate && h.dueDate ? ` <em>${shareEsc(h.startDate)} ~ ${shareEsc(h.dueDate)}</em>` : (h.dueDate ? ` <em>${shareEsc(h.dueDate)}까지</em>` : '')}</span><i class="${h.status === '완료' ? 'ok' : (h.status === '부분완료' ? 'mid' : 'no')}">${shareEsc(h.status || '미완료')}</i></li>`).join('')}</ul>`
       : '<p class="sub">등록된 과제가 없어요.</p>'));
   }
   if (show.log) {
@@ -1287,7 +1325,7 @@ function renderSeoSubPage({ title, description, canonicalUrl, badge, h1, bodyHtm
   <meta property="og:url" content="${esc(canonicalUrl)}" />
   <meta property="og:site_name" content="과외 학생 관리 · 학생관리" />
   <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-2857484634759539" crossorigin="anonymous"></script>
-  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="/app.css?v=ce50b5ea47" />
 </head>
 <body class="bg-slate-50 text-slate-800 antialiased min-h-screen flex flex-col">
   <header class="bg-white border-b border-slate-200 sticky top-0 z-20">
@@ -5220,7 +5258,7 @@ app.get('/api/health', async (req, res) => {
   }
   const hasOpenRouter = Boolean((process.env.OPENROUTER_API_KEY || '').trim());
   const hasGitHubModels = process.env.GITHUB_MODELS_ENABLE === '1' && Boolean((process.env.GITHUB_MODELS_TOKEN || process.env.GITHUB_TOKEN || '').trim());
-  res.json({ ok: true, appVersion: 'v192', hasApiKey, hasOpenRouter, hasGitHubModels, hasAnthropic: Boolean(getAnthropicKey()), claudeGenModel: getAnthropicKey() ? CLAUDE_GEN_MODEL : '', hasSupabase: Boolean(sb), supabaseOk, supabaseError });
+  res.json({ ok: true, appVersion: 'v193', hasApiKey, hasOpenRouter, hasGitHubModels, hasAnthropic: Boolean(getAnthropicKey()), claudeGenModel: getAnthropicKey() ? CLAUDE_GEN_MODEL : '', hasSupabase: Boolean(sb), supabaseOk, supabaseError });
 });
 
 let CACHED_DISCOVERED_MODELS = { ts: 0, list: [] };
@@ -6127,47 +6165,106 @@ async function callGeminiWithFallback(apiKey, bodyObj, mode = 'vision') {
   return { text: '', model: '', error: errors.join(' / ') };
 }
 
+// 제시문·해설 사진 요약 (2026-12-12 개선): 같은 사진+메모는 저장해 둔 결과를 다시 써서 AI를 다시 부르지 않음.
+// 키는 사진 내용의 해시라서 똑같은 사진을 가진 사람만 같은 결과를 받음. 메모리 + DB(__sys_reflect_cache__)에 최근 40개.
+const REFLECT_CACHE = new Map();
+let REFLECT_CACHE_LOADED = false;
+const REFLECT_CACHE_MAX = 40;
+const REFLECT_PROMPT_VER = 'r2';
+async function reflectCacheLoad() {
+  if (REFLECT_CACHE_LOADED) return;
+  REFLECT_CACHE_LOADED = true;
+  try {
+    const rec = await dbGetAccount('__sys_reflect_cache__');
+    const list = (rec && rec.state && Array.isArray(rec.state.items)) ? rec.state.items : [];
+    list.forEach(it => { if (it && it.k && it.summary) REFLECT_CACHE.set(it.k, it); });
+  } catch (e) {}
+}
+async function reflectCacheSave(k, summary, model) {
+  REFLECT_CACHE.delete(k);
+  REFLECT_CACHE.set(k, { k, summary, model, at: Date.now() });
+  while (REFLECT_CACHE.size > REFLECT_CACHE_MAX) REFLECT_CACHE.delete(REFLECT_CACHE.keys().next().value);
+  try { await dbSaveAccount('__sys_reflect_cache__', { name: 'SYSTEM_REFLECT_CACHE', pw: '', state: { items: Array.from(REFLECT_CACHE.values()) } }); } catch (e) {}
+}
+function splitReflectOutput(text) {
+  // 모델은 [판독 원문]을 먼저 쓰고(정확도↑) [정리]를 씀 → 화면에는 정리를 먼저, 원문은 뒤에
+  const t = String(text || '');
+  const iSum = t.search(/^\s*#{0,3}\s*\[?\s*정리\s*\]?\s*$/m);
+  if (iSum < 0) return t.trim();
+  const head = t.slice(0, iSum).replace(/^\s*#{0,3}\s*\[?\s*판독 원문\s*\]?\s*$/m, '').trim();
+  const body = t.slice(iSum).replace(/^\s*#{0,3}\s*\[?\s*정리\s*\]?\s*$/m, '').trim();
+  return head ? `${body}\n\n[판독한 원문 — 잘못 읽힌 글자가 있으면 여기서 고쳐 주세요]\n${head}` : body;
+}
+
 app.post('/api/reflect-photos', async (req, res) => {
   if (!requireAuth(req, res)) return;
+  const apiKey = (process.env.GEMINI_API_KEY || '').trim();
+  const { passageImages = [], guideImages = [], note = '' } = req.body || {};
+  const imgs = [
+    ...(Array.isArray(passageImages) ? passageImages : []).map(img => ({ img, kind: '제시문·논제' })),
+    ...(Array.isArray(guideImages) ? guideImages : []).map(img => ({ img, kind: '해설·채점기준' }))
+  ].filter(x => x.img && typeof x.img.dataUrl === 'string' && x.img.dataUrl.includes(',')).slice(0, 12);
+  const safeNote = String(note || '').slice(0, 2000);
+  const h = crypto.createHash('sha256').update(REFLECT_PROMPT_VER + '\u0000' + safeNote);
+  imgs.forEach(x => h.update('\u0000' + x.kind + '\u0000' + x.img.dataUrl.split(',')[1]));
+  const cacheKey = h.digest('hex');
+  await reflectCacheLoad();
+  const hit = REFLECT_CACHE.get(cacheKey);
+  if (hit) return res.json({ ok: true, summary: hit.summary, model: hit.model, cached: true });
   if (!checkRateLimit(`reflect::${getClientIp(req)}`, 15, 5 * 60 * 1000)) {
     return res.status(429).json({ ok: false, reason: '요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.' });
   }
-  const apiKey = (process.env.GEMINI_API_KEY || '').trim();
-  const { passageImages = [], guideImages = [], note = '' } = req.body || {};
   if (!apiKey) {
     return res.json({ ok: false, reason: 'Render Environment Variables에 GEMINI_API_KEY가 설정되지 않았습니다.' });
   }
   try {
     const parts = [{
       text: `당신은 대한민국 최상위권 대입 인문논술 전문 선생님 보조입니다.
-첨부된 제시문·해설·논제 이미지와 선생님 메모("${note}")를 작은 글자·각주·도표·수치까지 한 글자도 빠뜨리지 말고 정밀하게 판독한 뒤, 수업과 첨삭에 바로 활용할 수 있도록 아래 형식에 맞춰 **구체적이고 상세하게** 정리하세요.
+첨부 이미지는 순서대로 각각 [제시문·논제] 또는 [해설·채점기준] 표시가 앞에 붙어 있습니다. 선생님 메모: "${safeNote}"
 
+먼저 이미지의 글을 정확히 옮겨 적고, 그다음 수업·첨삭용으로 정리하세요. 반드시 아래 두 제목을 그대로 쓰고 이 순서로 출력하세요.
+
+[판독 원문]
+- 이미지 속 글을 한 글자도 바꾸지 말고 그대로 옮겨 적습니다. 요약·의역 금지. (가)(나) 표시, 문제 번호, 각주, 표·그래프의 수치, 밑줄 표시를 빠짐없이 적습니다.
+- 줄바꿈 때문에 끊긴 단어는 이어 쓰고, 쪽 번호·머리말·워터마크처럼 내용과 무관한 글자는 뺍니다.
+- 흐리거나 잘려서 확실하지 않은 글자는 추측해서 채우지 말고 [?] 로 표시합니다.
+- 이미지마다 맨 앞에 [제시문·논제 1], [해설·채점기준 1]처럼 이미지 표시를 붙입니다.
+
+[정리]
 [핵심 개념어]
-- 제시문과 논제를 관통하는 주요 개념어 6~10개 (쉼표로 구분)
+- 제시문과 논제를 관통하는 주요 개념어 8~12개 (쉼표로 구분)
 
 [제시문별 상세 요약]
-- (가), (나), (다) 등 각 제시문마다 중심 주장, 논거(사례/실험/이론), 핵심 전제와 결론을 3~5문장으로 상세히 서술
+- (가), (나), (다) 등 각 제시문마다 중심 주장, 논거(사례·실험·이론·수치), 전제와 결론을 5~8문장으로 자세히 씁니다.
+- 각 제시문에서 논제 풀이에 꼭 쓰이는 핵심 문장 1~2개를 원문 그대로 "따옴표"로 인용합니다.
 
 [제시문 간 관계 및 대립·연결 구도]
-- 제시문들 사이의 공통점·차이점, 대립 축, 또는 한 제시문이 다른 제시문을 어떻게 설명·비판·보완하는지 구조적으로 정리
+- 공통점·차이점, 대립 축, 한 제시문이 다른 제시문을 설명·비판·보완하는 방식을 구조적으로 정리합니다.
 
 [질문(논제) 요구사항 및 작성 조건]
-- 문항별([문제 1], [문제 2] 등) 요구 행위(요약, 비교·대조, 비판·평가, 적용 등), 글자 수 분량, 배점 및 세부 조건을 빠짐없이 정리
+- 문항별([문제 1], [문제 2] 등) 요구 행위(요약, 비교·대조, 비판·평가, 적용 등), 글자 수, 배점, 세부 조건을 빠짐없이 정리합니다.
+
+[논제별 답안 구성안]
+- 문항마다 문단 순서대로 무엇을 쓰면 되는지 3~5단계 개요로 씁니다(완성 답안은 쓰지 않음).
 
 [해설 및 채점기준 핵심 포인트]
-- 모범 답안의 논리 전개 방향, 반드시 포함해야 할 핵심 논점, 학생이 흔히 놓치는 감점 주의사항`
+- 해설·채점기준 이미지가 있으면: 모범 답안의 논리 전개, 반드시 들어가야 할 논점, 감점 주의사항.
+- 없으면: 제시문과 논제에서 추론한 예상 채점 포인트라고 밝히고 씁니다.`
     }];
-    [...passageImages, ...guideImages].forEach(img => {
-      if (img && img.dataUrl && img.dataUrl.includes(',')) {
-        parts.push({ inline_data: { mime_type: img.mimeType || 'image/jpeg', data: img.dataUrl.split(',')[1] } });
-      }
+    const cnt = { '제시문·논제': 0, '해설·채점기준': 0 };
+    imgs.forEach(x => {
+      cnt[x.kind] += 1;
+      parts.push({ text: `[${x.kind} ${cnt[x.kind]}]` });
+      parts.push({ inline_data: { mime_type: /^image\/(png|jpeg|webp)$/i.test(x.img.mimeType || '') ? x.img.mimeType : 'image/jpeg', data: x.img.dataUrl.split(',')[1] } });
     });
     const result = await callGeminiWithFallback(apiKey, {
       contents: [{ parts }],
-      generationConfig: { temperature: 0.2, maxOutputTokens: 4096 }
+      generationConfig: { temperature: 0.1, maxOutputTokens: 12288 }
     }, 'vision');
     if (result.text) {
-      return res.json({ ok: true, summary: result.text, model: result.model });
+      const summary = splitReflectOutput(result.text);
+      if (imgs.length > 0) reflectCacheSave(cacheKey, summary, result.model).catch(() => {});
+      return res.json({ ok: true, summary, model: result.model });
     }
     res.json({ ok: false, reason: result.error || 'AI 모델 응답 실패' });
   } catch (e) {
@@ -6197,7 +6294,7 @@ app.post('/api/analyze-essay', async (req, res) => {
 키: strengths(문자열 배열 2~4개), weaknesses(문자열 배열 2~4개), tags(문자열 배열 2~4개), actionPlan(다음 수업 처방 한두 문장).
 
 [반영된 제시문·논제 요약]
-${promptSummary || '(없음)'}
+${String(promptSummary || '').split('[판독한 원문')[0].trim().slice(0, 12000) || '(없음)'}
 
 [학생의 글]
 ${studentText}
