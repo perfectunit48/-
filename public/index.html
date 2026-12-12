@@ -273,6 +273,24 @@
     :is(#appMain, [id$="Modal"]) button.sm-card-btn { white-space: normal; }
     :is(#appMain, [id$="Modal"]) button.sm-card-btn > div { min-width: 0; flex: 1 1 auto; }
     :is(#appMain, [id$="Modal"]) button.sm-card-btn > :is(i, svg) { flex-shrink: 0; }
+    /* Cloudflare 사람 확인 위젯 자리: 확인이 필요할 때만 보임 */
+    .sm-ts { max-width: 100%; overflow: hidden; }
+    .sm-ts:not(:empty) { margin-top: 8px; }
+    /* 사용자 요청 2026-12-12: 어떤 창이든 위의 X가 사라지지 않게. 창은 화면 높이까지만, 넘치면 창 안에서 스크롤 */
+    [id$="Modal"] > div:first-child { max-height: min(90vh, calc(100dvh - 24px)); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: rgba(60,60,67,.35) transparent; }
+    [id$="Modal"] > div:first-child::-webkit-scrollbar { width: 8px; }
+    [id$="Modal"] > div:first-child::-webkit-scrollbar-thumb { background: rgba(60,60,67,.3); border-radius: 8px; border: 2px solid #fff; }
+    [id$="Modal"] > div:first-child::-webkit-scrollbar-track { background: transparent; }
+    [id$="Modal"] > div:first-child:has(> div:first-child button[id^="close"]) { padding-top: 0; }
+    [id$="Modal"] > div:first-child > div:first-child:has(button[id^="close"]) { position: sticky; top: 0; z-index: 5; background: #fff; padding-top: 16px; }
+    @media (min-width: 768px) and (max-height: 820px) {
+      #closeLoginToPublicBtn.lp-close { position: fixed; top: 14px; right: 14px; background: #fff; box-shadow: 0 2px 12px rgba(0,0,0,.18); }
+    }
+    /* 휴대폰: 버튼 글자가 잘리지 않게 줄바꿈 허용 (낱말 단위) */
+    @media (max-width: 639px) {
+      #appMain button:is(.inline-flex, .flex):not(.overflow-x-auto button), [id$="Modal"] button:is(.inline-flex, .flex):not(.overflow-x-auto button) { white-space: normal; word-break: keep-all; overflow-wrap: break-word; }
+      #appMain, [id$="Modal"] > div:first-child { overflow-wrap: break-word; }
+    }
     #appMain button:is(.bg-slate-900, .bg-slate-800), [id$="Modal"] button.bg-slate-900 { background-color: var(--tint); }
     #appMain .border-dashed { border-color: rgba(60,60,67,.2); }
     /* 머리줄: 반투명 막 */
@@ -8101,11 +8119,19 @@
         let record = accounts[uid];
 
         if (USE_LOCAL_NODE_SERVER) {
+          let tsToken = '';
+          try {
+            tsToken = window.smTurnstileToken ? await window.smTurnstileToken(e.target.querySelector('button[type="submit"]') || e.target) : '';
+          } catch (tsErr) {
+            errEl.textContent = window.smTurnstileFailText();
+            errEl.classList.remove('hidden');
+            return;
+          }
           try {
             const res = await fetch('/api/login', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ userId: uid, pw })
+              body: JSON.stringify(Object.assign({ userId: uid, pw }, tsToken ? { cfTurnstileToken: tsToken } : {}))
             });
             const data = await res.json().catch(() => ({}));
             if (res.ok && data.ok) {
@@ -8122,7 +8148,7 @@
               broadcastSameDeviceAuth('login', uid);
               showToast('로그인되었습니다. 서버에 저장된 데이터를 불러왔어요.', 'success');
               return;
-            } else if (res.status === 401 || res.status === 404 || res.status === 429 || res.status === 400) {
+            } else if (res.status === 401 || res.status === 403 || res.status === 404 || res.status === 429 || res.status === 400) {
               errEl.textContent = data.error || '아이디 또는 비밀번호를 확인해 주세요.';
               errEl.classList.remove('hidden');
               return;
@@ -8197,11 +8223,19 @@
           return;
         }
         if (USE_LOCAL_NODE_SERVER) {
+          let tsToken = '';
+          try {
+            tsToken = window.smTurnstileToken ? await window.smTurnstileToken(e.target.querySelector('button[type="submit"]') || e.target) : '';
+          } catch (tsErr) {
+            errEl.textContent = window.smTurnstileFailText();
+            errEl.classList.remove('hidden');
+            return;
+          }
           try {
             const res = await fetch('/api/signup', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify(Object.assign({ userId: uid, name, pw, state: getDefaultState() }, signupEmail ? { email: signupEmail, emailProof: emailProof.proof } : {}))
+              body: JSON.stringify(Object.assign({ userId: uid, name, pw, state: getDefaultState() }, signupEmail ? { email: signupEmail, emailProof: emailProof.proof } : {}, tsToken ? { cfTurnstileToken: tsToken } : {}))
             });
             const data = await res.json().catch(() => ({}));
             if (res.ok && data.token && typeof window.setSmAuthToken === 'function') {
@@ -13576,15 +13610,56 @@
   </script>
 <script>
 (function(){
-  var CLIENT_APP_VERSION = 'v195'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
+  var CLIENT_APP_VERSION = 'v196'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
   var reloaded = false;
+  // 작성 중에는 절대 저절로 새로고침하지 않음 (사용자 요청 2026-12-12).
+  // 이 화면에서 한 글자라도 입력·선택했거나, 입력 칸에 커서가 있거나, 창(모달)이 열려 있거나, AI가 만드는 중이면
+  // 새로고침 대신 "새 버전이 있어요" 안내만 띄우고, 사용자가 직접 누를 때만 새로 불러옴.
+  var userEdited = false;
+  ['input', 'change', 'keydown', 'paste', 'drop'].forEach(function(t) {
+    document.addEventListener(t, function(e) {
+      if (!e || !e.isTrusted) return; // 앱이 스스로 바꾼 값은 빼고, 사람이 실제로 입력한 것만
+      var el = e.target;
+      if (el && (/^(INPUT|TEXTAREA|SELECT)$/i.test(el.tagName) || el.isContentEditable)) userEdited = true;
+    }, true);
+  });
+  function isBusy() {
+    if (userEdited || window._korGenInFlight) return true;
+    var ae = document.activeElement;
+    if (ae && (/^(INPUT|TEXTAREA|SELECT)$/i.test(ae.tagName) || ae.isContentEditable)) return true;
+    var modals = document.querySelectorAll('[id$="Modal"]');
+    for (var i = 0; i < modals.length; i++) {
+      var m = modals[i];
+      if (!m.classList.contains('hidden') && window.getComputedStyle(m).display !== 'none') return true;
+    }
+    return false;
+  }
+  function showUpdateBar() {
+    if (document.getElementById('smUpdateBar')) return;
+    var bar = document.createElement('div');
+    bar.id = 'smUpdateBar';
+    bar.setAttribute('role', 'status');
+    bar.style.cssText = 'position:fixed;left:50%;top:12px;transform:translateX(-50%);z-index:300;display:flex;align-items:center;gap:10px;padding:9px 10px 9px 16px;border-radius:12px;background:#1d1d1f;color:#fff;font-size:13.5px;box-shadow:0 6px 24px rgba(0,0,0,.18);max-width:calc(100% - 24px)';
+    bar.innerHTML = '<span>새 버전이 있어요. 쓰던 내용을 저장한 뒤 눌러 주세요.</span>';
+    var go = document.createElement('button');
+    go.type = 'button';
+    go.textContent = '새로 불러오기';
+    go.style.cssText = 'flex:none;border:0;border-radius:9px;padding:6px 11px;background:#6553e0;color:#fff;font-weight:700;font-size:13px;cursor:pointer';
+    go.onclick = function() { reloaded = true; window.location.reload(); };
+    var x = document.createElement('button');
+    x.type = 'button';
+    x.setAttribute('aria-label', '닫기');
+    x.textContent = '×';
+    x.style.cssText = 'flex:none;border:0;background:transparent;color:#a1a1a6;font-size:18px;line-height:1;padding:2px 4px;cursor:pointer';
+    x.onclick = function() { bar.remove(); };
+    bar.appendChild(go); bar.appendChild(x);
+    (document.body || document.documentElement).appendChild(bar);
+  }
   function safeReload(ver) {
     if (reloaded) return;
-    if (window._korGenInFlight) return;
-    var ae = document.activeElement;
-    if (ae && /^(INPUT|TEXTAREA|SELECT)$/i.test(ae.tagName) && String(ae.value || '').trim().length > 0) return;
+    if (isBusy()) { showUpdateBar(); return; }
     var key = 'sm_reloaded_' + (typeof ver === 'string' && ver ? ver : CLIENT_APP_VERSION);
-    if (sessionStorage.getItem(key)) return;
+    if (sessionStorage.getItem(key)) { showUpdateBar(); return; }
     sessionStorage.setItem(key, '1');
     reloaded = true;
     window.location.reload();
@@ -13648,6 +13723,112 @@
     window.addEventListener('online', function(){ checkServerVer(true); });
     setInterval(function(){ if (document.visibilityState !== 'hidden') checkServerVer(true); }, 5 * 60 * 1000);
   } catch (e) {}
+})();
+</script>
+<script>
+// 휴대폰인데 PC 화면으로 보이는 경우 안내 (2026-12-12): 브라우저의 "PC 버전 사이트(데스크톱 사이트)"가 켜져 있으면
+// 휴대폰도 화면 폭을 980px로 보고 PC 배치를 씀. 사이트가 그 설정을 끌 수는 없어서, 알아채면 끄는 방법을 띄움.
+(function smDesktopModeHint() {
+  try {
+    var touch = (navigator.maxTouchPoints || 0) > 0;
+    var shortSide = Math.min(screen.width || 9999, screen.height || 9999);
+    if (!touch || shortSide > 600 || window.innerWidth < 900) return;
+    // 1) 먼저 화면 폭을 휴대폰 실제 폭으로 직접 지정해 봄 (일부 브라우저는 이걸로 휴대폰 화면이 됨)
+    var vp = document.querySelector('meta[name="viewport"]');
+    if (vp) vp.setAttribute('content', 'width=' + Math.round(shortSide) + ', initial-scale=1.0, viewport-fit=cover');
+    setTimeout(function() { if (window.innerWidth >= 900) showHint(); }, 500);
+    function showHint() {
+    if (localStorage.getItem('sm_desktop_hint_off') === '1') return;
+    var samsung = /SamsungBrowser/i.test(navigator.userAgent);
+    var bar = document.createElement('div');
+    bar.id = 'smDesktopHint';
+    bar.setAttribute('role', 'status');
+    bar.style.cssText = 'position:fixed;left:0;right:0;bottom:0;z-index:290;padding:22px 26px calc(22px + env(safe-area-inset-bottom));background:#fff;border-top:1px solid #e5e5ea;box-shadow:0 -8px 30px rgba(0,0,0,.12);font-size:30px;line-height:1.45;color:#1d1d1f';
+    var how = samsung
+      ? '삼성 인터넷 아래 메뉴(≡) → <b>PC 버전 보기</b>를 끄거나, 설정에서 PC 버전 보기를 꺼 주세요.'
+      : '크롬에서 이 사이트를 열고 오른쪽 위 ⋮ → <b>데스크톱 사이트</b> 체크를 꺼 주세요. 또는 크롬 ⋮ → <b>설정</b> → <b>사이트 설정</b> → <b>데스크톱 사이트</b>에서 이 사이트 주소가 목록에 있으면 지워 주세요. 전체 설정이 꺼져 있어도 이 사이트만 따로 켜져 있을 수 있고, 홈 화면에 설치한 앱도 이 설정을 따라요.';
+    bar.innerHTML = '<div style="font-weight:800;margin-bottom:6px">휴대폰인데 PC 화면으로 보이고 있어요</div>'
+      + '<div style="color:#3a3a3c">이 사이트에 \u201cPC 버전(데스크톱) 사이트\u201d가 켜져 있어서 그래요. ' + how + ' 끈 뒤 앱을 다시 열면 휴대폰 화면으로 보여요.</div>';
+    var row = document.createElement('div');
+    row.style.cssText = 'display:flex;gap:14px;margin-top:16px;justify-content:flex-end';
+    var off = document.createElement('button');
+    off.type = 'button'; off.textContent = '다시 보지 않기';
+    off.style.cssText = 'border:0;background:transparent;color:#6e6e73;font-size:28px;padding:10px 14px;cursor:pointer';
+    off.onclick = function() { try { localStorage.setItem('sm_desktop_hint_off', '1'); } catch (e) {} bar.remove(); };
+    var ok = document.createElement('button');
+    ok.type = 'button'; ok.textContent = '확인';
+    ok.style.cssText = 'border:0;border-radius:14px;background:#6553e0;color:#fff;font-weight:700;font-size:28px;padding:10px 26px;cursor:pointer';
+    ok.onclick = function() { bar.remove(); };
+    row.appendChild(off); row.appendChild(ok); bar.appendChild(row);
+    (document.body || document.documentElement).appendChild(bar);
+    }
+  } catch (e) {}
+})();
+</script>
+<script>
+/* Cloudflare Turnstile: 가입·로그인·인증번호 요청 때 사람인지 확인 (2026-12-12).
+   서버의 Render 환경 변수 TURNSTILE_SITE_KEY·TURNSTILE_SECRET_KEY가 둘 다 있을 때만 서버가 아래 값을 채워 켜짐. 비어 있으면 아무것도 안 함. */
+(function smTurnstileSetup(){
+  var SM_TURNSTILE_SITE_KEY = ''; // 서버가 바꿔 내보냄
+  var siteKey = SM_TURNSTILE_SITE_KEY;
+  var loading = null;
+  var widgets = {};
+  function load(){
+    if (window.turnstile) return Promise.resolve();
+    if (loading) return loading;
+    loading = new Promise(function(resolve, reject){
+      var sc = document.createElement('script');
+      sc.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+      sc.async = true;
+      sc.onload = function(){ resolve(); };
+      sc.onerror = function(){ loading = null; reject(new Error('load')); };
+      document.head.appendChild(sc);
+    });
+    return loading;
+  }
+  function holderFor(anchor){
+    var hid = 'smTs_' + (anchor.id || anchor.className || 'x').toString().replace(/[^A-Za-z0-9_-]/g, '').slice(0, 30);
+    var el = document.getElementById(hid);
+    if (!el) {
+      el = document.createElement('div');
+      el.id = hid;
+      el.className = 'sm-ts';
+      anchor.insertAdjacentElement('afterend', el);
+    }
+    return el;
+  }
+  window.smTurnstileOn = function(){ return !!siteKey; };
+  window.smTurnstileFailText = function(){ return '사람인지 확인을 불러오지 못했어요. 인터넷 연결을 확인하거나 광고 차단을 잠시 끈 뒤 다시 눌러 주세요.'; };
+  window.smTurnstileToken = function(anchor){
+    if (!siteKey) return Promise.resolve('');
+    return load().then(function(){
+      return new Promise(function(resolve, reject){
+        var el = holderFor(anchor);
+        var w = widgets[el.id];
+        var done = false;
+        var timer = setTimeout(function(){ if (!done) { done = true; reject(new Error('timeout')); } }, 90000);
+        function ok(t){ if (done) return; done = true; clearTimeout(timer); resolve(t); }
+        function bad(){ if (done) return; done = true; clearTimeout(timer); reject(new Error('fail')); }
+        if (!w) {
+          w = widgets[el.id] = { id: null, cb: null, eb: null };
+          w.id = window.turnstile.render(el, {
+            sitekey: siteKey,
+            execution: 'execute',
+            appearance: 'interaction-only',
+            size: 'flexible',
+            language: 'ko',
+            callback: function(t){ if (w.cb) w.cb(t); },
+            'error-callback': function(){ if (w.eb) w.eb(); return true; },
+            'expired-callback': function(){}
+          });
+        } else {
+          try { window.turnstile.reset(w.id); } catch (e) {}
+        }
+        w.cb = ok; w.eb = bad;
+        window.turnstile.execute(w.id);
+      });
+    });
+  };
 })();
 </script>
 <script>
@@ -13727,7 +13908,10 @@
         sendBtn.disabled = true;
         say(msgEl, '인증번호를 보내는 중...', '');
         try {
-          const d = await postJson('/api/email/send-code', { email: email, purpose: o.purpose });
+          let tsToken = '';
+          try { tsToken = window.smTurnstileToken ? await window.smTurnstileToken(sendBtn.parentElement || sendBtn) : ''; }
+          catch (tsErr) { throw new Error(window.smTurnstileFailText()); }
+          const d = await postJson('/api/email/send-code', Object.assign({ email: email, purpose: o.purpose }, tsToken ? { cfTurnstileToken: tsToken } : {}));
           sentEmail = email;
           if (codeRow) codeRow.classList.remove('hidden');
           say(msgEl, (d.sentTo || email) + '(으)로 인증번호 6자리를 보냈습니다. 10분 안에 입력해 주세요. 메일이 없으면 스팸함도 확인해 주세요.', '');

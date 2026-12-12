@@ -254,9 +254,80 @@ function safePublicLookup(hostname, options, callback) {
   });
 }
 
-function getClientIp(req) {
-  return String(req.headers['cf-connecting-ip'] || req.headers['x-forwarded-for'] || req.ip || 'unknown').split(',')[0].trim();
+// ── 접속자 IP: 요청 횟수 제한에 쓰는 값 (2026-12-12 Cloudflare 보안 강화) ──
+// 예전에는 CF-Connecting-IP / X-Forwarded-For 첫 값을 그대로 믿어서, 아무나 이 헤더를 지어내 제한을 피할 수 있었다.
+// 이제는 X-Forwarded-For를 오른쪽(서버에 가까운 쪽)부터 보며 내부망 주소를 건너뛴 첫 공인 주소(우리 쪽 장비가 붙인 값)를 쓰고,
+// 그 주소가 Cloudflare 것일 때만 Cloudflare가 붙인 CF-Connecting-IP를 믿는다. (Cloudflare는 이 헤더를 항상 덮어씀)
+const net = require('net');
+const CF_IP_RANGES = new net.BlockList();
+[
+  '173.245.48.0/20', '103.21.244.0/22', '103.22.200.0/22', '103.31.4.0/22', '141.101.64.0/18',
+  '108.162.192.0/18', '190.93.240.0/20', '188.114.96.0/20', '197.234.240.0/22', '198.41.128.0/17',
+  '162.158.0.0/15', '104.16.0.0/13', '104.24.0.0/14', '172.64.0.0/13', '131.0.72.0/22'
+].forEach(c => { const [a, b] = c.split('/'); CF_IP_RANGES.addSubnet(a, Number(b), 'ipv4'); });
+[
+  '2400:cb00::/32', '2606:4700::/32', '2803:f800::/32', '2405:b500::/32', '2405:8100::/32',
+  '2a06:98c0::/29', '2c0f:f248::/32'
+].forEach(c => { const [a, b] = c.split('/'); CF_IP_RANGES.addSubnet(a, Number(b), 'ipv6'); });
+const PRIVATE_IP_RANGES = new net.BlockList();
+[['10.0.0.0', 8], ['172.16.0.0', 12], ['192.168.0.0', 16], ['127.0.0.0', 8], ['169.254.0.0', 16], ['100.64.0.0', 10]]
+  .forEach(([a, b]) => PRIVATE_IP_RANGES.addSubnet(a, b, 'ipv4'));
+[['fc00::', 7], ['fe80::', 10], ['::1', 128]].forEach(([a, b]) => PRIVATE_IP_RANGES.addSubnet(a, b, 'ipv6'));
+function normIp(raw) {
+  let v = String(raw || '').trim();
+  if (v.startsWith('[') && v.includes(']')) v = v.slice(1, v.indexOf(']'));
+  else if (/^\d+\.\d+\.\d+\.\d+:\d+$/.test(v)) v = v.split(':')[0];
+  if (/^::ffff:\d+\.\d+\.\d+\.\d+$/i.test(v)) v = v.slice(7);
+  return net.isIP(v) ? v : '';
 }
+function ipIn(list, ip) {
+  const fam = net.isIP(ip);
+  if (!fam) return false;
+  try { return list.check(ip, fam === 6 ? 'ipv6' : 'ipv4'); } catch (_) { return false; }
+}
+function isCloudflareIp(ip) { return ipIn(CF_IP_RANGES, normIp(ip)); }
+function getClientIp(req) {
+  const hops = String(req.headers['x-forwarded-for'] || '').split(',').map(normIp).filter(Boolean);
+  const sock = normIp(req.socket && req.socket.remoteAddress);
+  if (sock) hops.push(sock);
+  let edge = '';
+  for (let i = hops.length - 1; i >= 0; i--) {
+    if (!ipIn(PRIVATE_IP_RANGES, hops[i])) { edge = hops[i]; break; }
+  }
+  if (edge && ipIn(CF_IP_RANGES, edge)) {
+    const cfIp = normIp(req.headers['cf-connecting-ip']);
+    if (cfIp) return cfIp;
+  }
+  return edge || normIp(req.ip) || sock || 'unknown';
+}
+
+// ── Cloudflare Turnstile (사람인지 확인하는 무료 위젯). Render 환경 변수 TURNSTILE_SITE_KEY·TURNSTILE_SECRET_KEY가 둘 다 있을 때만 켜짐 ──
+const TURNSTILE_SITE_KEY = /^[0-9A-Za-z_-]{10,120}$/.test(String(process.env.TURNSTILE_SITE_KEY || '').trim())
+  ? String(process.env.TURNSTILE_SITE_KEY).trim() : '';
+const TURNSTILE_SECRET_KEY = String(process.env.TURNSTILE_SECRET_KEY || '').trim();
+const TURNSTILE_ON = Boolean(TURNSTILE_SITE_KEY && TURNSTILE_SECRET_KEY);
+async function verifyTurnstile(req) {
+  if (!TURNSTILE_ON) return true;
+  const token = String((req.body && req.body.cfTurnstileToken) || '');
+  if (!token || token.length > 4096) return false;
+  try {
+    const form = new URLSearchParams({ secret: TURNSTILE_SECRET_KEY, response: token });
+    const ip = getClientIp(req);
+    if (net.isIP(ip)) form.set('remoteip', ip);
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 8000);
+    const r = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', { method: 'POST', body: form, signal: ctrl.signal });
+    clearTimeout(timer);
+    const d = await r.json().catch(() => ({}));
+    if (d && d.success === true) return true;
+    return false;
+  } catch (e) {
+    // Cloudflare 쪽 확인 서버가 응답하지 않을 때만 통과시킨다 (가입·로그인이 통째로 막히지 않게). 다른 보호(횟수 제한)는 그대로.
+    console.warn('[turnstile] verify unreachable:', e && e.name);
+    return true;
+  }
+}
+const TURNSTILE_FAIL_MSG = '사람인지 확인을 마치지 못했어요. 잠시 후 다시 눌러 주세요.';
 
 // 보안 헤더 미들웨어 (Cloudflare & Render HTTPS 호환)
 app.use((req, res, next) => {
@@ -265,6 +336,9 @@ app.use((req, res, next) => {
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   res.setHeader('X-XSS-Protection', '1; mode=block');
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  // 다른 사이트가 이 화면을 몰래 틀 안에 넣거나(<iframe>), 플러그인·<base> 바꿔치기로 공격하지 못하게 (스크립트는 막지 않음)
+  res.setHeader('Content-Security-Policy', "frame-ancestors 'self'; object-src 'none'; base-uri 'self'");
+  res.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
   if (req.secure || req.headers['x-forwarded-proto'] === 'https') {
     res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
   }
@@ -381,10 +455,14 @@ if (!fs.existsSync(EXAMS_DIR)) {
   fs.mkdirSync(EXAMS_DIR, { recursive: true });
 }
 
+const PUBLIC_ORIGINS = String(process.env.PUBLIC_ORIGIN || '').split(',')
+  .map(v => v.trim().toLowerCase().replace(/\/+$/, '')).filter(v => /^https:\/\/[a-z0-9.-]+$/.test(v));
 app.use(cors({
   origin: (origin, cb) => {
     if (!origin) return cb(null, true);
     if (/^https:\/\/student-manager-0rsy\.onrender\.com$/i.test(origin)) return cb(null, true);
+    // Cloudflare에 연결한 내 도메인 (Render 환경 변수 PUBLIC_ORIGIN, 예: https://example.com, 쉼표로 여러 개)
+    if (PUBLIC_ORIGINS.includes(String(origin).toLowerCase())) return cb(null, true);
     if (/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin)) return cb(null, true);
     return cb(null, false);
   },
@@ -465,7 +543,7 @@ app.get('/sw.js', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'sw.js'));
 });
 // 배포 버전 한 곳에서 관리: /api/health, /api/version, index.html의 CLIENT_APP_VERSION이 모두 이 값을 씀
-const APP_VERSION = 'v195';
+const APP_VERSION = 'v196';
 let CACHED_INDEX_RAW = null;
 let CACHED_INDEX_BR = null;
 let CACHED_INDEX_GZ = null;
@@ -479,7 +557,8 @@ let CACHED_INDEX_ETAG = '"sm-v175"';
     const rawStr = fs.readFileSync(target, 'utf8');
     // Safely trim leading spaces/tabs per line (preserves newlines & JS syntax)
     const minStr = rawStr.replace(/^[ \t]+/gm, '')
-      .replace(/var CLIENT_APP_VERSION = '[^']*';/, "var CLIENT_APP_VERSION = '" + APP_VERSION + "';");
+      .replace(/var CLIENT_APP_VERSION = '[^']*';/, "var CLIENT_APP_VERSION = '" + APP_VERSION + "';")
+      .replace(/var SM_TURNSTILE_SITE_KEY = '[^']*';/, "var SM_TURNSTILE_SITE_KEY = '" + (TURNSTILE_ON ? TURNSTILE_SITE_KEY : '') + "';");
     CACHED_INDEX_RAW = Buffer.from(minStr, 'utf8');
     if (typeof zlib.brotliCompressSync === 'function') {
       CACHED_INDEX_BR = zlib.brotliCompressSync(CACHED_INDEX_RAW, {
@@ -689,6 +768,7 @@ app.post('/api/signup', async (req, res) => {
   if (!checkRateLimit(`signup::${ip}`, 8, 15 * 60 * 1000)) {
     return res.status(429).json({ error: '회원가입 요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.' });
   }
+  if (!(await verifyTurnstile(req))) return res.status(403).json({ error: TURNSTILE_FAIL_MSG, turnstile: true });
   const { userId, name, pw, state } = req.body || {};
   const cleanId = String(userId || '').trim();
   if (!cleanId || !pw || String(pw).length < 4) {
@@ -732,6 +812,11 @@ app.post('/api/login', async (req, res) => {
   if (rec && rec.count >= 10 && (now - rec.firstAt) < 15 * 60 * 1000) {
     return res.status(429).json({ error: '로그인 시도 횟수를 초과했습니다. 15분 후 다시 시도해 주세요.' });
   }
+  // 한 곳(IP)에서 여러 아이디를 돌려 가며 비밀번호를 맞혀 보는 공격 막기
+  if (!checkRateLimit(`loginip::${ip}`, 40, 15 * 60 * 1000)) {
+    return res.status(429).json({ error: '로그인 시도가 너무 많습니다. 15분 후 다시 시도해 주세요.' });
+  }
+  if (!(await verifyTurnstile(req))) return res.status(403).json({ error: TURNSTILE_FAIL_MSG, turnstile: true });
   const acc = await dbGetAccount(cleanId);
   if (!acc) {
     LOGIN_FAIL_MAP.set(rateKey, { count: (rec && (now - rec.firstAt) < 15 * 60 * 1000 ? rec.count : 0) + 1, firstAt: (rec && (now - rec.firstAt) < 15 * 60 * 1000 ? rec.firstAt : now) });
@@ -937,6 +1022,7 @@ app.post('/api/email/send-code', async (req, res) => {
   if (!checkRateLimit(`mailip::${ip}`, 10, 60 * 60 * 1000) || !checkRateLimit(`mailto::${email}`, 4, 30 * 60 * 1000)) {
     return res.status(429).json({ ok: false, error: '인증번호 요청이 너무 많습니다. 30분 뒤에 다시 시도해 주세요.' });
   }
+  if (!(await verifyTurnstile(req))) return res.status(403).json({ ok: false, error: TURNSTILE_FAIL_MSG, turnstile: true });
   const key = `${purpose}:${email}`;
   const prev = EMAIL_CODES.get(key);
   if (prev && Date.now() - prev.lastSentAt < 60000) {
