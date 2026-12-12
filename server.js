@@ -464,6 +464,8 @@ app.get('/sw.js', (req, res) => {
   res.setHeader('Surrogate-Control', 'no-store');
   res.sendFile(path.join(__dirname, 'public', 'sw.js'));
 });
+// 배포 버전 한 곳에서 관리: /api/health, /api/version, index.html의 CLIENT_APP_VERSION이 모두 이 값을 씀
+const APP_VERSION = 'v194';
 let CACHED_INDEX_RAW = null;
 let CACHED_INDEX_BR = null;
 let CACHED_INDEX_GZ = null;
@@ -476,7 +478,8 @@ let CACHED_INDEX_ETAG = '"sm-v175"';
     if (!fs.existsSync(target)) return;
     const rawStr = fs.readFileSync(target, 'utf8');
     // Safely trim leading spaces/tabs per line (preserves newlines & JS syntax)
-    const minStr = rawStr.replace(/^[ \t]+/gm, '');
+    const minStr = rawStr.replace(/^[ \t]+/gm, '')
+      .replace(/var CLIENT_APP_VERSION = '[^']*';/, "var CLIENT_APP_VERSION = '" + APP_VERSION + "';");
     CACHED_INDEX_RAW = Buffer.from(minStr, 'utf8');
     if (typeof zlib.brotliCompressSync === 'function') {
       CACHED_INDEX_BR = zlib.brotliCompressSync(CACHED_INDEX_RAW, {
@@ -1325,7 +1328,7 @@ function renderSeoSubPage({ title, description, canonicalUrl, badge, h1, bodyHtm
   <meta property="og:url" content="${esc(canonicalUrl)}" />
   <meta property="og:site_name" content="과외 학생 관리 · 학생관리" />
   <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-2857484634759539" crossorigin="anonymous"></script>
-  <link rel="stylesheet" href="/app.css?v=ce50b5ea47" />
+  <link rel="stylesheet" href="/app.css?v=139c14f0e1" />
 </head>
 <body class="bg-slate-50 text-slate-800 antialiased min-h-screen flex flex-col">
   <header class="bg-white border-b border-slate-200 sticky top-0 z-20">
@@ -5235,6 +5238,12 @@ app.get('/api/pdf-proxy', async (req, res) => {
 
 
 // 4. 사진 반영하기 & 첨삭 분석 (Render 환경변수 GEMINI_API_KEY 사용 — 브라우저에 절대 노출되지 않음)
+// 앱이 스스로 새 버전을 알아채는 데 쓰는 가벼운 확인 (DB 조회 없음)
+app.get('/api/version', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ appVersion: APP_VERSION });
+});
+
 app.get('/api/health', async (req, res) => {
   const hasApiKey = Boolean((process.env.GEMINI_API_KEY || '').trim());
   const sb = getSupabaseCfg();
@@ -5258,7 +5267,7 @@ app.get('/api/health', async (req, res) => {
   }
   const hasOpenRouter = Boolean((process.env.OPENROUTER_API_KEY || '').trim());
   const hasGitHubModels = process.env.GITHUB_MODELS_ENABLE === '1' && Boolean((process.env.GITHUB_MODELS_TOKEN || process.env.GITHUB_TOKEN || '').trim());
-  res.json({ ok: true, appVersion: 'v193', hasApiKey, hasOpenRouter, hasGitHubModels, hasAnthropic: Boolean(getAnthropicKey()), claudeGenModel: getAnthropicKey() ? CLAUDE_GEN_MODEL : '', hasSupabase: Boolean(sb), supabaseOk, supabaseError });
+  res.json({ ok: true, appVersion: APP_VERSION, hasApiKey, hasOpenRouter, hasGitHubModels, hasAnthropic: Boolean(getAnthropicKey()), claudeGenModel: getAnthropicKey() ? CLAUDE_GEN_MODEL : '', hasSupabase: Boolean(sb), supabaseOk, supabaseError });
 });
 
 let CACHED_DISCOVERED_MODELS = { ts: 0, list: [] };

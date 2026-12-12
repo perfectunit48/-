@@ -1,4 +1,4 @@
-const SW_VERSION = 'v193';
+const SW_VERSION = 'v194';
 const CACHE_NAME = 'student-mgr-' + SW_VERSION;
 const PDF_CACHE_NAME = 'sm-pdf-cache-v1';
 
@@ -40,7 +40,7 @@ self.addEventListener('fetch', (event) => {
   if (event.request.mode === 'navigate' || url.pathname === '/' || url.pathname === '/index.html' || url.pathname === '/sw.js') {
     event.respondWith((async () => {
       const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-      const tid = ctrl ? setTimeout(() => ctrl.abort(), 4500) : null;
+      const tid = ctrl ? setTimeout(() => ctrl.abort(), 9000) : null;
       try {
         // no-store는 ETag 재검증을 건너뛰어 매번 전체 페이지를 내려받음 → no-cache로 304 재사용 (Render 대역폭 절약)
         const res = await fetch(event.request, ctrl ? { cache: 'no-cache', signal: ctrl.signal } : { cache: 'no-cache' });

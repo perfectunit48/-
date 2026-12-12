@@ -269,6 +269,10 @@
     #appMain button.rounded-full, [id$="Modal"] button.rounded-full { border-radius: 10px; }
     /* 버튼 글자는 한 줄로 (예: 보고서 띄우기) */
     #appMain button:is(.inline-flex, .flex), [id$="Modal"] button:is(.inline-flex, .flex) { white-space: nowrap; }
+    /* 두 줄 설명이 있는 카드형 버튼은 줄바꿈 (아이콘이 창 밖으로 나가지 않게, 사용자 요청 2026-12-12) */
+    :is(#appMain, [id$="Modal"]) button.sm-card-btn { white-space: normal; }
+    :is(#appMain, [id$="Modal"]) button.sm-card-btn > div { min-width: 0; flex: 1 1 auto; }
+    :is(#appMain, [id$="Modal"]) button.sm-card-btn > :is(i, svg) { flex-shrink: 0; }
     #appMain button:is(.bg-slate-900, .bg-slate-800), [id$="Modal"] button.bg-slate-900 { background-color: var(--tint); }
     #appMain .border-dashed { border-color: rgba(60,60,67,.2); }
     /* 머리줄: 반투명 막 */
@@ -339,6 +343,9 @@
     #appMain .ap-tag.is-tint { background: var(--tint); color: #fff; }
     #appMain .ap-empty { font-size: 12.5px; color: #6e6e73; padding: 6px 2px; }
     #appMain .ap-glance { cursor: pointer; transition: box-shadow .15s; }
+    /* 오늘 탭 진도·과제·출결: 상자끼리 겹치지 않게 (사용자 요청 2026-12-12). 좁으면 위아래로 쌓고, 아주 좁으면 출결을 2칸씩 */
+    #todayGlance .ap-att > div { padding: 10px; }
+    @media (max-width: 359px) { #todayGlance .ap-att { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
     #appMain .ap-glance:hover { box-shadow: inset 0 0 0 1.5px rgba(101,83,224,.25); }
     #appMain .ap-glance:focus-visible { outline: 2px solid var(--tint); outline-offset: 2px; }
     #appMain .ap-seg { display: inline-grid; grid-auto-flow: column; gap: 2px; padding: 2px; border-radius: 10px; background: rgba(118,118,128,.12); }
@@ -725,7 +732,7 @@
   </style>
   <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-2857484634759539" crossorigin="anonymous"></script>
   <!-- 미리 만든 Tailwind CSS (tools/build-css.sh). 예전 CDN처럼 head 맨 끝에 둬서 기존 스타일 우선순위 유지 -->
-  <link rel="stylesheet" href="/app.css?v=ce50b5ea47" />
+  <link rel="stylesheet" href="/app.css?v=139c14f0e1" />
 </head>
 <body class="min-h-screen flex flex-col" style="word-break:keep-all;overflow-wrap:break-word;">
 <div id="iosInAppBanner" class="hidden fixed top-0 inset-x-0 z-[120] bg-amber-50 border-b border-amber-300 px-3 py-2 text-xs text-amber-950 flex items-center justify-between gap-2 shadow-sm">
@@ -1701,7 +1708,9 @@
       </div>
       <div class="grid lg:grid-cols-3 gap-5">
         <div class="lg:col-span-2 bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
-          <h3 class="text-base font-bold text-slate-900 mb-2">오늘 수업</h3>
+          <h3 class="text-base font-bold text-slate-900 mb-2">이번주 수업</h3>
+          <div id="todayWeekGrid" class="mb-4"></div>
+          <h4 class="text-sm font-bold text-slate-900 mb-1 pt-3 border-t border-slate-100">오늘 일정</h4>
           <div id="todayLessonList"></div>
         </div>
         <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
@@ -3582,7 +3591,7 @@
       </div>
       <div class="space-y-3">
         <div id="emailBackupSection" class="space-y-2">
-          <button type="button" id="emailAddBtn" class="w-full flex items-center justify-between gap-3 p-3.5 rounded-xl border border-violet-200 bg-violet-50/70 hover:bg-violet-100 transition disabled:opacity-45 disabled:cursor-not-allowed disabled:hover:bg-violet-50/70">
+          <button type="button" id="emailAddBtn" class="sm-card-btn w-full flex items-center justify-between gap-3 p-3.5 rounded-xl border border-violet-200 bg-violet-50/70 hover:bg-violet-100 transition disabled:opacity-45 disabled:cursor-not-allowed disabled:hover:bg-violet-50/70">
             <div class="text-left">
               <div id="emailAddBtnTitle" class="text-sm font-bold text-violet-900">이메일 주소 추가</div>
               <div id="emailAddBtnSub" class="text-xs text-violet-700">아이디·비밀번호를 잊었을 때 이 주소로 찾을 수 있어요</div>
@@ -3601,10 +3610,10 @@
             <p id="emailAddMsg" class="hidden text-xs leading-relaxed"></p>
           </div>
         </div>
-        <button type="button" id="exportCsvBtn" class="w-full flex items-center justify-between gap-3 p-3.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 transition">
+        <button type="button" id="exportCsvBtn" class="sm-card-btn w-full flex items-center justify-between gap-3 p-3.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 transition">
           <div class="text-left">
             <div class="text-sm font-bold text-slate-900">학생 기록 내려받기</div>
-            <div class="text-xs text-slate-500">모든 학생의 출결·과제·진도·상담·수업료를 엑셀로 열 수 있는 파일(CSV)로 받아요</div>
+            <div class="text-xs text-slate-500">모든 학생의 출결·과제·진도·상담·수업료를 엑셀 파일(.xlsx)로 받아요</div>
           </div>
           <i data-lucide="download" class="w-4 h-4 text-slate-600 shrink-0"></i>
         </button>
@@ -3616,7 +3625,7 @@
           <div id="menuToggleList" class="grid grid-cols-2 gap-1.5"></div>
         </div>
         <div id="devAdminSection" class="space-y-3">
-        <button type="button" id="openDevModeBtn" class="w-full flex items-center justify-between p-3.5 rounded-xl border border-purple-200 bg-purple-50/70 hover:bg-purple-100 transition">
+        <button type="button" id="openDevModeBtn" class="sm-card-btn w-full flex items-center justify-between p-3.5 rounded-xl border border-purple-200 bg-purple-50/70 hover:bg-purple-100 transition">
           <div class="text-left">
             <div class="text-sm font-bold text-purple-900">개발자 모드</div>
             <div class="text-xs text-purple-700">접속 계정 현황, 학생 수, 계정 삭제 및 타 계정 오류 확인</div>
@@ -5705,21 +5714,36 @@
           : '<p class="text-sm text-slate-500 py-4 text-center">확인할 과제가 없어요.</p>';
       }
 
+      // 이번주 수업 (사용자 요청 2026-12-12): 월~일 시간표 + 이번 주에 잡힌 보강, 아래에 오늘 일정
       const grid = document.getElementById('todayWeekGrid');
       if (grid) {
-        grid.innerHTML = `<div class="grid grid-cols-7 gap-2 min-w-[640px]">${TD_WEEK_ORDER.map(d => {
+        const mon = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((dow + 6) % 7));
+        const days = TD_WEEK_ORDER.map((d, i) => {
+          const dt = new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + i);
+          const ds = tdLocalDate(dt);
           const rows = [];
           students.forEach(s => tdLessons(s).filter(l => l.d === d).forEach(l => rows.push({ s, t: l.t || '' })));
+          students.forEach(s => mpPlans(s).filter(p => p.date === ds).forEach(p => rows.push({ s, t: p.time || '', mk: true })));
           rows.sort((a, b) => a.t.localeCompare(b.t));
-          const isToday = d === dow;
-          return `<div class="rounded-xl p-2 ${isToday ? 'bg-indigo-50' : 'bg-slate-50'} min-h-[96px]">
-              <div class="text-xs font-bold ${isToday ? 'text-indigo-700' : 'text-slate-500'} mb-1.5">${TD_DAYS[d]}</div>
-              ${rows.map(({ s, t }) => `<button type="button" data-td-sched="${escapeHtml(s.id)}" class="w-full text-left mb-1 rounded-lg bg-white px-2 py-1.5">
-                  <div class="text-[11px] text-slate-500 tabular-nums">${escapeHtml(t)}</div>
-                  <div class="text-xs font-semibold text-slate-900 truncate">${escapeHtml(s.name)}</div>
-                </button>`).join('')}
-            </div>`;
-        }).join('')}</div>`;
+          return { d, dt, ds, rows, isToday: ds === today, past: ds < today };
+        });
+        const chip = ({ s, t, mk }) => `<button type="button" data-td-sched="${escapeHtml(s.id)}" class="w-full text-left mb-1 rounded-lg bg-white px-2 py-1.5">
+            <div class="text-[11px] text-slate-500 tabular-nums">${escapeHtml(t || '시간 미정')}${mk ? ' · <span class="text-indigo-600 font-semibold">보강</span>' : ''}</div>
+            <div class="text-xs font-semibold text-slate-900 truncate">${escapeHtml(s.name)}</div>
+          </button>`;
+        const total = days.reduce((n, x) => n + x.rows.length, 0);
+        if (!students.length || !total) {
+          grid.innerHTML = `<p class="text-sm text-slate-500 py-3">${students.length ? '이번 주에 잡힌 수업이 없어요.' : '먼저 학생을 추가해 주세요.'}</p>`;
+        } else {
+          grid.innerHTML = `<div class="hidden md:grid grid-cols-7 gap-2">${days.map(x => `<div class="rounded-xl p-2 ${x.isToday ? 'bg-indigo-50' : 'bg-slate-50'} ${x.past ? 'opacity-60' : ''} min-h-[96px] min-w-0">
+                <div class="text-xs font-bold ${x.isToday ? 'text-indigo-700' : 'text-slate-500'} mb-1.5">${TD_DAYS[x.d]} <span class="font-medium tabular-nums">${x.dt.getMonth() + 1}/${x.dt.getDate()}</span></div>
+                ${x.rows.map(chip).join('')}
+              </div>`).join('')}</div>
+            <div class="md:hidden space-y-1.5">${days.filter(x => x.rows.length).map(x => `<div class="flex gap-3 rounded-xl p-2.5 ${x.isToday ? 'bg-indigo-50' : 'bg-slate-50'} ${x.past ? 'opacity-60' : ''}">
+                <div class="w-12 shrink-0 text-xs font-bold ${x.isToday ? 'text-indigo-700' : 'text-slate-500'}">${TD_DAYS[x.d]}<div class="font-medium tabular-nums">${x.dt.getMonth() + 1}/${x.dt.getDate()}</div></div>
+                <div class="flex-1 min-w-0 grid grid-cols-2 gap-1">${x.rows.map(chip).join('')}</div>
+              </div>`).join('')}</div>`;
+        }
       }
 
       panel.querySelectorAll('[data-td-record]').forEach(b => b.onclick = () => openLessonRecord(b.dataset.tdRecord));
@@ -5988,13 +6012,13 @@
       const shown = prog.slice(start, start + 4);
       const hws = Array.isArray(stu.homeworks) ? stu.homeworks : [];
       const hwDone = hws.filter(h => h && h.status === '완료').length;
-      box.innerHTML = `<div class="grid md:grid-cols-2 gap-3">
-          <div class="ap-prog ap-glance" role="button" tabindex="0" data-glance="progress" aria-label="진도 관리로 가기">
+      box.innerHTML = `<div class="grid xl:grid-cols-2 gap-3">
+          <div class="ap-prog ap-glance min-w-0" role="button" tabindex="0" data-glance="progress" aria-label="진도 관리로 가기">
             <div class="ap-prog-head"><b>나아가야 할 진도</b><span>${done} / ${prog.length} 완료</span></div>
             <div class="ap-prog-bar"><i style="width:${pct}%"></i></div>
             ${shown.length ? `<ul class="ap-prog-list">${shown.map(p => `<li class="${p.done ? 'is-done' : ''} ${p.id === nextId ? 'is-next' : ''}"><i></i><span>${escapeHtml(p.title)}</span>${p.id === nextId ? '<em class="ap-next">다음 진도</em>' : ''}</li>`).join('')}</ul>` : '<p class="ap-empty">진도를 추가하면 여기에 보여요.</p>'}
           </div>
-          <div class="space-y-3">
+          <div class="flex flex-col gap-3 min-w-0">
             <div class="ap-prog ap-glance" role="button" tabindex="0" data-glance="homework" aria-label="과제 관리로 가기">
               <div class="ap-prog-head"><b>과제 완료도</b><span>${hwDone} / ${hws.length} 완료</span></div>
               <div class="ap-prog-bar" style="margin-bottom:0"><i style="width:${hws.length ? Math.round(hwDone / hws.length * 100) : 0}%"></i></div>
@@ -10078,7 +10102,7 @@
         devSettingsModal.classList.add('flex');
       });
       // 학생 기록 내려받기 (CSV, 엑셀에서 바로 열리도록 UTF-8 BOM) — 2026-12-12 사용자 요청
-      function buildStudentsCsv(st) {
+      function buildStudentsCsv(st, raw) {
         const DOW = ['일', '월', '화', '수', '목', '금', '토'];
         const cell = (v) => {
           let t = (v === undefined || v === null) ? '' : String(v);
@@ -10101,19 +10125,53 @@
           (s.koreanScores || []).forEach(k => add('국어 성적', k.date, k.title || '', k.grade !== '' && k.grade !== undefined ? (k.grade + '등급') : '', (k.total !== '' && k.total !== undefined ? ('점수 ' + k.total) : '') + (k.pct !== '' && k.pct !== undefined ? (' · 백분위 ' + k.pct) : '')));
           (s.essays || []).forEach(e => add('논술 첨삭', e.date, e.title || '', '', (e.feedbackText || '').slice(0, 300)));
         });
+        if (raw) return rows;
         return rows.map(r => r.map(cell).join(',')).join('\r\n');
       }
       window.buildStudentsCsv = buildStudentsCsv;
+      // 엑셀 파일(.xlsx) 만들기 (사용자 요청 2026-12-12: 한셀 대신 엑셀로). 새 패키지 없이 압축 안 한 zip으로 직접 만듦.
+      // 글자 칸(inlineStr)으로만 넣어서 = + - @ 로 시작해도 수식으로 실행되지 않음.
+      function buildXlsx(rows, sheetName) {
+        const enc = new TextEncoder();
+        const esc = (v) => String(v === undefined || v === null ? '' : v).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+        const colName = (i) => { let n = '', x = i + 1; while (x > 0) { const m = (x - 1) % 26; n = String.fromCharCode(65 + m) + n; x = Math.floor((x - 1) / 26); } return n; };
+        const widths = [10, 8, 10, 12, 12, 48, 14, 36];
+        const sheetRows = rows.map((r, ri) => '<row r="' + (ri + 1) + '">' + r.map((v, ci) => '<c r="' + colName(ci) + (ri + 1) + '" t="inlineStr"' + (ri === 0 ? ' s="1"' : '') + '><is><t xml:space="preserve">' + esc(v) + '</t></is></c>').join('') + '</row>').join('');
+        const files = [
+          ['[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>'],
+          ['_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>'],
+          ['xl/workbook.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="' + esc(sheetName || 'Sheet1') + '" sheetId="1" r:id="rId1"/></sheets></workbook>'],
+          ['xl/_rels/workbook.xml.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>'],
+          ['xl/styles.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="맑은 고딕"/></font><font><b/><sz val="11"/><name val="맑은 고딕"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>'],
+          ['xl/worksheets/sheet1.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>' + widths.map((w, i) => '<col min="' + (i + 1) + '" max="' + (i + 1) + '" width="' + w + '" customWidth="1"/>').join('') + '</cols><sheetData>' + sheetRows + '</sheetData></worksheet>']
+        ];
+        const crcT = buildXlsx._t || (buildXlsx._t = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })());
+        const crc32 = (b) => { let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = crcT[(c ^ b[i]) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+        const parts = [], central = []; let offset = 0;
+        const u16 = (v) => [v & 0xFF, (v >>> 8) & 0xFF], u32 = (v) => [v & 0xFF, (v >>> 8) & 0xFF, (v >>> 16) & 0xFF, (v >>> 24) & 0xFF];
+        files.forEach(([name, text]) => {
+          const nameB = enc.encode(name), data = enc.encode(text), crc = crc32(data);
+          const common = [...u16(20), ...u16(0x0800), ...u16(0), ...u16(0), ...u16(0x21), ...u32(crc), ...u32(data.length), ...u32(data.length), ...u16(nameB.length), ...u16(0)];
+          const local = new Uint8Array([...u32(0x04034b50), ...common]);
+          parts.push(local, nameB, data);
+          central.push(new Uint8Array([...u32(0x02014b50), ...u16(20), ...common, ...u16(0), ...u16(0), ...u16(0), ...u32(0), ...u32(offset)]), nameB);
+          offset += local.length + nameB.length + data.length;
+        });
+        const cdSize = central.reduce((a, b) => a + b.length, 0);
+        const end = new Uint8Array([...u32(0x06054b50), ...u16(0), ...u16(0), ...u16(files.length), ...u16(files.length), ...u32(cdSize), ...u32(offset), ...u16(0)]);
+        return new Blob([...parts, ...central, end], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+      }
+      window.buildXlsx = buildXlsx;
       document.getElementById('exportCsvBtn').addEventListener('click', () => {
         if (!state.students || state.students.length === 0) { showToast('내려받을 학생 기록이 아직 없어요.', 'warning'); return; }
         try {
-          const blob = new Blob(['﻿' + buildStudentsCsv(state)], { type: 'text/csv;charset=utf-8' });
+          const blob = buildXlsx(buildStudentsCsv(state, true), '학생 기록');
           const url = URL.createObjectURL(blob);
           const a = document.createElement('a');
-          a.href = url; a.download = '학생기록_' + new Date().toISOString().slice(0, 10) + '.csv';
+          a.href = url; a.download = '학생기록_' + new Date().toISOString().slice(0, 10) + '.xlsx';
           document.body.appendChild(a); a.click(); a.remove();
           setTimeout(() => URL.revokeObjectURL(url), 1500);
-          showToast('학생 기록 파일을 내려받았어요. 엑셀에서 열 수 있어요.', 'success');
+          showToast('학생 기록을 엑셀 파일(.xlsx)로 내려받았어요.', 'success');
         } catch (e) { showToast('파일을 만들지 못했어요. 다시 눌러 주세요.', 'error'); }
       });
       document.getElementById('closeDevSettingsBtn').addEventListener('click', () => { devSettingsModal.classList.add('hidden'); devSettingsModal.classList.remove('flex'); });
@@ -13518,14 +13576,14 @@
   </script>
 <script>
 (function(){
-  var CLIENT_APP_VERSION = 'v175';
+  var CLIENT_APP_VERSION = 'v194'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
   var reloaded = false;
-  function safeReload() {
+  function safeReload(ver) {
     if (reloaded) return;
     if (window._korGenInFlight) return;
     var ae = document.activeElement;
     if (ae && /^(INPUT|TEXTAREA|SELECT)$/i.test(ae.tagName) && String(ae.value || '').trim().length > 0) return;
-    var key = 'sm_reloaded_' + CLIENT_APP_VERSION;
+    var key = 'sm_reloaded_' + (typeof ver === 'string' && ver ? ver : CLIENT_APP_VERSION);
     if (sessionStorage.getItem(key)) return;
     sessionStorage.setItem(key, '1');
     reloaded = true;
@@ -13536,7 +13594,7 @@
       navigator.serviceWorker.addEventListener('controllerchange', safeReload);
       navigator.serviceWorker.addEventListener('message', function(ev) {
         if (ev && ev.data && ev.data.type === 'SW_UPDATED' && ev.data.version && ev.data.version !== CLIENT_APP_VERSION) {
-          safeReload();
+          safeReload(ev.data.version);
         }
       });
       var checkSwUpdate = function() {
@@ -13549,20 +13607,40 @@
         if (document.visibilityState === 'visible') checkSwUpdate();
       });
     }
-    var checkServerVer = function() {
-      fetch('/api/health?t=' + Date.now(), { cache: 'no-store' })
+    // 새 버전 스스로 맞추기 (사용자 요청 2026-12-12): 앱·브라우저를 완전히 닫지 않아도
+    // 처음 열 때, 다시 화면에 돌아올 때, 켜 둔 동안 5분마다 서버 버전을 보고 다르면 새로 불러옴.
+    // 입력 중이거나 AI 생성 중이면 미루고 다음 확인 때 다시 시도.
+    var lastCheck = 0;
+    var checkServerVer = function(force) {
+      var nowMs = Date.now();
+      if (!force && nowMs - lastCheck < 60000) return;
+      lastCheck = nowMs;
+      fetch('/api/version?t=' + nowMs, { cache: 'no-store' })
         .then(function(r){ return r.ok ? r.json() : null; })
         .then(function(d){
-          if (d && d.appVersion && d.appVersion !== CLIENT_APP_VERSION) {
-            if ('caches' in window) {
-              caches.keys().then(function(ks){ return Promise.all(ks.map(function(k){ return caches.delete(k); })); }).finally(safeReload);
-            } else {
-              safeReload();
-            }
+          var v = d && d.appVersion;
+          if (!v || v === CLIENT_APP_VERSION) return;
+          var go = function(){ safeReload(v); };
+          var tasks = [];
+          if ('serviceWorker' in navigator) {
+            tasks.push(navigator.serviceWorker.getRegistrations().then(function(regs) {
+              return Promise.all(regs.map(function(r) { try { return r.update(); } catch (e) {} }));
+            }).catch(function(){}));
           }
+          if ('caches' in window) {
+            tasks.push(caches.keys().then(function(ks){ return Promise.all(ks.map(function(k){ return caches.delete(k); })); }).catch(function(){}));
+          }
+          Promise.all(tasks).then(go, go);
         }).catch(function(){});
     };
-    window.addEventListener('load', function(){ setTimeout(checkServerVer, 1200); });
+    window.smCheckAppVersion = checkServerVer;
+    window.addEventListener('load', function(){ setTimeout(function(){ checkServerVer(true); }, 1200); });
+    document.addEventListener('visibilitychange', function() {
+      if (document.visibilityState === 'visible') checkServerVer(false);
+    });
+    window.addEventListener('focus', function(){ checkServerVer(false); });
+    window.addEventListener('online', function(){ checkServerVer(true); });
+    setInterval(function(){ if (document.visibilityState !== 'hidden') checkServerVer(true); }, 5 * 60 * 1000);
   } catch (e) {}
 })();
 </script>
