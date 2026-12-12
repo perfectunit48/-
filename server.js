@@ -984,6 +984,196 @@ app.get('/api/email/status', async (req, res) => {
   res.json({ ok: true, hasEmail: Boolean(e), email: e ? maskEmail(e) : '', mailReady: mailConfigured() });
 });
 
+// ── 학부모·학생 보기 링크 (/s/:토큰) ─────────────────────────────────────────────
+// 선생님이 학생 한 명을 골라 켜면, 로그인 없이 읽기만 되는 페이지 주소를 만든다(사용자 요청 2026-12-12).
+// 링크 정보는 계정 state(클라이언트가 통째로 덮어씀)가 아닌 시스템 행 `__sys_share_links__`에만 보관:
+//   { byToken: { 토큰: { uid, sid, show: { next, att, hw, log, essay, memo }, memo, at } } }
+// 토큰은 crypto.randomBytes(18) → 24자. 끄면 행에서 지워 옛 주소는 바로 막히고, 다시 켜면 새 주소가 나온다.
+// 페이지에는 켠 항목만, 전부 이스케이프해서 내보냄. 학생 글 원문·선생님 첨삭 원문·학부모 전화번호는 절대 싣지 않음.
+const SHARE_LINKS_ID = '__sys_share_links__';
+const SHARE_FIELDS = ['next', 'att', 'hw', 'log', 'essay', 'memo'];
+let SHARE_LINKS = null;
+async function shareLinksLoad() {
+  if (SHARE_LINKS) return SHARE_LINKS;
+  const rec = await dbGetAccount(SHARE_LINKS_ID);
+  const st = (rec && rec.state && typeof rec.state === 'object') ? rec.state : {};
+  SHARE_LINKS = { byToken: (st.byToken && typeof st.byToken === 'object') ? { ...st.byToken } : {} };
+  return SHARE_LINKS;
+}
+async function shareLinksSave() {
+  await dbSaveAccount(SHARE_LINKS_ID, { name: 'SYSTEM_SHARE_LINKS', pw: '', state: { byToken: SHARE_LINKS.byToken } });
+}
+function shareFindToken(uid, sid) {
+  if (!SHARE_LINKS) return '';
+  return Object.keys(SHARE_LINKS.byToken).find(t => {
+    const r = SHARE_LINKS.byToken[t];
+    return r && r.uid === uid && r.sid === sid;
+  }) || '';
+}
+function shareCleanShow(raw) {
+  const out = {};
+  SHARE_FIELDS.forEach(k => { out[k] = !(raw && typeof raw === 'object' && raw[k] === false); });
+  return out;
+}
+function shareEsc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+function shareSidOk(sid) { return typeof sid === 'string' && sid.length > 0 && sid.length <= 80; }
+async function shareFindStudent(uid, sid) {
+  const acc = await dbGetAccount(uid);
+  const list = (acc && acc.state && Array.isArray(acc.state.students)) ? acc.state.students : [];
+  return list.find(s => s && s.id === sid) || null;
+}
+
+app.get('/api/share-link', async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const u = requireAuth(req, res);
+  if (!u) return;
+  const sid = String(req.query.sid || '');
+  if (!shareSidOk(sid)) return res.status(400).json({ ok: false, error: '학생을 다시 골라 주세요.' });
+  await shareLinksLoad();
+  const token = shareFindToken(u.uid, sid);
+  const r = token ? SHARE_LINKS.byToken[token] : null;
+  res.json({ ok: true, on: Boolean(r), token: token || '', show: shareCleanShow(r && r.show), memo: (r && r.memo) || '' });
+});
+
+app.post('/api/share-link', async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const u = requireAuth(req, res);
+  if (!u) return;
+  if (!checkRateLimit(`sharelink::${u.uid}`, 30, 10 * 60 * 1000)) return res.status(429).json({ ok: false, error: '잠시 후 다시 시도해 주세요.' });
+  const body = req.body || {};
+  const sid = String(body.sid || '');
+  if (!shareSidOk(sid)) return res.status(400).json({ ok: false, error: '학생을 다시 골라 주세요.' });
+  if (!(await shareFindStudent(u.uid, sid))) return res.status(404).json({ ok: false, error: '학생 정보를 찾을 수 없어요. 저장된 뒤 다시 시도해 주세요.' });
+  await shareLinksLoad();
+  let token = shareFindToken(u.uid, sid);
+  if (!token) {
+    const mine = Object.values(SHARE_LINKS.byToken).filter(r => r && r.uid === u.uid).length;
+    if (mine >= 200) return res.status(400).json({ ok: false, error: '보기 링크는 200개까지 만들 수 있어요.' });
+    token = b64urlEncode(crypto.randomBytes(18));
+  }
+  SHARE_LINKS.byToken[token] = {
+    uid: u.uid,
+    sid,
+    show: shareCleanShow(body.show),
+    memo: String(body.memo || '').slice(0, 300),
+    at: Date.now()
+  };
+  await shareLinksSave();
+  res.json({ ok: true, on: true, token, show: SHARE_LINKS.byToken[token].show, memo: SHARE_LINKS.byToken[token].memo });
+});
+
+app.delete('/api/share-link', async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const u = requireAuth(req, res);
+  if (!u) return;
+  const sid = String((req.body && req.body.sid) || req.query.sid || '');
+  if (!shareSidOk(sid)) return res.status(400).json({ ok: false, error: '학생을 다시 골라 주세요.' });
+  await shareLinksLoad();
+  const token = shareFindToken(u.uid, sid);
+  if (token) {
+    delete SHARE_LINKS.byToken[token];
+    await shareLinksSave();
+  }
+  res.json({ ok: true, on: false });
+});
+
+function renderSharePage(stu, rec) {
+  const show = shareCleanShow(rec.show);
+  const name = shareEsc(stu.name || '학생');
+  const sec = (title, inner) => `<section class="card"><h2>${title}</h2>${inner}</section>`;
+  const parts = [];
+  const progress = Array.isArray(stu.progress) ? stu.progress : [];
+  const att = (Array.isArray(stu.attendance) ? stu.attendance : []).filter(a => a && a.date).slice().sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  if (show.next) {
+    const nx = progress.find(p => p && !p.done);
+    parts.push(sec('다음 수업', nx
+      ? `<p class="big">${shareEsc(nx.title)}</p>${nx.targetDate ? `<p class="sub">${shareEsc(nx.targetDate)}까지</p>` : ''}`
+      : '<p class="sub">아직 정해진 진도가 없어요.</p>'));
+  }
+  if (show.att) {
+    const ym = new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 7);
+    const month = att.filter(a => String(a.date).startsWith(ym));
+    const cnt = (st) => month.filter(a => a.status === st).length;
+    const cells = [['출석', cnt('출석')], ['지각', cnt('지각')], ['결석', cnt('결석')], ['보강', cnt('보강')]]
+      .map(([k, v]) => `<div class="cell"><b>${v}</b><span>${k}</span></div>`).join('');
+    parts.push(sec(`${Number(ym.slice(5))}월 출결`, `<div class="grid">${cells}</div>`));
+  }
+  if (show.hw) {
+    const hws = (Array.isArray(stu.homeworks) ? stu.homeworks : []).slice(-5).reverse();
+    parts.push(sec('과제', hws.length
+      ? `<ul class="list">${hws.map(h => `<li><span>${shareEsc(h.title)}${h.dueDate ? ` <em>${shareEsc(h.dueDate)}까지</em>` : ''}</span><i class="${h.status === '완료' ? 'ok' : (h.status === '부분완료' ? 'mid' : 'no')}">${shareEsc(h.status || '미완료')}</i></li>`).join('')}</ul>`
+      : '<p class="sub">등록된 과제가 없어요.</p>'));
+  }
+  if (show.log) {
+    const last = att[0];
+    const doneP = progress.filter(p => p && p.done).slice(-1)[0];
+    const lines = [];
+    if (last) lines.push(`<p class="big">${shareEsc(last.date)} ${shareEsc(last.time || '')} · ${shareEsc(last.status || '')}</p>`);
+    if (doneP) lines.push(`<p>마친 진도: ${shareEsc(doneP.title)}</p>`);
+    if (last && last.memo) lines.push(`<p class="sub">${shareEsc(last.memo)}</p>`);
+    parts.push(sec('최근 수업', lines.length ? lines.join('') : '<p class="sub">아직 수업 기록이 없어요.</p>'));
+  }
+  if (show.essay) {
+    const isKor = String(stu.subject || '').includes('국어');
+    const src = isKor
+      ? (Array.isArray(stu.koreanScores) ? stu.koreanScores : []).slice(-1)[0]
+      : (Array.isArray(stu.essays) ? stu.essays : []).slice(-1)[0];
+    const pills = (arr, cls) => (Array.isArray(arr) ? arr : []).slice(0, 4).map(x => `<li class="${cls}">${shareEsc(x)}</li>`).join('');
+    let inner = '<p class="sub">아직 기록이 없어요.</p>';
+    if (src) {
+      const head = isKor
+        ? `${shareEsc(src.title || '모의고사')}${src.total !== '' && src.total != null ? ` · ${shareEsc(src.total)}점` : ''}`
+        : `${shareEsc(src.title || '첨삭')}${src.date ? ` <em>${shareEsc(src.date)}</em>` : ''}`;
+      inner = `<p class="big">${head}</p><ul class="tags">${pills(src.strengths, 'good')}${pills(src.weaknesses, 'bad')}</ul>`
+        + (!isKor && src.actionPlan ? `<p class="sub">다음 수업: ${shareEsc(String(src.actionPlan).slice(0, 200))}</p>` : '');
+    }
+    parts.push(sec(String(stu.subject || '').includes('국어') ? '최근 시험' : '첨삭 요약', inner));
+  }
+  if (show.memo && rec.memo) parts.push(sec('선생님 한마디', `<p>${shareEsc(rec.memo).replace(/\n/g, '<br>')}</p>`));
+  return `<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex, nofollow"><title>${name} 수업 기록</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<style>
+:root{--ac:#6553e0}*{box-sizing:border-box}body{margin:0;background:#f5f5f7;color:#1d1d1f;font-family:-apple-system,BlinkMacSystemFont,'Apple SD Gothic Neo','Pretendard Variable',Pretendard,'Noto Sans KR',sans-serif;-webkit-font-smoothing:antialiased;word-break:keep-all}
+main{max-width:520px;margin:0 auto;padding:28px 16px 40px}h1{font-size:26px;margin:0 0 4px;letter-spacing:-.02em}.top{color:#6e6e73;font-size:13px;margin:0 0 18px}
+.card{background:#fff;border-radius:18px;padding:16px 18px;margin:0 0 12px;box-shadow:0 1px 2px rgba(0,0,0,.04)}h2{font-size:13px;color:#6e6e73;margin:0 0 8px;font-weight:600}
+p{margin:4px 0;font-size:15px;line-height:1.5}.big{font-size:17px;font-weight:600}.sub{color:#6e6e73;font-size:14px}em{font-style:normal;color:#6e6e73;font-size:13px}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.cell{background:#f5f5f7;border-radius:12px;padding:10px 0;text-align:center}.cell b{display:block;font-size:20px}.cell span{font-size:12px;color:#6e6e73}
+.list{list-style:none;margin:0;padding:0}.list li{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-top:1px solid #f0f0f2;font-size:15px}.list li:first-child{border-top:0}
+.list i{font-style:normal;font-size:12px;font-weight:600;white-space:nowrap;padding:3px 8px;border-radius:8px}.ok{background:#e8f7ee;color:#1a7f45}.mid{background:#fff4e0;color:#a05a00}.no{background:#f2f2f4;color:#6e6e73}
+.tags{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:6px}.tags li{font-size:13px;padding:4px 9px;border-radius:9px}.good{background:#e8f7ee;color:#1a7f45}.bad{background:#fdecec;color:#b42318}
+footer{text-align:center;font-size:12px;color:#86868b;margin-top:22px}footer a{color:var(--ac);text-decoration:none}
+</style></head><body><main>
+<h1>${name} 수업 기록</h1><p class="top">선생님이 공유한 페이지예요. 읽기만 할 수 있어요.</p>
+${parts.join('\n') || '<section class="card"><p class="sub">선생님이 아직 보여 줄 항목을 고르지 않았어요.</p></section>'}
+<footer>과외 학생 관리로 만든 페이지 · <a href="/">선생님이신가요?</a></footer>
+</main></body></html>`;
+}
+
+function renderShareGone() {
+  return `<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex, nofollow"><title>링크가 꺼졌어요</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<style>body{margin:0;background:#f5f5f7;color:#1d1d1f;font-family:-apple-system,BlinkMacSystemFont,'Apple SD Gothic Neo','Pretendard Variable',Pretendard,'Noto Sans KR',sans-serif;display:flex;min-height:100vh;align-items:center;justify-content:center;text-align:center;padding:20px}h1{font-size:22px;margin:0 0 8px}p{color:#6e6e73;margin:0}</style>
+</head><body><div><h1>이 링크는 꺼졌어요</h1><p>선생님께 새 링크를 받아 주세요.</p></div></body></html>`;
+}
+
+app.get('/s/:token', async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  if (!checkRateLimit(`sharepage::${getClientIp(req)}`, 60, 10 * 60 * 1000)) return res.status(429).send(renderShareGone());
+  const token = String(req.params.token || '');
+  if (!/^[A-Za-z0-9_-]{20,40}$/.test(token)) return res.status(404).send(renderShareGone());
+  await shareLinksLoad();
+  const rec = SHARE_LINKS.byToken[token];
+  if (!rec || typeof rec.uid !== 'string' || rec.uid.startsWith('__sys_')) return res.status(404).send(renderShareGone());
+  const stu = await shareFindStudent(rec.uid, rec.sid);
+  if (!stu) return res.status(404).send(renderShareGone());
+  res.send(renderSharePage(stu, rec));
+});
+
 app.get('/api/state/:userId', async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   const { userId } = req.params;
@@ -1038,7 +1228,7 @@ app.get(`/${INDEXNOW_KEY}.txt`, (req, res) => {
 
 app.get('/robots.txt', (req, res) => {
   res.setHeader('Content-Type', 'text/plain; charset=utf-8');
-  res.send(`User-agent: *\nAllow: /\nDisallow: /api/\nSitemap: https://student-manager-0rsy.onrender.com/sitemap.xml\n`);
+  res.send(`User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /s/\nSitemap: https://student-manager-0rsy.onrender.com/sitemap.xml\n`);
 });
 
 app.get('/sitemap.xml', (req, res) => {
@@ -5030,7 +5220,7 @@ app.get('/api/health', async (req, res) => {
   }
   const hasOpenRouter = Boolean((process.env.OPENROUTER_API_KEY || '').trim());
   const hasGitHubModels = process.env.GITHUB_MODELS_ENABLE === '1' && Boolean((process.env.GITHUB_MODELS_TOKEN || process.env.GITHUB_TOKEN || '').trim());
-  res.json({ ok: true, appVersion: 'v191', hasApiKey, hasOpenRouter, hasGitHubModels, hasAnthropic: Boolean(getAnthropicKey()), claudeGenModel: getAnthropicKey() ? CLAUDE_GEN_MODEL : '', hasSupabase: Boolean(sb), supabaseOk, supabaseError });
+  res.json({ ok: true, appVersion: 'v192', hasApiKey, hasOpenRouter, hasGitHubModels, hasAnthropic: Boolean(getAnthropicKey()), claudeGenModel: getAnthropicKey() ? CLAUDE_GEN_MODEL : '', hasSupabase: Boolean(sb), supabaseOk, supabaseError });
 });
 
 let CACHED_DISCOVERED_MODELS = { ts: 0, list: [] };

@@ -1473,6 +1473,9 @@
               <button id="studentDropdownAddBtn" type="button" class="w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-bold transition">
                 <span>+ 새 학생 등록하기</span>
               </button>
+              <button id="studentShareLinkBtn" type="button" class="mt-1 w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl hover:bg-slate-100 text-slate-700 text-xs font-bold transition">
+                <span>학부모 보기 링크</span>
+              </button>
             </div>
           </div>
           <select id="studentSelect" class="hidden" aria-label="학생 선택"></select>
@@ -2635,6 +2638,48 @@
       <div class="mt-5 flex justify-end gap-2">
         <button type="button" id="cancelDeleteStudentBtn" class="px-4 py-2 rounded-xl border border-slate-200 text-sm font-medium text-slate-600 hover:bg-slate-50">취소</button>
         <button type="button" id="confirmDeleteStudentBtn" class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-semibold">삭제하기</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: 학부모 보기 링크 -->
+  <div id="shareLinkModal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-50 hidden items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full max-h-[90vh] overflow-y-auto p-5 sm:p-6 shadow-xl">
+      <div class="flex items-center justify-between pb-3 border-b border-slate-100">
+        <h3 class="text-base font-bold text-slate-900"><span id="shareLinkStuName"></span> 보기 링크</h3>
+        <button type="button" id="closeShareLinkBtn" class="p-1 rounded-lg hover:bg-slate-100 text-slate-500" aria-label="닫기">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <p class="mt-3 text-xs text-slate-500">학부모님이나 학생에게 이 주소를 보내면 로그인 없이 수업 기록을 볼 수 있어요. 고칠 수는 없고 읽기만 돼요.</p>
+      <div id="shareLinkOff" class="mt-4">
+        <button type="button" id="shareLinkCreateBtn" class="w-full px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold">링크 만들기</button>
+      </div>
+      <div id="shareLinkOn" class="hidden mt-4 space-y-4">
+        <div class="flex gap-2">
+          <input id="shareLinkUrl" type="text" readonly class="flex-1 min-w-0 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-700 outline-none" />
+          <button type="button" id="shareLinkCopyBtn" class="shrink-0 px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold">링크 복사</button>
+        </div>
+        <div>
+          <div class="text-xs font-bold text-slate-500 mb-1.5">보여 줄 항목</div>
+          <div class="grid grid-cols-2 gap-1.5 text-sm text-slate-700">
+            <label class="flex items-center gap-2"><input type="checkbox" data-share-field="next" checked> 다음 수업</label>
+            <label class="flex items-center gap-2"><input type="checkbox" data-share-field="att" checked> 출결</label>
+            <label class="flex items-center gap-2"><input type="checkbox" data-share-field="hw" checked> 과제</label>
+            <label class="flex items-center gap-2"><input type="checkbox" data-share-field="log" checked> 최근 수업</label>
+            <label class="flex items-center gap-2"><input type="checkbox" data-share-field="essay" checked> 첨삭·시험 요약</label>
+            <label class="flex items-center gap-2"><input type="checkbox" data-share-field="memo" checked> 선생님 한마디</label>
+          </div>
+        </div>
+        <div>
+          <div class="text-xs font-bold text-slate-500 mb-1.5">선생님 한마디</div>
+          <textarea id="shareLinkMemo" rows="3" maxlength="300" placeholder="예: 이번 주는 요약 연습을 많이 했어요." class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-indigo-500"></textarea>
+        </div>
+        <div class="flex justify-between gap-2">
+          <button type="button" id="shareLinkOffBtn" class="px-4 py-2 rounded-xl border border-slate-200 text-sm font-medium text-rose-600 hover:bg-rose-50">링크 끄기</button>
+          <button type="button" id="shareLinkSaveBtn" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold">저장</button>
+        </div>
+        <p class="text-[11px] text-slate-400">링크를 끄면 지금 주소는 바로 막혀요. 다시 켜면 새 주소가 만들어져요.</p>
       </div>
     </div>
   </div>
@@ -5265,6 +5310,77 @@
         URL.revokeObjectURL(url);
         showToast('HTML 앱 파일이 다운로드되었습니다.', 'success');
       });
+
+      // 학부모 보기 링크 (/s/:토큰, 서버 `__sys_share_links__`)
+      (function(){
+        const modal = document.getElementById('shareLinkModal');
+        const openBtn = document.getElementById('studentShareLinkBtn');
+        if (!modal || !openBtn) return;
+        const $ = (id) => document.getElementById(id);
+        let sid = '';
+        const close = () => { modal.classList.add('hidden'); modal.classList.remove('flex'); };
+        const fields = () => Array.from(modal.querySelectorAll('[data-share-field]'));
+        const paint = (d) => {
+          const on = Boolean(d && d.on);
+          $('shareLinkOff').classList.toggle('hidden', on);
+          $('shareLinkOn').classList.toggle('hidden', !on);
+          if (!on) return;
+          $('shareLinkUrl').value = location.origin + '/s/' + d.token;
+          fields().forEach(cb => { cb.checked = !(d.show && d.show[cb.dataset.shareField] === false); });
+          $('shareLinkMemo').value = d.memo || '';
+        };
+        const call = async (method, body) => {
+          const url = '/api/share-link' + (method === 'GET' || method === 'DELETE' ? ('?sid=' + encodeURIComponent(sid)) : '');
+          const r = await fetch(url, {
+            method,
+            credentials: 'same-origin',
+            headers: body ? { 'Content-Type': 'application/json' } : undefined,
+            body: body ? JSON.stringify(body) : undefined
+          });
+          const d = await r.json().catch(() => ({}));
+          if (!r.ok || !d.ok) throw new Error((d && d.error) || '잠시 후 다시 시도해 주세요.');
+          return d;
+        };
+        const collect = () => {
+          const show = {};
+          fields().forEach(cb => { show[cb.dataset.shareField] = cb.checked; });
+          return { sid, show, memo: $('shareLinkMemo').value.trim() };
+        };
+        const flushState = async () => {
+          try { saveState(); if (typeof _cloudSendNow === 'function') await _cloudSendNow(false); } catch (e) {}
+        };
+        openBtn.addEventListener('click', async () => {
+          document.getElementById('studentDropdownMenu')?.classList.add('hidden');
+          const stu = getActiveStudent();
+          if (!stu) { showToast('먼저 학생을 추가해 주세요.', 'warning'); return; }
+          sid = stu.id;
+          $('shareLinkStuName').textContent = stu.name || '학생';
+          paint(null);
+          modal.classList.remove('hidden');
+          modal.classList.add('flex');
+          try { paint(await call('GET')); } catch (e) { showToast(e.message, 'warning'); }
+        });
+        $('closeShareLinkBtn').addEventListener('click', close);
+        modal.addEventListener('click', (e) => { if (e.target === modal) close(); });
+        $('shareLinkCreateBtn').addEventListener('click', async () => {
+          try { await flushState(); paint(await call('POST', collect())); showToast('보기 링크를 만들었어요.', 'success'); }
+          catch (e) { showToast(e.message, 'warning'); }
+        });
+        $('shareLinkSaveBtn').addEventListener('click', async () => {
+          try { paint(await call('POST', collect())); showToast('보기 링크 설정을 저장했어요.', 'success'); }
+          catch (e) { showToast(e.message, 'warning'); }
+        });
+        $('shareLinkOffBtn').addEventListener('click', async () => {
+          try { paint(await call('DELETE')); showToast('보기 링크를 껐어요.', 'success'); }
+          catch (e) { showToast(e.message, 'warning'); }
+        });
+        $('shareLinkCopyBtn').addEventListener('click', async () => {
+          const v = $('shareLinkUrl').value;
+          try { await navigator.clipboard.writeText(v); }
+          catch (e) { $('shareLinkUrl').select(); try { document.execCommand('copy'); } catch (e2) {} }
+          showToast('링크를 복사했어요.', 'success');
+        });
+      })();
 
       (function(){
         const ddBtn = document.getElementById('studentDropdownBtn');
