@@ -1,4 +1,4 @@
-const SW_VERSION = 'v194';
+const SW_VERSION = 'v195';
 const CACHE_NAME = 'student-mgr-' + SW_VERSION;
 const PDF_CACHE_NAME = 'sm-pdf-cache-v1';
 
@@ -38,23 +38,36 @@ self.addEventListener('fetch', (event) => {
   }
   if (url.pathname.startsWith('/api/')) return;
   if (event.request.mode === 'navigate' || url.pathname === '/' || url.pathname === '/index.html' || url.pathname === '/sw.js') {
+    // 화면은 늘 서버에서 먼저 받음. 서버가 9초 넘게 늦으면(오래 쉬다 깨어날 때) 저장된 화면을 먼저 보여 주되,
+    // 서버 응답은 끝까지 기다렸다가 받는 즉시 화면에 "새로 불러오기"를 알림 (사용자 요청 2026-12-12)
+    const isPage = url.pathname !== '/sw.js';
+    const net = fetch(event.request, { cache: 'no-cache' }).then(async (res) => {
+      if (isPage && res && res.ok) {
+        try { const c = await caches.open(CACHE_NAME); await c.put(event.request, res.clone()); } catch (e) {}
+      }
+      return res;
+    });
+    let servedCache = false;
     event.respondWith((async () => {
-      const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-      const tid = ctrl ? setTimeout(() => ctrl.abort(), 9000) : null;
+      const timer = new Promise((resolve) => setTimeout(() => resolve('timeout'), 9000));
       try {
-        // no-store는 ETag 재검증을 건너뛰어 매번 전체 페이지를 내려받음 → no-cache로 304 재사용 (Render 대역폭 절약)
-        const res = await fetch(event.request, ctrl ? { cache: 'no-cache', signal: ctrl.signal } : { cache: 'no-cache' });
-        if (tid) clearTimeout(tid);
-        if (res && res.ok && url.pathname !== '/sw.js') {
-          try { const c = await caches.open(CACHE_NAME); await c.put(event.request, res.clone()); } catch (e) {}
-        }
-        return res;
+        const first = await Promise.race([net, timer]);
+        if (first !== 'timeout') return first;
+        const cached = isPage ? await caches.match(event.request) : null;
+        if (cached) { servedCache = true; return cached; }
+        return await net;
       } catch (e) {
-        if (tid) clearTimeout(tid);
         const cached = await caches.match(event.request);
         return cached || fetch(event.request);
       }
     })());
+    if (isPage) {
+      event.waitUntil(net.then(async (res) => {
+        if (!servedCache || !res || !res.ok) return;
+        const clients = await self.clients.matchAll({ type: 'window' });
+        clients.forEach((c) => { try { c.postMessage({ type: 'SW_PAGE_FRESH' }); } catch (e) {} });
+      }).catch(() => {}));
+    }
     return;
   }
   if (url.origin === self.location.origin && url.pathname === '/app.css') {

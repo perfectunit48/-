@@ -2378,7 +2378,7 @@
       <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm space-y-4">
         <div class="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <h2 class="text-base sm:text-lg font-bold text-slate-900">이번 주 시간표</h2>
+            <h2 class="text-base sm:text-lg font-bold text-slate-900">학생 시간표</h2>
             <p class="text-xs sm:text-sm text-slate-500"><span id="scheduleCountLabel">한 주 수업 0개</span> · 수업을 누르면 그 학생의 수업 시간을 고칠 수 있어요. 시간이 겹치면 빨간색으로 알려 드려요.</p>
           </div>
           <button id="scheduleEditBtn" type="button" class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold">
@@ -13576,7 +13576,7 @@
   </script>
 <script>
 (function(){
-  var CLIENT_APP_VERSION = 'v194'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
+  var CLIENT_APP_VERSION = 'v195'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
   var reloaded = false;
   function safeReload(ver) {
     if (reloaded) return;
@@ -13596,6 +13596,8 @@
         if (ev && ev.data && ev.data.type === 'SW_UPDATED' && ev.data.version && ev.data.version !== CLIENT_APP_VERSION) {
           safeReload(ev.data.version);
         }
+        // 저장된 화면을 먼저 보여 준 뒤 서버 화면이 도착하면 바로 버전 확인
+        if (ev && ev.data && ev.data.type === 'SW_PAGE_FRESH' && window.smCheckAppVersion) window.smCheckAppVersion(true);
       });
       var checkSwUpdate = function() {
         navigator.serviceWorker.getRegistrations().then(function(regs) {
@@ -13634,9 +13636,13 @@
         }).catch(function(){});
     };
     window.smCheckAppVersion = checkServerVer;
-    window.addEventListener('load', function(){ setTimeout(function(){ checkServerVer(true); }, 1200); });
+    // 처음 열 때(오랜만에 접속, 창을 닫았다가 다시 열 때)는 기다리지 않고 바로 확인 → 새 버전이면 곧장 새 화면
+    checkServerVer(true);
+    var hiddenAt = 0;
     document.addEventListener('visibilitychange', function() {
-      if (document.visibilityState === 'visible') checkServerVer(false);
+      if (document.visibilityState === 'hidden') { hiddenAt = Date.now(); return; }
+      // 1분 넘게 다른 앱에 있다가 돌아오면 바로 확인
+      checkServerVer(hiddenAt && Date.now() - hiddenAt > 60000);
     });
     window.addEventListener('focus', function(){ checkServerVer(false); });
     window.addEventListener('online', function(){ checkServerVer(true); });
