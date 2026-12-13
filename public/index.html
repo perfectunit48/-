@@ -1610,9 +1610,6 @@
           <select id="studentSelect" class="hidden" aria-label="학생 선택"></select>
         </div>
 
-        <button id="headerSearchBtn" type="button" class="inline-flex items-center justify-center p-1.5 sm:p-2 rounded-xl bg-slate-100 text-slate-600 hover:bg-slate-200 transition shrink-0" title="검색 (Ctrl K)" aria-label="검색">
-          <i data-lucide="search" class="w-4 h-4"></i>
-        </button>
         <button id="openNoticesBtn" type="button" class="relative inline-flex items-center justify-center p-1.5 sm:p-2 rounded-xl bg-amber-50 text-amber-700 hover:bg-amber-100 transition shrink-0" title="공지사항" aria-label="공지사항">
           <i data-lucide="megaphone" class="w-4 h-4"></i>
           <span id="noticeUnreadDot" class="hidden absolute top-0.5 right-0.5 w-2 h-2 rounded-full bg-rose-500 ring-2 ring-white"></span>
@@ -1716,9 +1713,6 @@
           <h2 id="todayTitle" class="text-2xl font-bold text-slate-900">오늘</h2>
         </div>
         <div class="flex flex-wrap gap-2">
-          <button id="todaySearchBtn" type="button" class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 text-sm font-semibold">
-            <i data-lucide="search" class="w-4 h-4"></i><span>검색</span><span class="hidden md:inline text-xs text-slate-400">Ctrl K</span>
-          </button>
           <button id="todayScheduleBtn" type="button" class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-semibold">
             <i data-lucide="calendar" class="w-4 h-4"></i><span>수업 시간 정하기</span>
           </button>
@@ -2457,7 +2451,6 @@
       <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm space-y-3">
         <h3 class="text-base font-bold text-slate-900">알아 두면 편한 것</h3>
         <ul class="text-sm text-slate-600 leading-relaxed space-y-1.5 list-disc pl-5">
-          <li>PC에서 <strong>Ctrl K</strong>(맥은 <strong>⌘K</strong>)를 누르면 학생, 과제, 메뉴를 바로 찾을 수 있어요.</li>
           <li>휴대폰에서는 아래 탭 5개와 <strong>더보기</strong>에 모든 메뉴가 있어요.</li>
           <li>기록은 계정에 저장돼서, 다른 기기에서 같은 아이디로 로그인해도 그대로 보여요.</li>
         </ul>
@@ -3263,17 +3256,6 @@
       <div class="mt-5 flex justify-end">
         <button type="button" id="scSaveBtn" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold">저장</button>
       </div>
-    </div>
-  </div>
-
-  <!-- Modal: 전체 검색 (Ctrl K) -->
-  <div id="globalSearchModal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-50 hidden items-start justify-center p-4 pt-[12vh]">
-    <div class="bg-white rounded-2xl max-w-lg w-full p-3 shadow-xl">
-      <div class="flex items-center gap-2 px-2 pb-2 border-b border-slate-100">
-        <i data-lucide="search" class="w-4 h-4 text-slate-400"></i>
-        <input id="gsInput" type="text" placeholder="학생, 첨삭, 과제, 진도, 메뉴 찾기" class="flex-1 min-w-0 bg-transparent py-2 text-sm outline-none" autocomplete="off" />
-      </div>
-      <div id="gsResults" class="mt-2 max-h-[55vh] overflow-y-auto"></div>
     </div>
   </div>
 
@@ -4151,6 +4133,8 @@
     }
     window.addEventListener('focus', cloudPullIfNewer);
     window.addEventListener('pagehide', () => { try { _cloudSendNow(true); } catch (e) {} });
+    // 새 버전 저절로 바꾸기 전에 저장이 끝났는지 보는 용도 (2026-12-13)
+    window.smCloudBusy = () => Boolean(_cloudPending || _cloudInFlight || _cloudTimer);
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'hidden') { try { _cloudSendNow(true); } catch (e) {} }
       else if (document.visibilityState === 'visible') { try { cloudPullIfNewer(); } catch (e) {} }
@@ -5907,63 +5891,10 @@
       showToast(`${stu.name} 학생 수업 시간을 저장했어요.`, 'success');
     }
 
-    // 전체 검색 (Ctrl K / ⌘K)
-    let _gsResults = [];
-    let _gsIndex = 0;
-    const GS_MENUS = [['today', '오늘'], ['schedule', '시간표'], ['guide', '사용 설명'], ['essay', '첨삭'], ['history', '누적 글·성적 데이터'], ['progress', '진도 관리'], ['homework', '과제 관리'], ['attendance', '출결 관리'], ['consult', '상담 기록'], ['tuition', '수업료'], ['sms', '학부모 문자'], ['exams', '기출']];
-    function openGlobalSearch() {
-      const am = document.getElementById('appMain');
-      if (!am || am.classList.contains('hidden')) return;
-      const inp = document.getElementById('gsInput');
-      inp.value = '';
-      renderGlobalSearch();
-      tdOpenModal('globalSearchModal');
-      setTimeout(() => inp.focus(), 30);
-    }
-    function renderGlobalSearch() {
-      const q = document.getElementById('gsInput').value.trim().toLowerCase();
-      const out = [];
-      const has = (v) => String(v || '').toLowerCase().includes(q);
-      if (q) {
-        (state.students || []).forEach(s => {
-          if (has(s.name) || has(s.grade) || has(s.subject)) out.push({ kind: '학생', text: s.name, sub: `${s.grade || '학년 미정'} · ${s.subject || '인문논술'}`, sid: s.id, tab: '' });
-          (s.essays || []).forEach(e => { if (has(e.title)) out.push({ kind: '첨삭', text: e.title, sub: `${s.name} · ${e.date || ''}`, sid: s.id, tab: 'history' }); });
-          (s.homeworks || []).forEach(h => { if (has(h.title)) out.push({ kind: '과제', text: h.title, sub: `${s.name} · ${h.status || '미완료'}`, sid: s.id, tab: 'homework' }); });
-          (s.consults || []).forEach(c => { if (has(c.body) || has(c.next)) out.push({ kind: '상담', text: String(c.body || '').slice(0, 60), sub: `${s.name} · ${c.date || ''}`, sid: s.id, tab: 'consult' }); });
-          (s.progress || []).forEach(p => { if (has(p.title)) out.push({ kind: '진도', text: p.title, sub: `${s.name}${p.done ? ' · 완료' : ''}`, sid: s.id, tab: 'progress' }); });
-          (s.attendance || []).forEach(a => { if (a.memo && has(a.memo)) out.push({ kind: '출결', text: a.memo, sub: `${s.name} · ${a.date || ''}`, sid: s.id, tab: 'attendance' }); });
-        });
-      }
-      GS_MENUS.forEach(([tab, name]) => { if (!q || name.toLowerCase().includes(q)) out.push({ kind: '메뉴', text: name, sub: '', sid: '', tab }); });
-      _gsResults = out.slice(0, 30);
-      _gsIndex = 0;
-      paintGlobalSearch();
-    }
-    function paintGlobalSearch() {
-      const box = document.getElementById('gsResults');
-      box.innerHTML = _gsResults.length ? _gsResults.map((r, i) => `<button type="button" data-gs="${i}" class="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-left ${i === _gsIndex ? 'bg-slate-100' : ''}">
-          <span class="shrink-0 w-10 text-[11px] font-semibold text-slate-400">${r.kind}</span>
-          <span class="min-w-0"><span class="block text-sm font-semibold text-slate-900 truncate">${escapeHtml(r.text)}</span>${r.sub ? `<span class="block text-xs text-slate-500 truncate">${escapeHtml(r.sub)}</span>` : ''}</span>
-        </button>`).join('') : '<p class="px-3 py-6 text-center text-sm text-slate-500">찾는 내용이 없어요.</p>';
-      box.querySelectorAll('[data-gs]').forEach(b => b.onclick = () => pickGlobalSearch(Number(b.dataset.gs)));
-      const cur = box.querySelector(`[data-gs="${_gsIndex}"]`);
-      if (cur && cur.scrollIntoView) cur.scrollIntoView({ block: 'nearest' });
-    }
-    function pickGlobalSearch(i) {
-      const r = _gsResults[i];
-      if (!r) return;
-      tdCloseModal('globalSearchModal');
-      if (r.sid) tdSelectStudent(r.sid);
-      if (typeof updateSubjectExamMode === 'function') updateSubjectExamMode();
-      if (r.tab) switchTab(r.tab);
-    }
-
     function initTodayFeatures() {
       const on = (id, fn) => { const el = document.getElementById(id); if (el) el.addEventListener('click', fn); };
       on('todayRecordBtn', () => openLessonRecord(state.activeStudentId));
       on('todayScheduleBtn', openScheduleEditor);
-      on('todaySearchBtn', openGlobalSearch);
-      on('headerSearchBtn', openGlobalSearch);
       on('closeLessonRecordBtn', () => tdCloseModal('lessonRecordModal'));
       on('lrSaveBtn', () => saveLessonRecord(false));
       on('lrSaveSmsBtn', () => saveLessonRecord(true));
@@ -5973,25 +5904,12 @@
       on('mobileMoreBtn', () => tdOpenModal('mobileMoreModal'));
       on('closeMobileMoreBtn', () => tdCloseModal('mobileMoreModal'));
       document.querySelectorAll('#mobileMoreModal .mobile-tab-btn').forEach(b => b.addEventListener('click', () => tdCloseModal('mobileMoreModal')));
-      ['lessonRecordModal', 'scheduleModal', 'globalSearchModal', 'mobileMoreModal'].forEach(id => {
+      ['lessonRecordModal', 'scheduleModal', 'mobileMoreModal'].forEach(id => {
         const m = document.getElementById(id);
         if (m) m.addEventListener('click', (e) => { if (e.target === m) tdCloseModal(id); });
       });
-      const inp = document.getElementById('gsInput');
-      if (inp) {
-        inp.addEventListener('input', renderGlobalSearch);
-        inp.addEventListener('keydown', (e) => {
-          if (e.key === 'ArrowDown') { e.preventDefault(); _gsIndex = Math.min(_gsResults.length - 1, _gsIndex + 1); paintGlobalSearch(); }
-          else if (e.key === 'ArrowUp') { e.preventDefault(); _gsIndex = Math.max(0, _gsIndex - 1); paintGlobalSearch(); }
-          else if (e.key === 'Enter') { e.preventDefault(); pickGlobalSearch(_gsIndex); }
-        });
-      }
       document.addEventListener('keydown', (e) => {
-        if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && String(e.key).toLowerCase() === 'k') {
-          const am = document.getElementById('appMain');
-          if (am && !am.classList.contains('hidden')) { e.preventDefault(); openGlobalSearch(); }
-        } else if (e.key === 'Escape') {
-          tdCloseModal('globalSearchModal');
+        if (e.key === 'Escape') {
           tdCloseModal('mobileMoreModal');
           tdCloseModal('ddayModal');
           tdCloseModal('makeupPlanModal');
@@ -13713,21 +13631,39 @@
   </script>
 <script>
 (function(){
-  var CLIENT_APP_VERSION = 'v197'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
+  var CLIENT_APP_VERSION = 'v198'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
   var reloaded = false;
-  // 작성 중에는 절대 저절로 새로고침하지 않음 (사용자 요청 2026-12-12).
-  // 이 화면에서 한 글자라도 입력·선택했거나, 입력 칸에 커서가 있거나, 창(모달)이 열려 있거나, AI가 만드는 중이면
-  // 새로고침 대신 "새 버전이 있어요" 안내만 띄우고, 사용자가 직접 누를 때만 새로 불러옴.
-  var userEdited = false;
+  // 새 버전은 버튼 없이 저절로 바꿈 (사용자 요청 2026-12-13). 단, 작성 중에는 절대 새로고침하지 않음 (사용자 요청 2026-12-12).
+  // 새 버전이 오면 기다렸다가, 입력 칸에 커서가 없고, 창(모달)이 다 닫혀 있고, AI가 만드는 중이 아니고,
+  // 사람이 적어 놓고 아직 안 지운 글이 없고, 마지막 입력 뒤 15초가 지났고, 계정 저장이 끝났을 때만 조용히 새로 불러옴.
+  // 바뀐 뒤에는 "새 버전으로 바뀌었어요" 알림만 잠깐 보여 줌 (누를 것 없음).
+  var typedEls = [];
+  var lastTypeAt = 0;
   ['input', 'change', 'keydown', 'paste', 'drop'].forEach(function(t) {
     document.addEventListener(t, function(e) {
       if (!e || !e.isTrusted) return; // 앱이 스스로 바꾼 값은 빼고, 사람이 실제로 입력한 것만
       var el = e.target;
-      if (el && (/^(INPUT|TEXTAREA|SELECT)$/i.test(el.tagName) || el.isContentEditable)) userEdited = true;
+      if (el && (/^(INPUT|TEXTAREA|SELECT)$/i.test(el.tagName) || el.isContentEditable)) {
+        lastTypeAt = Date.now();
+        if (typedEls.indexOf(el) < 0) typedEls.push(el);
+      }
     }, true);
   });
+  function hasUnsavedText() {
+    typedEls = typedEls.filter(function(el) { return el && el.isConnected; });
+    for (var i = 0; i < typedEls.length; i++) {
+      var el = typedEls[i];
+      if (el.isContentEditable) { if (String(el.textContent || '').trim()) return true; continue; }
+      if (/^(checkbox|radio|button|submit|range|color|file)$/i.test(el.type || '') || el.tagName === 'SELECT') continue;
+      var v = String(el.value || '');
+      if (v.trim() && v !== String(el.defaultValue || '')) return true;
+    }
+    return false;
+  }
   function isBusy() {
-    if (userEdited || window._korGenInFlight) return true;
+    if (window._korGenInFlight) return true;
+    if (Date.now() - lastTypeAt < 15000) return true;
+    if (typeof window.smCloudBusy === 'function' && window.smCloudBusy()) return true;
     var ae = document.activeElement;
     if (ae && (/^(INPUT|TEXTAREA|SELECT)$/i.test(ae.tagName) || ae.isContentEditable)) return true;
     var modals = document.querySelectorAll('[id$="Modal"]');
@@ -13735,38 +13671,52 @@
       var m = modals[i];
       if (!m.classList.contains('hidden') && window.getComputedStyle(m).display !== 'none') return true;
     }
+    if (hasUnsavedText()) return true;
     return false;
   }
-  function showUpdateBar() {
-    if (document.getElementById('smUpdateBar')) return;
-    var bar = document.createElement('div');
-    bar.id = 'smUpdateBar';
-    bar.setAttribute('role', 'status');
-    bar.style.cssText = 'position:fixed;left:50%;top:12px;transform:translateX(-50%);z-index:300;display:flex;align-items:center;gap:10px;padding:9px 10px 9px 16px;border-radius:12px;background:#1d1d1f;color:#fff;font-size:13.5px;box-shadow:0 6px 24px rgba(0,0,0,.18);max-width:calc(100% - 24px)';
-    bar.innerHTML = '<span>새 버전이 있어요. 쓰던 내용을 저장한 뒤 눌러 주세요.</span>';
-    var go = document.createElement('button');
-    go.type = 'button';
-    go.textContent = '새로 불러오기';
-    go.style.cssText = 'flex:none;border:0;border-radius:9px;padding:6px 11px;background:#6553e0;color:#fff;font-weight:700;font-size:13px;cursor:pointer';
-    go.onclick = function() { reloaded = true; window.location.reload(); };
-    var x = document.createElement('button');
-    x.type = 'button';
-    x.setAttribute('aria-label', '닫기');
-    x.textContent = '×';
-    x.style.cssText = 'flex:none;border:0;background:transparent;color:#a1a1a6;font-size:18px;line-height:1;padding:2px 4px;cursor:pointer';
-    x.onclick = function() { bar.remove(); };
-    bar.appendChild(go); bar.appendChild(x);
-    (document.body || document.documentElement).appendChild(bar);
-  }
-  function safeReload(ver) {
-    if (reloaded) return;
-    if (isBusy()) { showUpdateBar(); return; }
-    var key = 'sm_reloaded_' + (typeof ver === 'string' && ver ? ver : CLIENT_APP_VERSION);
-    if (sessionStorage.getItem(key)) { showUpdateBar(); return; }
-    sessionStorage.setItem(key, '1');
+  var pendingVer = '';
+  var waitTimer = null;
+  function doReload(ver) {
+    var key = 'sm_reloaded_' + (ver || CLIENT_APP_VERSION);
+    var tries = Number(sessionStorage.getItem(key) || 0);
+    if (tries >= 2) return; // 두 번 해도 안 바뀌면 다음에 앱을 열 때 바뀜 (무한 새로고침 방지)
+    sessionStorage.setItem(key, String(tries + 1));
+    try { sessionStorage.setItem('sm_updated_from', CLIENT_APP_VERSION); } catch (e) {}
     reloaded = true;
     window.location.reload();
   }
+  function safeReload(ver) {
+    if (reloaded) return;
+    pendingVer = (typeof ver === 'string' && ver) ? ver : (pendingVer || CLIENT_APP_VERSION);
+    if (!isBusy()) { doReload(pendingVer); return; }
+    if (waitTimer) return;
+    waitTimer = setInterval(function() {
+      if (reloaded) { clearInterval(waitTimer); waitTimer = null; return; }
+      if (isBusy()) return;
+      clearInterval(waitTimer); waitTimer = null;
+      doReload(pendingVer);
+    }, 4000);
+  }
+  // 새로 불러온 뒤 잠깐 알림
+  try {
+    var from = sessionStorage.getItem('sm_updated_from');
+    if (from && from !== CLIENT_APP_VERSION) {
+      sessionStorage.removeItem('sm_updated_from');
+      var showDone = function() {
+        var n = document.createElement('div');
+        n.id = 'smUpdatedNote';
+        n.setAttribute('role', 'status');
+        n.textContent = '새 버전으로 바뀌었어요';
+        n.style.cssText = 'position:fixed;left:50%;top:12px;transform:translateX(-50%);z-index:300;padding:8px 16px;border-radius:12px;background:#1d1d1f;color:#fff;font-size:13.5px;box-shadow:0 6px 24px rgba(0,0,0,.18);transition:opacity .4s;pointer-events:none';
+        (document.body || document.documentElement).appendChild(n);
+        setTimeout(function() { n.style.opacity = '0'; }, 2600);
+        setTimeout(function() { n.remove(); }, 3200);
+      };
+      if (document.body) showDone(); else document.addEventListener('DOMContentLoaded', showDone);
+    } else if (from) {
+      sessionStorage.removeItem('sm_updated_from');
+    }
+  } catch (e) {}
   try {
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.addEventListener('controllerchange', safeReload);
