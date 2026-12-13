@@ -1,4 +1,4 @@
-# 과외 학생 관리 (Student Manager) - 프로젝트 지침 (현재 기준: v198)
+# 과외 학생 관리 (Student Manager) - 프로젝트 지침 (현재 기준: v199)
 
 ## 1. 아키텍처 및 파일 구조
 - **배포/DB**: Render (`https://student-manager-0rsy.onrender.com`), Supabase (`tutor_accounts` 테이블)
@@ -28,8 +28,10 @@
 - `/api/pdf-proxy`는 `isSafePublicPdfUrl`로 사설 IP·메타데이터 SSRF 차단 + 리다이렉트마다 재검사 + `safePublicLookup`(DNS 해석 IP 검사), `requireAuth` 로그인 필수 + 계정당 10분 120건 + 40MB 상한 + `%PDF` 매직 바이트 확인, 캐시는 `private`.
 - 비밀번호가 빈 계정은 로그인 차단(`verifyPasswordSafe` 빈 값 `false`).
 - 서버 점검 화면(`#maintenanceOverlay`)은 로그인한 뒤에만 뜸(사용자 요청) — 서버 `blocked`는 userId가 있을 때만 true, 로그아웃하면 숨김. 다른 계정은 같은 창에 '초기 화면으로 돌아가기'(로그아웃 → 로그인 전 첫 화면). jace48은 막히지 않지만 점검 중이면 같은 창에 '점검 해제'(`/api/admin/maintenance` enabled:false)·'닫기' 버튼이 뜸.
+- **비밀 값·프롬프트 새지 않게(2026-12-13, 후퇴 금지)**: 모든 JSON 응답은 `scrubSecrets`로 환경 변수 비밀 값(`SECRET_ENV_NAMES`)과 키 모양 문자열(`SECRET_LIKE_RE`)을 `[숨김]`으로 바꿔 내보냄. AI 지시문은 `systemInstruction`으로만 보내고 끝에 `AI_NO_LEAK_RULE`를 붙이며, AI 답은 `scrubAiLeak`으로 지시문을 되풀이한 줄을 지운 뒤 내보냄(`/api/korean-explain`, `/api/essay-studio-chat`). 새 AI 기능도 같은 방식으로 만들 것. 오류 메시지에 지시문·키·외부 응답 원문을 넣지 말 것.
 - `app.disable('x-powered-by')` 및 프로토타입 오염(`__proto__`, `constructor`, `prototype`) 차단 미들웨어 유지.
 
+- 국어 기출 'Gemini 문항·지문 해설' 상자(`#korAiExplainBox`)는 연보라→흰색 밝은 배경에 검은 글씨(보라 배경에 흰 글씨 덮어쓰기 규칙에서 빼 둠). 칸은 흰 바탕.
 - **앱 안 화면(사용자 요청 2026-12-12)**: 제목 문구는 "학생관리를 넘어,"(예전 "학생관리 그 이상을 넘어," 쓰지 말 것). 로그인하면 '오늘' 탭(`#tab-today`)이 첫 화면: 오늘 수업(학생마다 `stu.lessons=[{d:0~6,t}]`), 확인할 과제, 연락할 일(상담 다음 연락일), 고른 학생 진도·과제·출결 한눈에, 시험 D-day(`stu.ddays=[{id,name,date,goal}]`, `#ddayModal`). 주간 시간표는 따로 시간표 탭으로 옮김. 수업 기록 창(`#lessonRecordModal`), 수업 시간 창(`#scheduleModal`), 전체 검색(Ctrl/⌘K)은 사용자 요청(2026-12-13)으로 뺌, 되살리지 말 것. 휴대폰 아래 탭은 오늘·첨삭·성적·문자·더보기 5개, 나머지는 `#mobileMoreModal`. 머리줄 아이콘은 회색. 새 탭: 상담 기록(`#tab-consult`, `stu.consults=[{id,date,who,how,body,next,nextDate,doneNext}]`), 수업료(`#tab-tuition`, `stu.tuition={mode:'month'|'count',amount,payDay,count,since}`, `stu.payments=[{id,period:'YYYY-MM'|'count',amount,paidAt}]`; 2026-12-13 고침: 월마다는 `since` 달부터 이번 달까지 안 받은 달을 모두 '밀림'으로 알리고(최대 12달, since 없으면 가장 먼저 받은 달→이번 달), '받음'은 가장 오래된 안 받은 달에 적힘, 받는 날이 그달 마지막 날보다 크면 마지막 날로 봄. 횟수마다는 (받은 묶음 수 × 횟수) − (기준일부터 출석·지각·보강 수)로 남은 횟수를 셈(기준일 = since와 첫 받은 날 중 이른 날). 요약은 '아직 받을 금액'·'이번 달 받은 금액'. 설정 폼은 `novalidate`(숨은 칸 값 때문에 저장이 조용히 막히던 문제), 금액은 1원 단위, 다른 학생을 고르거나 저장했을 때만 칸을 다시 채움). 과제는 시작일(`startDate`)과 마감일을 함께 두고 목록에서 바로 고칠 수 있음(마감이 시작보다 빠르면 막음). 진도·과제·출결 화면은 첫 화면 그림과 같은 모습(`ap-*` CSS: 회색 판·흰 줄·보라 체크·'다음 진도' 표시·출결 4칸).
 - 보강·메뉴·시간표(사용자 요청 2026-12-12): 보강은 남은 결석이 있을 때만 기록할 수 있다. 보강 기록은 `makeupFor`에 어느 결석분인지 id를 담고(옛 기록은 오래된 결석부터 짝지음, `mkInfo`), 보강이 연결된 결석은 바꾸거나 지울 수 없다. 왼쪽 메뉴는 오늘·시간표 / 수업 / 학부모 · 운영 / 자료 묶음으로 나누고(`.ap-side-h`), 모바일 더보기도 같은 묶음(`.ap-more-h`). 시간표는 `#tab-schedule`(`renderScheduleTab`)로 따로 두고 오늘 탭의 주간 시간표 칸은 뺐다. 겹치는 수업 시간은 빨간 글씨로 보여 준다. 로그인 화면의 `.lp-btn-primary`는 연보라(--tint) 채움 버튼, `.lp-btn-ghost`는 옅은 연보라 버튼. 첫 화면 숫자 줄(`.lp-nums`)은 국어·논술 모두 가운데 정렬.
 - 사용 설명·보강 날짜(사용자 요청 2026-12-12): `#tab-guide`는 처음 쓰는 사람용 순서 안내(모든 계정, 머리줄 "설명" 버튼도 이 탭을 연다; 과목별 자세한 설명은 `#userGuideModal`). 보강 날짜는 `stu.makeups=[{id,absId,date,time}]`로 남은 결석에만 잡고(`mpPlans`), 그날 오늘 탭·시간표에 "보강"으로 뜨며, 수업 기록이 그 결석과 짝지으면 계획은 지운다. 자료 제작(studio)은 국어·논술 모두 jace48만 보인다. 국어 성적 버튼 이름은 "기타 성적 기록"(예전 "누적 개별 성적 기록" 쓰지 말 것). 출결 칸 이름은 "출석"·"보강"("정상 출석"·"보강 완료" 쓰지 말 것). 로그인·회원가입 창에는 늘 X 닫기 버튼(`#closeLoginToPublicBtn`, 휴대폰에선 화면 오른쪽 위에 고정).
@@ -70,6 +72,7 @@
   - 폴링: `syncSystemStatus` 60초, 백그라운드 탭에서는 중지. 하트비트는 클라이언트 5분 1회, DB 기록은 사용자당 5분 1회(접속 표시는 메모리 `ONLINE_HEARTBEATS`).
   - 관리자 계정 목록은 `dbListAllRows(true)`로 `state->students`만 조회. `/api/pdf-proxy` 7일 캐시, `sw.js` 영구 PDF 캐시 유지.
   - 모의고사 상태 확인은 롱폴링(`/status/:jobId?wait=1&since=<updatedAt>`, 서버가 변화 시까지 최대 20초 대기, 클라이언트 3초 간격). 매초 폴링으로 되돌리지 말 것. 실측: 45문항 1회 ≈ 0.16MB(2000회 ≈ 0.3GB).
+  - 등급컷(2026-12-13): 관리자(jace48)가 기출 화면 등급컷 표의 '고치기'로 넣은 값이 최우선(`__sys_grade_cuts__`, `POST /api/admin/grade-cuts`, 백업 대상), 그다음 `VERIFIED_GRADE_CUTS`, 빈 칸만 자동 검색(30분 캐시). 자동 검색 결과로 확인된 값을 덮어쓰지 말 것. 화면은 표가 보이는 동안 1분마다 다시 확인하고 출처·갱신 시각을 보여 줌, 고치는 중에는 다시 그리지 않음.
   - 기출 정답 추출 결과는 Supabase `__sys_korean_answers__`에 영구 저장(실패는 Gemini가 답했는데 정답표가 없을 때만 7일 기록). 서버 시작 시 정답 PDF 일괄 추출(구 `prewarmKoreanExamCache`) 절대 되살리지 말 것 — Render 무료 인스턴스는 깰 때마다 로컬 파일이 사라져 깰 때마다 수십 MB PDF를 Gemini에 다시 올렸음. PDF 뷰어 대체 주소 전환 시 이전 다운로드(`box._pdfTask`)는 `destroy()`.
   - 대역폭 측정기: 응답(압축 후)·외부 요청 본문을 기능별(`page`/`mock`/`pdf`/`api`/`static`/`ai_out`/`db_out`)·한국 날짜별로 집계해 `__sys_bandwidth__`에 30분마다 저장, 관리자 `/api/admin/bandwidth` + 계정 관리 창 "대역폭 사용량" 버튼. 새 기능을 넣으면 이 화면으로 사용량을 확인할 것.
 

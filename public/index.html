@@ -251,7 +251,15 @@
     #appMain h3, [id$="Modal"] h3 { letter-spacing: -0.016em; color: #1d1d1f; }
     #appMain :is(h2, h3) > :is(svg, i[data-lucide]):first-child, [id$="Modal"] h3 > :is(svg, i[data-lucide]):first-child { display: none; }
     #appMain [class*="bg-gradient-to"], #appHeader [class*="bg-gradient-to"] { background-image: none; }
-    #appMain [class*="bg-gradient-to"][class*="from-indigo"], #studentAvatarBadge { background-color: var(--tint) !important; }
+    #appMain [class*="bg-gradient-to"][class*="from-indigo"]:not([class*="from-indigo-50"]), #studentAvatarBadge { background-color: var(--tint) !important; }
+    /* 국어 문항·지문 해설 상자: 보라 바탕에 글이 묻히던 것을 밝은 바탕 + 진한 글로 (사용자 요청 2026-12-13) */
+    #appMain #korAiExplainBox { background: linear-gradient(180deg, #f6f4ff 0%, #ffffff 60%) !important; border-color: rgba(101,83,224,.2) !important; color: #1d1d1f; }
+    #appMain #korAiExplainBox :is(input, select) { background-color: #fff !important; color: #1d1d1f !important; border-color: #d2d2d7 !important; }
+    #appMain #korAiExplainBox :is(input, select)::placeholder { color: #8e8e93; }
+    #appMain #korAiExplainBox label, #appMain #korAiExplainBox h4 { color: #1d1d1f !important; }
+    #appMain #korAiExplainBox p.text-\[11px\] { color: #6e6e73 !important; }
+    #appMain #korAiClearChatBtn { color: #6e6e73 !important; }
+    #appMain #korAiClearChatBtn:hover { color: #c4122a !important; }
     /* 카드: 테두리 대신 아주 옅은 그림자 */
     #appMain .bg-white.rounded-2xl, #appMain .bg-white.rounded-3xl { border-color: transparent; border-radius: 18px; box-shadow: 0 1px 2px rgba(0,0,0,.04), 0 0 0 .5px rgba(0,0,0,.035); }
     #appMain .shadow-sm, #appMain .shadow, #appMain .shadow-md, #appMain .shadow-lg { box-shadow: 0 1px 2px rgba(0,0,0,.04), 0 0 0 .5px rgba(0,0,0,.035); }
@@ -754,7 +762,7 @@
   </style>
   <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-2857484634759539" crossorigin="anonymous"></script>
   <!-- 미리 만든 Tailwind CSS (tools/build-css.sh). 예전 CDN처럼 head 맨 끝에 둬서 기존 스타일 우선순위 유지 -->
-  <link rel="stylesheet" href="/app.css?v=139c14f0e1" />
+  <link rel="stylesheet" href="/app.css?v=1b19b7964d" />
 </head>
 <body class="min-h-screen flex flex-col" style="word-break:keep-all;overflow-wrap:break-word;">
 <div id="iosInAppBanner" class="hidden fixed top-0 inset-x-0 z-[120] bg-amber-50 border-b border-amber-300 px-3 py-2 text-xs text-amber-950 flex items-center justify-between gap-2 shadow-sm">
@@ -2704,7 +2712,16 @@
                 <span class="inline-flex items-center justify-center w-6 h-6 rounded-lg bg-amber-500 text-white text-xs font-extrabold">컷</span>
                 <h4 class="text-sm sm:text-base font-bold text-slate-900">기관별 1 · 2 · 3등급 컷 (EBSi · 메가 · 대성 · 종로 · 이투스)</h4>
               </div>
-              <span id="korGradeCutsStatus" class="text-[11px] font-semibold text-slate-500">등급컷 조회 중...</span>
+              <div class="flex items-center gap-2 min-w-0">
+                <span id="korGradeCutsStatus" class="text-[11px] font-semibold text-slate-500">등급컷 조회 중...</span>
+                <button type="button" id="korGradeCutsEditBtn" class="hidden shrink-0 rounded-lg border border-slate-300 bg-white px-2 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-50">고치기</button>
+              </div>
+            </div>
+            <div id="korGradeCutsEditBar" class="hidden flex flex-wrap items-center gap-2 rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 text-[11px] text-amber-900">
+              <span class="font-semibold min-w-0 flex-1">관리자 입력: 저장하면 모든 사용자 화면에 바로 반영돼요. 예) 화작94/언매90</span>
+              <button type="button" id="korGradeCutsSaveBtn" class="rounded-lg bg-slate-900 px-2.5 py-1 font-bold text-white">저장</button>
+              <button type="button" id="korGradeCutsResetBtn" class="rounded-lg border border-slate-300 bg-white px-2.5 py-1 font-bold text-slate-700">자동 값으로</button>
+              <button type="button" id="korGradeCutsCancelBtn" class="rounded-lg border border-slate-300 bg-white px-2.5 py-1 font-bold text-slate-700">취소</button>
             </div>
             <div class="overflow-x-auto">
               <table class="w-full text-left border-collapse text-xs sm:text-sm">
@@ -2719,7 +2736,7 @@
                 <tbody id="korGradeCutsBody" class="divide-y divide-slate-100"></tbody>
               </table>
             </div>
-            <p class="text-[11px] text-slate-400">* 100점 만점 원점수 기준(화작/언매 구분 시 예: 92/88)으로 확인된 자료만 표시되며, 미확인 항목은 '-'로 표기됩니다.</p>
+            <p class="text-[11px] text-slate-400">* 100점 만점 원점수 기준(화작/언매 구분 시 예: 92/88)으로 확인된 자료만 표시되며, 미확인 항목은 '-'로 표기됩니다. 화면을 켜 두면 1분마다 새 값을 확인해요.</p>
           </div>
 
           <!-- Gemini 국어 기출 PDF 문항·지문 AI 해설기 -->
@@ -12727,7 +12744,21 @@
             ? '대표 원점수 1 · 2 · 3등급 컷 (평가원·주요기관 기준)'
             : '기관별 원점수 1 · 2 · 3등급 컷 (EBSi · 메가 · 대성 · 종로 · 이투스)';
         }
-        if (stEl) stEl.textContent = loading ? '등급컷 불러오는 중...' : (isMock ? '원점수 대표 컷' : '기관별 원점수 컷');
+        if (stEl) {
+          let label = isMock ? '원점수 대표 컷' : '기관별 원점수 컷';
+          if (loading) label = '등급컷 불러오는 중...';
+          else if (gd && gd.ok) {
+            const fmt = (ts) => { const d = new Date(Number(ts)); return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+            if (gd.source === 'admin' && gd.updatedAt) label += ` · 관리자 입력 ${fmt(gd.updatedAt)}`;
+            else if (gd.source === 'auto') label += ` · 자동 검색${gd.updatedAt ? ' ' + fmt(gd.updatedAt) + ' 갱신' : ''}`;
+            else label += ' · 확인된 값';
+            if (gd.checkedAt) label += ` (확인 ${fmt(gd.checkedAt).split(' ')[1]})`;
+          }
+          stEl.textContent = label;
+        }
+        if (!loading) { window._korGradeCutsLast = { year: String(curYr), type: curType, gd: gd || null, isMock }; }
+        const editBtn = document.getElementById('korGradeCutsEditBtn');
+        if (editBtn) editBtn.classList.toggle('hidden', !(typeof isJace48 === 'function' && isJace48()) || loading || window._korGradeCutsEditing);
 
         if (isMock) {
           const sc = (gd && gd.singleCut && gd.singleCut.g1 && gd.singleCut.g1 !== '-') ? gd.singleCut : (BUILTIN_GRADE_CUTS[`${curYr}_${curType}`] || { g1: '-', g2: '-', g3: '-' });
@@ -12758,6 +12789,107 @@
           </tr>`;
         }).join('');
       }
+
+      // 등급컷 불러오기 + 자동 갱신: 등급컷 표가 화면에 보이는 동안 1분마다 다시 확인(고치는 중에는 건드리지 않음)
+      function korLoadGradeCuts(year, type, quiet) {
+        if (typeof USE_LOCAL_NODE_SERVER === 'undefined' || !USE_LOCAL_NODE_SERVER || Number(year) < 2017) {
+          if (!quiet) renderKoreanGradeCuts(null, false);
+          return Promise.resolve();
+        }
+        return fetch(`/api/korean-grade-cuts?year=${encodeURIComponent(year)}&type=${encodeURIComponent(type)}`, { cache: 'no-store' })
+          .then(r => r.ok ? r.json() : null)
+          .then(gd => {
+            const yrSel = document.getElementById('korExamYearSelect');
+            const tpSel = document.getElementById('korExamTypeSelect');
+            const curY = yrSel ? yrSel.value : String(year);
+            const curT = tpSel ? tpSel.value : type;
+            if (String(curY) !== String(year) || curT !== type) return; // 그 사이 다른 시험을 고름
+            if (window._korGradeCutsEditing) return; // 관리자가 고치는 중이면 표를 다시 그리지 않음
+            if (quiet && (!gd || !gd.ok)) return; // 갱신 실패 시 보던 값 유지
+            renderKoreanGradeCuts(gd, false);
+          })
+          .catch(() => { if (!quiet) renderKoreanGradeCuts(null, false); });
+      }
+      (function korGradeCutsAutoRefresh() {
+        const tick = () => {
+          const last = window._korGradeCutsLast;
+          const box = document.getElementById('korGradeCutsBox');
+          if (!last || !box || document.hidden || window._korGradeCutsEditing) return;
+          if (!box.offsetParent) return; // 표가 안 보이면 쉼
+          korLoadGradeCuts(last.year, last.type, true);
+        };
+        setInterval(tick, 60 * 1000);
+        document.addEventListener('visibilitychange', () => { if (!document.hidden) tick(); });
+      })();
+      function korGradeCutsStartEdit() {
+        const last = window._korGradeCutsLast;
+        const tbody = document.getElementById('korGradeCutsBody');
+        if (!last || !tbody || !isJace48()) return;
+        window._korGradeCutsEditing = true;
+        document.getElementById('korGradeCutsEditBtn')?.classList.add('hidden');
+        document.getElementById('korGradeCutsEditBar')?.classList.remove('hidden');
+        const inp = (name, val) => `<input type="text" data-gc="${name}" maxlength="22" value="${escapeHtml(val && val !== '-' ? val : '')}" placeholder="-" class="w-full min-w-[84px] rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs text-center font-semibold text-slate-800">`;
+        const rowHtml = (key, name, c) => `<tr><td class="py-1.5 px-3 font-bold text-slate-800 whitespace-nowrap">${escapeHtml(name)}</td>
+          <td class="py-1.5 px-2">${inp(key + '.g1', c.g1)}</td><td class="py-1.5 px-2">${inp(key + '.g2', c.g2)}</td><td class="py-1.5 px-2">${inp(key + '.g3', c.g3)}</td></tr>`;
+        const gd = last.gd || {};
+        // 지금 표에 보이는 값을 그대로 채워 넣음
+        const shown = {};
+        tbody.querySelectorAll('tr').forEach((tr, i) => {
+          const tds = tr.querySelectorAll('td');
+          if (tds.length >= 4) shown[i] = { g1: tds[1].textContent.trim(), g2: tds[2].textContent.trim(), g3: tds[3].textContent.trim() };
+        });
+        if (last.isMock) {
+          const c = (gd.singleCut && gd.singleCut.g1 && gd.singleCut.g1 !== '-') ? gd.singleCut : (shown[0] || {});
+          tbody.innerHTML = rowHtml('single', '대표 원점수 등급컷', c);
+        } else {
+          const rows = [['ebsi', 'EBSi'], ['megastudy', '메가스터디'], ['mimac', '대성마이맥'], ['jongro', '종로학원'], ['etoos', '이투스']];
+          tbody.innerHTML = rows.map(([k, n], i) => rowHtml(k, n, (gd.cuts && gd.cuts[k]) || shown[i] || {})).join('');
+        }
+      }
+      function korGradeCutsEndEdit(reload) {
+        window._korGradeCutsEditing = false;
+        document.getElementById('korGradeCutsEditBar')?.classList.add('hidden');
+        const last = window._korGradeCutsLast;
+        if (!last) return;
+        if (reload) korLoadGradeCuts(last.year, last.type, false);
+        else renderKoreanGradeCuts(last.gd, false);
+      }
+      async function korGradeCutsSave(clear) {
+        const last = window._korGradeCutsLast;
+        if (!last) return;
+        const body = { year: last.year, type: last.type };
+        if (clear) {
+          if (!confirm('관리자 입력을 지우고 자동 값으로 돌릴까요?')) return;
+          body.clear = true;
+        } else {
+          const vals = {};
+          let bad = false;
+          document.querySelectorAll('#korGradeCutsBody input[data-gc]').forEach(el => {
+            const [k, g] = el.dataset.gc.split('.');
+            const v = el.value.replace(/\s+/g, ' ').trim();
+            if (v && (!/^[0-9화작언매~/\-·, ]+$/.test(v) || (v.match(/\d+/g) || []).some(n => Number(n) > 100))) bad = true;
+            (vals[k] = vals[k] || {})[g] = v || '-';
+          });
+          if (bad) { showToast('등급컷은 숫자와 화작·언매, /, ~ 만 쓸 수 있어요(100점 이하).', 'warning'); return; }
+          if (last.isMock) body.singleCut = vals.single || {};
+          else body.cuts = vals;
+        }
+        const btn = document.getElementById('korGradeCutsSaveBtn');
+        if (btn) btn.disabled = true;
+        try {
+          const r = await fetch('/api/admin/grade-cuts', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+          const j = await r.json().catch(() => ({}));
+          if (!r.ok || !j.ok) { showToast(j.error || '저장하지 못했어요.', 'error'); return; }
+          showToast(clear ? '자동 값으로 돌렸어요.' : '등급컷을 저장했어요. 모든 화면에 반영돼요.', 'success');
+          korGradeCutsEndEdit(true);
+        } catch (e) {
+          showToast('저장하지 못했어요. 인터넷 연결을 확인해 주세요.', 'error');
+        } finally { if (btn) btn.disabled = false; }
+      }
+      document.getElementById('korGradeCutsEditBtn')?.addEventListener('click', korGradeCutsStartEdit);
+      document.getElementById('korGradeCutsCancelBtn')?.addEventListener('click', () => korGradeCutsEndEdit(false));
+      document.getElementById('korGradeCutsSaveBtn')?.addEventListener('click', () => korGradeCutsSave(false));
+      document.getElementById('korGradeCutsResetBtn')?.addEventListener('click', () => korGradeCutsSave(true));
 
       function renderKoreanAnswerGrid(parsed, answerPdfUrl, ebsiUrl, year) {
         const grid = document.getElementById('korAnswerGrid');
@@ -13152,12 +13284,9 @@
           pdfArea.innerHTML = '<div class="rounded-xl border border-slate-200 bg-slate-50 p-6 text-center text-xs font-semibold text-slate-500">기출 문제지와 정답을 불러오는 중입니다...</div>';
           if (statusEl) statusEl.textContent = '정답 불러오는 중...';
           renderKoreanAnswerGrid(null, '', '', year);
+          window._korGradeCutsEditing = false;
           renderKoreanGradeCuts(null, true);
-          if (typeof USE_LOCAL_NODE_SERVER !== 'undefined' && USE_LOCAL_NODE_SERVER) {
-            (Number(year) >= 2017 ? fetch(`/api/korean-grade-cuts?year=${encodeURIComponent(year)}&type=${encodeURIComponent(type)}`) : Promise.resolve({ ok: false })).then(r => r.ok ? r.json() : null).then(gd => {
-              renderKoreanGradeCuts(gd, false);
-            }).catch(() => renderKoreanGradeCuts(null, false));
-          } else { renderKoreanGradeCuts(null, false); }
+          korLoadGradeCuts(year, type, false);
 
           let data = null;
           if (typeof USE_LOCAL_NODE_SERVER !== 'undefined' && USE_LOCAL_NODE_SERVER) {
@@ -13685,7 +13814,7 @@
   </script>
 <script>
 (function(){
-  var CLIENT_APP_VERSION = 'v198'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
+  var CLIENT_APP_VERSION = 'v199'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
   var reloaded = false;
   // 새 버전은 버튼 없이 저절로 바꿈 (사용자 요청 2026-12-13). 단, 작성 중에는 절대 새로고침하지 않음 (사용자 요청 2026-12-12).
   // 새 버전이 오면 기다렸다가, 입력 칸에 커서가 없고, 창(모달)이 다 닫혀 있고, AI가 만드는 중이 아니고,
