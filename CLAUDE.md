@@ -1,4 +1,4 @@
-# 과외 학생 관리 (Student Manager) - 프로젝트 지침 (현재 기준: v196)
+# 과외 학생 관리 (Student Manager) - 프로젝트 지침 (현재 기준: v197)
 
 ## 1. 아키텍처 및 파일 구조
 - **배포/DB**: Render (`https://student-manager-0rsy.onrender.com`), Supabase (`tutor_accounts` 테이블)
@@ -59,6 +59,8 @@
   - 세트별 기출 청사진(`KICE_SET_BLUEPRINTS`)·발문 표준화(`kiceNormalizeStem`)·정답 분포 균형(`kiceRebalanceAnswers`, 순서형 선지 고정)·3점 위치 `6·8·12·17·21·25·30·34·39·44` 유지.
 - 창(모달)·휴대폰 화면 규칙(사용자 요청 2026-12-12): 모든 `[id$="Modal"]` 창은 화면 높이까지만 보이고 넘치면 창 안에서 스크롤(스크롤 바 보임)되며, 닫기(X, `id^="close"`)가 든 머리줄은 맨 위에 붙어 사라지지 않는다(`position: sticky`). 새 창도 첫 자식 div=창, 그 첫 자식 div=X가 든 머리줄 구조를 지킬 것. 로그인 창 X는 휴대폰·낮은 PC 화면에서 화면 오른쪽 위에 고정. 휴대폰(639px 이하)에서는 버튼 글자가 잘리지 않게 낱말 단위 줄바꿈을 허용한다(가로 스크롤 줄 안의 버튼은 제외).
 - Cloudflare 보안(2026-12-12, 절대 후퇴 금지): `getClientIp`는 X-Forwarded-For를 오른쪽부터 보며 내부망 주소를 건너뛴 첫 공인 주소를 쓰고, 그 주소가 Cloudflare 대역일 때만 `CF-Connecting-IP`를 믿는다(헤더를 지어내 횟수 제한을 피하지 못하게; Cloudflare가 IP 대역을 바꾸면 `CF_IP_RANGES` 갱신). 로그인은 아이디별 + IP별(15분 40회) 제한. Turnstile(사람 확인)은 Render 환경 변수 `TURNSTILE_SITE_KEY`·`TURNSTILE_SECRET_KEY`가 둘 다 있을 때만 켜지고 가입·로그인·인증번호 요청에서 `cfTurnstileToken`을 서버가 확인한다(키는 코드·채팅에 적지 말 것). 내 도메인을 붙이면 `PUBLIC_ORIGIN`(예: https://example.com)을 넣어 CORS에 추가. 보안 헤더에 `frame-ancestors 'self'; object-src 'none'; base-uri 'self'` CSP가 있다(스크립트 제한 없음).
+- 데이터 백업(사용자 요청 2026-12-13): 서버가 7일마다(시작 3분 뒤·6시간마다 확인) 전체 계정 + 시스템 행(`BACKUP_SYS_ROWS`)을 모아 Supabase `__sys_backup_a__`/`__sys_backup_b__` 중 오래된 칸에 번갈아 저장, 기록은 `__sys_backup_meta__`. 자동 백업은 계정 수가 지난 최대치의 절반 미만이면 건너뜀(데이터가 날아간 뒤 좋은 백업을 덮지 않게), 15MB 넘으면 저장 안 함. 관리자(jace48) 계정 관리 창 "데이터 백업": 지금 백업, 파일로 받기(`/api/admin/backup/download`), 계정 하나 되살리기(`/restore`: 비밀번호·이름은 지금 것 유지, 직전 상태는 `__sys_backup_undo__`에 남겨 한 번 되돌림, `__rev`를 올려 열린 앱이 새 기록을 받게). 백업이 같은 Supabase에 있으니 내려받은 파일이 진짜 바깥 사본.
+- 휴대폰(639px 이하) 칸 겹침 방지(2026-12-13): `#appMain`·창 안의 input/select/textarea는 `min-width:0; max-width:100%`, `.grid`의 칸은 `min-width:0`(`:where`로 약하게 걸어 따로 준 `min-w-*` 클래스가 이김). 새 칸을 만들 때 flex 줄 안 입력칸·긴 글에는 `min-w-0`을 줄 것.
 - **100회 이상 반복 방지 (절대 후퇴 금지)**: 출제 이력은 Supabase `__sys_mock_history__` 행에 영구 저장(`loadMockHistory`/`saveMockHistorySoon`: 소재 `seeds` 400, 지문 요약 `topics` 120, 문학 작품 `works` 400). 소재는 가장 오래 안 쓴 것부터 고르는 LRU(`pickFresh`), 독서 후보 24~36개·선택과목 후보 20개 이상 유지, 최근 문학 작품 80개를 프롬프트에 금지 목록으로 전달.
 - **Claude 검토위원**: finalize 후 `/api/korean-mock-generate/claude-review` 작업(관리자 전용, `ANTHROPIC_API_KEY` 있을 때만)이 세트별로 정답 직접 풀이·독서 지문 사실성·문학 원문 진위·난이도를 검토. 자동 반영은 `confidence: high` + 형식 검증 통과분만(문학 원문은 고치지 않고 확인 목록), 나머지는 보고서의 "선생님 확인 필요"로. 외부 SDK 없이 내장 `fetch` + SSE 스트리밍, 모델 기본 `claude-opus-5-5`.
 - **Render 5GB 대역폭 절약 (절대 후퇴 금지)**:

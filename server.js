@@ -543,7 +543,7 @@ app.get('/sw.js', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'sw.js'));
 });
 // 배포 버전 한 곳에서 관리: /api/health, /api/version, index.html의 CLIENT_APP_VERSION이 모두 이 값을 씀
-const APP_VERSION = 'v196';
+const APP_VERSION = 'v197';
 let CACHED_INDEX_RAW = null;
 let CACHED_INDEX_BR = null;
 let CACHED_INDEX_GZ = null;
@@ -6576,6 +6576,198 @@ async function dbDeleteAccount(userId) {
   }
   return true;
 }
+
+// ── 데이터 백업 (사용자 요청 2026-12-13, 관리자 jace48만) ──
+// 1) 자동: 서버가 6시간마다 확인해, 마지막 백업이 7일 넘었으면 전체 계정 + 중요한 시스템 행을 Supabase의 백업 칸 2개(a/b)에 번갈아 저장.
+//    계정 수가 지난 백업의 절반 밑으로 줄었으면 망가진 상태를 덮어쓰지 않도록 건너뛴다.
+// 2) 관리자 화면: 지금 백업하기, 백업 파일 내려받기(PC에 따로 보관하는 진짜 백업), 계정 하나를 백업 시점으로 되살리기.
+const BACKUP_SYS_ROWS = ['__sys_email_index__', '__sys_notices__', '__sys_share_links__', '__sys_suggestions__', '__sys_mock_history__', '__sys_korean_answers__'];
+const BACKUP_SLOTS = ['__sys_backup_a__', '__sys_backup_b__'];
+const BACKUP_META_ID = '__sys_backup_meta__';
+const BACKUP_UNDO_ID = '__sys_backup_undo__';
+const BACKUP_MAX_BYTES = 15 * 1024 * 1024;
+const BACKUP_EVERY_MS = 7 * 24 * 3600 * 1000;
+let BACKUP_RUNNING = false;
+
+async function backupCollect() {
+  const sb = getSupabaseCfg();
+  if (sb) {
+    const sel = 'select=user_id,name,pw,state,updated_at';
+    const notSys = encodeURIComponent('^__sys_');
+    const [ra, rs] = await Promise.all([
+      fetch(`${sb.url}/rest/v1/tutor_accounts?${sel}&user_id=not.match.${notSys}`, { headers: getSupabaseHeaders(sb.key) }),
+      fetch(`${sb.url}/rest/v1/tutor_accounts?${sel}&user_id=in.(${BACKUP_SYS_ROWS.join(',')})`, { headers: getSupabaseHeaders(sb.key) })
+    ]);
+    if (!ra.ok) throw new Error('계정 목록을 읽지 못했어요 (HTTP ' + ra.status + ')');
+    const accounts = await ra.json();
+    const system = rs.ok ? await rs.json() : [];
+    return { accounts: Array.isArray(accounts) ? accounts.filter(r => !String(r.user_id || '').startsWith('__sys_')) : [], system: Array.isArray(system) ? system : [] };
+  }
+  const db = readDb();
+  const all = Object.entries(db.accounts || {}).map(([user_id, v]) => ({ user_id, name: v.name || user_id, pw: v.pw || '', state: v.state || {}, updated_at: v.updatedAt || null }));
+  return { accounts: all.filter(r => !r.user_id.startsWith('__sys_')), system: all.filter(r => BACKUP_SYS_ROWS.includes(r.user_id)) };
+}
+function backupBuild(rows) {
+  const studentCount = rows.accounts.reduce((n, r) => n + ((r.state && Array.isArray(r.state.students)) ? r.state.students.length : 0), 0);
+  return { kind: 'student-manager-backup', format: 1, createdAt: new Date().toISOString(), appVersion: APP_VERSION, accountCount: rows.accounts.length, studentCount, accounts: rows.accounts, system: rows.system };
+}
+// 백업 행은 크므로 계정 메모리 캐시를 거치지 않고 바로 읽고 쓴다
+async function backupRowGet(id) {
+  const sb = getSupabaseCfg();
+  if (sb) {
+    const r = await fetch(`${sb.url}/rest/v1/tutor_accounts?user_id=eq.${encodeURIComponent(id)}&select=state`, { headers: getSupabaseHeaders(sb.key) });
+    if (!r.ok) throw new Error('백업을 읽지 못했어요 (HTTP ' + r.status + ')');
+    const rows = await r.json();
+    return (Array.isArray(rows) && rows[0]) ? rows[0].state : null;
+  }
+  const db = readDb();
+  return (db.accounts[id] && db.accounts[id].state) || null;
+}
+async function backupRowPut(id, state) {
+  const sb = getSupabaseCfg();
+  if (sb) {
+    const r = await fetch(`${sb.url}/rest/v1/tutor_accounts`, {
+      method: 'POST',
+      headers: getSupabaseHeaders(sb.key, { 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates,return=minimal' }),
+      body: JSON.stringify({ user_id: id, name: 'SYSTEM_BACKUP', pw: '', state, updated_at: new Date().toISOString() })
+    });
+    if (!r.ok) throw new Error('백업을 저장하지 못했어요 (HTTP ' + r.status + ')');
+    return;
+  }
+  const db = readDb();
+  db.accounts[id] = { name: 'SYSTEM_BACKUP', pw: '', state, updatedAt: new Date().toISOString() };
+  writeDb(db);
+}
+async function backupMetaGet() {
+  const rec = await dbGetAccount(BACKUP_META_ID);
+  const m = (rec && rec.state && typeof rec.state === 'object') ? rec.state : {};
+  return { slots: (m.slots && typeof m.slots === 'object') ? m.slots : {}, lastAt: Number(m.lastAt) || 0, lastError: m.lastError || '', lastErrorAt: Number(m.lastErrorAt) || 0 };
+}
+async function backupMetaSave(meta) {
+  await dbSaveAccount(BACKUP_META_ID, { name: 'SYSTEM_BACKUP_META', pw: '', state: meta });
+}
+async function backupRun(reason) {
+  if (BACKUP_RUNNING) throw new Error('이미 백업하는 중이에요. 잠시 후 다시 확인해 주세요.');
+  BACKUP_RUNNING = true;
+  const meta = await backupMetaGet().catch(() => ({ slots: {}, lastAt: 0 }));
+  try {
+    const snap = backupBuild(await backupCollect());
+    const bytes = Buffer.byteLength(JSON.stringify(snap));
+    const prevCounts = Object.values(meta.slots).map(v => Number(v && v.accountCount) || 0);
+    const prevMax = prevCounts.length ? Math.max(...prevCounts) : 0;
+    if (reason === 'auto' && prevMax >= 4 && snap.accountCount < prevMax / 2) {
+      throw new Error(`계정 수가 지난 백업(${prevMax}개)의 절반 밑(${snap.accountCount}개)이라 자동 백업을 건너뛰었어요. 기존 백업은 그대로예요.`);
+    }
+    if (bytes > BACKUP_MAX_BYTES) {
+      throw new Error(`백업이 너무 커서(${Math.round(bytes / 1048576)}MB) 서버에 저장하지 않았어요. 관리자 화면에서 파일로 내려받아 보관해 주세요.`);
+    }
+    // 더 오래된 칸에 저장
+    const slot = BACKUP_SLOTS.slice().sort((x, y) => ((meta.slots[x] && meta.slots[x].at) || 0) - ((meta.slots[y] && meta.slots[y].at) || 0))[0];
+    await backupRowPut(slot, snap);
+    const at = Date.now();
+    meta.slots[slot] = { at, accountCount: snap.accountCount, studentCount: snap.studentCount, bytes, reason: reason === 'auto' ? 'auto' : 'manual' };
+    meta.lastAt = at;
+    meta.lastError = '';
+    await backupMetaSave(meta);
+    return { slot: slot === BACKUP_SLOTS[0] ? 'a' : 'b', ...meta.slots[slot] };
+  } catch (e) {
+    meta.lastError = String((e && e.message) || e).slice(0, 300);
+    meta.lastErrorAt = Date.now();
+    await backupMetaSave(meta).catch(() => {});
+    throw e;
+  } finally {
+    BACKUP_RUNNING = false;
+  }
+}
+async function backupAutoCheck() {
+  try {
+    const meta = await backupMetaGet();
+    if (Date.now() - meta.lastAt < BACKUP_EVERY_MS) return;
+    if (meta.lastErrorAt && Date.now() - meta.lastErrorAt < 6 * 3600 * 1000) return;
+    await backupRun('auto');
+    console.log('[backup] 자동 백업 완료');
+  } catch (e) {
+    console.warn('[backup] 자동 백업 실패:', e && e.message);
+  }
+}
+setTimeout(() => { backupAutoCheck(); }, 3 * 60 * 1000);
+setInterval(() => { backupAutoCheck(); }, 6 * 3600 * 1000);
+
+app.get('/api/admin/backup/status', async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  if (!requireAdmin(req, res)) return;
+  try {
+    const meta = await backupMetaGet();
+    const slots = BACKUP_SLOTS.map(id => ({ slot: id === BACKUP_SLOTS[0] ? 'a' : 'b', ...(meta.slots[id] || {}) })).filter(v => v.at).sort((x, y) => y.at - x.at);
+    res.json({ ok: true, slots, lastError: meta.lastError || '', lastErrorAt: meta.lastErrorAt || 0, everyDays: 7, running: BACKUP_RUNNING });
+  } catch (e) {
+    res.status(500).json({ ok: false, error: '백업 정보를 읽지 못했어요.' });
+  }
+});
+
+app.post('/api/admin/backup/run', async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  if (!requireAdmin(req, res)) return;
+  if (!checkRateLimit('backuprun::admin', 6, 60 * 60 * 1000)) return res.status(429).json({ ok: false, error: '백업은 한 시간에 6번까지 할 수 있어요.' });
+  try {
+    const r = await backupRun('manual');
+    res.json({ ok: true, backup: r });
+  } catch (e) {
+    res.status(500).json({ ok: false, error: (e && e.message) || '백업하지 못했어요.' });
+  }
+});
+
+app.get('/api/admin/backup/download', async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  if (!requireAdmin(req, res)) return;
+  if (!checkRateLimit('backupdl::admin', 10, 60 * 60 * 1000)) return res.status(429).json({ ok: false, error: '내려받기는 한 시간에 10번까지 할 수 있어요.' });
+  try {
+    const which = String(req.query.slot || 'now');
+    let snap;
+    if (which === 'a' || which === 'b') snap = await backupRowGet(which === 'a' ? BACKUP_SLOTS[0] : BACKUP_SLOTS[1]);
+    else snap = backupBuild(await backupCollect());
+    if (!snap || snap.kind !== 'student-manager-backup') return res.status(404).json({ ok: false, error: '그 백업이 없어요.' });
+    const day = new Date(Date.parse(snap.createdAt) + 9 * 3600000).toISOString().slice(0, 10).replace(/-/g, '');
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="student-manager-backup-${day}.json"`);
+    res.send(JSON.stringify(snap));
+  } catch (e) {
+    res.status(500).json({ ok: false, error: (e && e.message) || '백업 파일을 만들지 못했어요.' });
+  }
+});
+
+// 계정 하나를 서버에 저장된 백업 시점으로 되살리기. 되살리기 직전 상태는 __sys_backup_undo__에 남겨 한 번 되돌릴 수 있다.
+app.post('/api/admin/backup/restore', async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  if (!requireAdmin(req, res)) return;
+  const which = String((req.body && req.body.slot) || '');
+  const userId = String((req.body && req.body.userId) || '').trim();
+  if (!['a', 'b', 'undo'].includes(which) || !userId || userId.startsWith('__sys_')) return res.status(400).json({ ok: false, error: '백업과 아이디를 확인해 주세요.' });
+  try {
+    let source = null;
+    if (which === 'undo') {
+      const u = await backupRowGet(BACKUP_UNDO_ID);
+      if (u && u.userId === userId && u.account) source = u.account;
+    } else {
+      const snap = await backupRowGet(which === 'a' ? BACKUP_SLOTS[0] : BACKUP_SLOTS[1]);
+      const row = snap && Array.isArray(snap.accounts) ? snap.accounts.find(r => String(r.user_id) === userId) : null;
+      if (row) source = { name: row.name, pw: row.pw, state: row.state || {} };
+    }
+    if (!source) return res.status(404).json({ ok: false, error: '그 백업에 이 아이디가 없어요.' });
+    const current = await dbGetAccount(userId);
+    if (current) await backupRowPut(BACKUP_UNDO_ID, { userId, at: Date.now(), account: current });
+    const curRev = Number(current && current.state && current.state.__rev) || 0;
+    const srcRev = Number(source.state && source.state.__rev) || 0;
+    // 번호를 올려 두면, 열려 있는 앱이 다음 저장 때 옛 기록으로 덮어쓰지 않고 최신 기록을 받아 합친다
+    const state = { ...(source.state || {}), __rev: Math.max(curRev, srcRev) + 1 };
+    // 비밀번호는 지금 것을 유지 (백업 뒤에 바꿨을 수 있음)
+    await dbSaveAccount(userId, { name: (current && current.name) || source.name || userId, pw: (current && current.pw) || source.pw || '', state });
+    const students = Array.isArray(state.students) ? state.students.length : 0;
+    res.json({ ok: true, userId, students });
+  } catch (e) {
+    res.status(500).json({ ok: false, error: (e && e.message) || '되살리지 못했어요.' });
+  }
+});
 
 // 6. 공지사항 CRUD (jace48 작성/수정/삭제, 전체 열람)
 app.get('/api/notices', async (req, res) => {

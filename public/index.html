@@ -290,6 +290,9 @@
     @media (max-width: 639px) {
       #appMain button:is(.inline-flex, .flex):not(.overflow-x-auto button), [id$="Modal"] button:is(.inline-flex, .flex):not(.overflow-x-auto button) { white-space: normal; word-break: keep-all; overflow-wrap: break-word; }
       #appMain, [id$="Modal"] > div:first-child { overflow-wrap: break-word; }
+      /* 휴대폰: 칸 안의 입력칸·날짜칸·글이 옆 칸으로 밀고 나가 겹치지 않게 (2026-12-13). :where로 약하게 걸어서 따로 준 최소 너비 클래스는 그대로 둠 */
+      :where(#appMain, [id$="Modal"]) :where(input, select, textarea) { min-width: 0; max-width: 100%; }
+      :where(#appMain, [id$="Modal"]) :where(.grid) > * { min-width: 0; }
     }
     #appMain button:is(.bg-slate-900, .bg-slate-800), [id$="Modal"] button.bg-slate-900 { background-color: var(--tint); }
     #appMain .border-dashed { border-color: rgba(60,60,67,.2); }
@@ -3673,7 +3676,8 @@
         </button>
       </div>
       <div id="devAccountsList" class="mt-3 flex-1 overflow-y-auto space-y-2 custom-scrollbar min-h-[160px]"></div>
-      <div class="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
+      <div class="mt-4 pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+        <button type="button" id="openBackupBtn" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-bold transition"><i data-lucide="database" class="w-4 h-4"></i><span>데이터 백업</span></button>
         <button type="button" id="openOtherErrorsBtn" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold transition">
           <i data-lucide="bug" class="w-4 h-4"></i>
           <span>다른 계정 오류 확인</span>
@@ -9673,7 +9677,7 @@
         listEl.innerHTML = cachedNotices.map(n => `
           <div class="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 hover:border-indigo-300 transition">
             <div class="flex items-start justify-between gap-2">
-              <button type="button" class="notice-toggle-btn text-left flex-1" data-id="${escapeHtml(n.id)}">
+              <button type="button" class="notice-toggle-btn text-left flex-1 min-w-0" data-id="${escapeHtml(n.id)}">
                 <div class="text-sm sm:text-base font-bold text-slate-900 hover:text-indigo-700">${escapeHtml(n.title)}</div>
                 <div class="text-[11px] text-slate-500 mt-1">${escapeHtml(n.createdAt)}${n.updatedAt ? ` (수정: ${escapeHtml(n.updatedAt)})` : ''}</div>
               </button>
@@ -10256,6 +10260,105 @@
         showToast(`${pendingDeleteAccountId} 계정을 삭제했습니다.`, 'info');
         pendingDeleteAccountId = '';
         loadDevAccounts();
+      });
+      // 데이터 백업 (관리자, 사용자 요청 2026-12-13): 서버 자동 백업 2개 + 파일 내려받기 + 계정 하나 되살리기 (같은 모달 재사용)
+      async function smBackupDownload(slot) {
+        const r = await fetch('/api/admin/backup/download?slot=' + encodeURIComponent(slot), { credentials: 'same-origin' });
+        if (!r.ok) { const d = await r.json().catch(() => ({})); throw new Error(d.error || '내려받지 못했습니다.'); }
+        const blob = await r.blob();
+        const cd = r.headers.get('Content-Disposition') || '';
+        const m = cd.match(/filename="([^"]+)"/);
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = m ? m[1] : 'student-manager-backup.json';
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+      }
+      async function smBackupRender() {
+        const el = document.getElementById('otherErrorsList');
+        el.innerHTML = '<div class="py-8 text-center text-xs text-slate-400">불러오는 중...</div>';
+        try {
+          const r = await fetch('/api/admin/backup/status', { credentials: 'same-origin' });
+          const d = await r.json();
+          if (!d || !d.ok) throw new Error((d && d.error) || '조회 실패');
+          const kb = (b) => { const n = Number(b || 0); return n >= 1048576 ? (n / 1048576).toFixed(1) + 'MB' : Math.max(1, Math.round(n / 1024)) + 'KB'; };
+          const when = (t) => new Date(t).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+          const rows = (d.slots || []).map(v => `
+            <li class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 p-2.5">
+              <div class="min-w-0"><div class="font-bold text-slate-800">${escapeHtml(when(v.at))} <span class="font-medium text-slate-400">${v.reason === 'auto' ? '자동' : '직접'}</span></div>
+              <div class="text-slate-500">계정 ${Number(v.accountCount || 0)}개 · 학생 ${Number(v.studentCount || 0)}명 · ${kb(v.bytes)}</div></div>
+              <button type="button" data-bk-dl="${v.slot === 'a' ? 'a' : 'b'}" class="shrink-0 px-3 py-1.5 rounded-lg border border-slate-200 font-semibold text-slate-700 hover:bg-slate-50">파일로 받기</button>
+            </li>`).join('');
+          const opts = (d.slots || []).map(v => `<option value="${v.slot === 'a' ? 'a' : 'b'}">${escapeHtml(when(v.at))} 백업</option>`).join('');
+          el.innerHTML = `
+            <div class="space-y-3 text-xs">
+              <p class="text-slate-600">서버가 7일마다 스스로 백업해 2개를 번갈아 보관해요. 서버와 다른 곳에도 남겨 두려면 가끔 파일로 받아 PC에 보관해 주세요.</p>
+              ${d.lastError ? `<p class="rounded-xl bg-amber-50 text-amber-800 p-2.5">마지막 시도: ${escapeHtml(d.lastError)}</p>` : ''}
+              <ul class="space-y-2">${rows || '<li class="py-4 text-center text-slate-400">아직 백업이 없어요. "지금 백업하기"를 눌러 주세요.</li>'}</ul>
+              <div class="flex flex-wrap gap-2">
+                <button type="button" data-bk-run="1" class="px-3 py-2 rounded-xl bg-emerald-600 text-white font-bold hover:bg-emerald-700">지금 백업하기</button>
+                <button type="button" data-bk-dl="now" class="px-3 py-2 rounded-xl border border-slate-200 font-semibold text-slate-700 hover:bg-slate-50">지금 상태를 파일로 받기</button>
+              </div>
+              <div class="pt-3 border-t border-slate-100 space-y-2">
+                <div class="font-bold text-slate-800">계정 하나 되살리기</div>
+                <p class="text-slate-500">그 계정의 학생 기록을 고른 백업 시점으로 되돌려요. 비밀번호는 지금 것 그대로이고, 되살리기 직전 상태는 한 번 되돌릴 수 있어요.</p>
+                <div class="flex flex-wrap gap-2">
+                  <select id="bkRestoreSlot" class="min-w-0 flex-1 px-2 py-2 rounded-xl border border-slate-200 bg-white">${opts || '<option value="">백업 없음</option>'}</select>
+                  <input id="bkRestoreUid" type="text" autocomplete="off" placeholder="아이디" class="min-w-0 flex-1 px-2 py-2 rounded-xl border border-slate-200" />
+                </div>
+                <div class="flex flex-wrap gap-2">
+                  <button type="button" data-bk-restore="slot" class="px-3 py-2 rounded-xl bg-slate-900 text-white font-bold">이 계정 되살리기</button>
+                  <button type="button" data-bk-restore="undo" class="px-3 py-2 rounded-xl border border-slate-200 font-semibold text-slate-700 hover:bg-slate-50">방금 되살리기 취소</button>
+                </div>
+              </div>
+            </div>`;
+        } catch (e) {
+          el.innerHTML = `<div class="py-8 text-center text-xs text-rose-500">불러오지 못했습니다. (${escapeHtml(e.message || '')})</div>`;
+        }
+      }
+      document.getElementById('openBackupBtn').addEventListener('click', () => {
+        if (!isJace48()) return;
+        const ttl = document.getElementById('otherErrorsTitle');
+        if (ttl) ttl.textContent = '데이터 백업';
+        otherErrorsModal.classList.remove('hidden');
+        otherErrorsModal.classList.add('flex');
+        smBackupRender();
+      });
+      document.getElementById('otherErrorsList').addEventListener('click', async (e) => {
+        if (!isJace48()) return;
+        const run = e.target.closest('[data-bk-run]');
+        const dl = e.target.closest('[data-bk-dl]');
+        const rs = e.target.closest('[data-bk-restore]');
+        if (!run && !dl && !rs) return;
+        const btn = run || dl || rs;
+        if (btn.disabled) return;
+        btn.disabled = true;
+        try {
+          if (run) {
+            const r = await fetch('/api/admin/backup/run', { method: 'POST', credentials: 'same-origin' });
+            const d = await r.json().catch(() => ({}));
+            if (!r.ok || !d.ok) throw new Error(d.error || '백업하지 못했습니다.');
+            showToast('백업했습니다.', 'success');
+            smBackupRender();
+          } else if (dl) {
+            await smBackupDownload(dl.dataset.bkDl);
+            showToast('백업 파일을 내려받았습니다.', 'success');
+          } else {
+            const uid = ((document.getElementById('bkRestoreUid') || {}).value || '').trim();
+            const slot = rs.dataset.bkRestore === 'undo' ? 'undo' : ((document.getElementById('bkRestoreSlot') || {}).value || '');
+            if (!uid || !slot) throw new Error('백업과 아이디를 확인해 주세요.');
+            const msg = slot === 'undo' ? `${uid} 계정을 되살리기 직전 상태로 되돌릴까요?` : `${uid} 계정의 학생 기록을 고른 백업 시점으로 되돌릴까요? 그 뒤에 입력한 내용은 사라져요.`;
+            if (!window.confirm(msg)) return;
+            const r = await fetch('/api/admin/backup/restore', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ slot, userId: uid }) });
+            const d = await r.json().catch(() => ({}));
+            if (!r.ok || !d.ok) throw new Error(d.error || '되살리지 못했습니다.');
+            showToast(`${uid} 계정을 되살렸습니다. (학생 ${d.students}명)`, 'success');
+          }
+        } catch (err) {
+          showToast(err.message || '처리하지 못했습니다.', 'error');
+        } finally {
+          btn.disabled = false;
+        }
       });
       // 대역폭 사용량: 서버가 날짜·기능별로 센 실제 전송량 (같은 모달 재사용)
       document.getElementById('openBandwidthBtn').addEventListener('click', async () => {
@@ -13610,7 +13713,7 @@
   </script>
 <script>
 (function(){
-  var CLIENT_APP_VERSION = 'v196'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
+  var CLIENT_APP_VERSION = 'v197'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
   var reloaded = false;
   // 작성 중에는 절대 저절로 새로고침하지 않음 (사용자 요청 2026-12-12).
   // 이 화면에서 한 글자라도 입력·선택했거나, 입력 칸에 커서가 있거나, 창(모달)이 열려 있거나, AI가 만드는 중이면
