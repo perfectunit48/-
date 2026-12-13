@@ -8874,20 +8874,24 @@
         const statusEl = box.querySelector('.pdfjs-status');
         const pagesEl = box.querySelector('.pdfjs-pages');
         if (!pdf || !pagesEl) return;
-        const runId = (box._renderRun = (box._renderRun || 0) + 1);
         const zoom = Number(box.dataset.zoom || 1);
+        // 같은 PDF·같은 확대 단계는 딱 한 번만: 빠르게 한 번 그리고 고화질로 한 번 바꾸면 끝(그리는 중이거나 이미 끝났으면 다시 시작 안 함)
+        const drawKey = `${proxyUrl}|${zoom}`;
+        if (box._drawKey === drawKey) return;
+        box._drawKey = drawKey;
+        const runId = (box._renderRun = (box._renderRun || 0) + 1);
         const zt = box.querySelector('.pdfjs-zoom-t');
         if (zt) zt.textContent = `${Math.round(zoom * 100)}%`;
         // 가운데 정렬은 유지하면서 확대했을 때 왼쪽이 잘리지 않게 블록 배치 + 가로 스크롤
         pagesEl.classList.remove('flex', 'flex-col', 'items-center');
         pagesEl.style.overflowX = 'auto';
         pagesEl.style.scrollbarGutter = 'stable'; // 세로 스크롤 막대가 생겨도 폭이 줄어 그림이 다시 줄여지지(흐려지지) 않게
-        const gutterFix = (window.CSS && CSS.supports && CSS.supports('scrollbar-gutter', 'stable')) || !matchMedia('(pointer: fine)').matches ? 0 : 17;
+        const gutterFix = (window.CSS && CSS.supports && CSS.supports('scrollbar-gutter', 'stable')) || !(window.matchMedia && matchMedia('(pointer: fine)').matches) ? 0 : 17;
         const containerW = Math.max(280, Math.floor((pagesEl.clientWidth || 640) - 24 - gutterFix));
         // 두 번 그림(사용자 요청 2026-12-13 "선명도 10배 더 화소 높혀줘"):
         // 1) 먼저 화면 화소와 1:1로 빨리 그려 바로 보이게, 2) 이어서 가로세로 3.16배(화소 수 약 10배)로 다시 그려 바꿔 끼움.
         //    지금 보고 있는 쪽부터 바꿈. 핀치 확대해도 3배까지는 다시 그리지 않아도 또렷함. 아이폰 캔버스 한도 안에서만.
-        const pinch = Number(box.dataset.pinch || 1);
+        const pinch = 1;
         const dpr = Math.max(1, window.devicePixelRatio || 1);
         const SHARP = Math.sqrt(10);
         const total = pdf.numPages;
@@ -8913,8 +8917,13 @@
           if (box._renderRun !== runId) return false;
           const url = blob ? URL.createObjectURL(blob) : canvas.toDataURL('image/png');
           const prev = img._url;
+          if (img.src) { // 이미 보이는 그림은 새 그림을 다 풀어 둔 뒤 바꿔 끼움(깜빡임 없게)
+            const pre = new Image();
+            pre.src = url;
+            try { await pre.decode(); } catch (de) {}
+            if (box._renderRun !== runId) { if (url.startsWith('blob:')) URL.revokeObjectURL(url); return false; }
+          }
           img._url = url;
-          img.decoding = 'async';
           img.src = url;
           if (prev && prev !== url && prev.startsWith('blob:')) setTimeout(() => URL.revokeObjectURL(prev), 1500);
           img.dataset.px = String(canvas.width);
@@ -8953,23 +8962,7 @@
         statusEl.textContent = `총 ${total}페이지 · 고해상도로 표시됨`;
       }
 
-      // 폰에서 손가락으로 늘려 보면(핀치 확대) 멈춘 뒤 그 배율에 맞춰 PDF를 다시 또렷하게 그림
-      if (window.visualViewport) {
-        let pinchTimer = null;
-        window.visualViewport.addEventListener('resize', () => {
-          clearTimeout(pinchTimer);
-          pinchTimer = setTimeout(() => {
-            const sc = window.visualViewport.scale || 1;
-            const bucket = sc < 1.25 ? 1 : (sc < 1.75 ? 1.5 : (sc < 2.5 ? 2 : (sc < 3.5 ? 3 : 4)));
-            document.querySelectorAll('.pdfjs-inline-viewer').forEach(box => {
-              if (!box._pdf || Number(box.dataset.pinch || 1) >= bucket && bucket !== 1) return;
-              if (Number(box.dataset.pinch || 1) === bucket) return;
-              box.dataset.pinch = String(bucket);
-              if (box.offsetParent) pdfViewerRenderAll(box, box.dataset.proxyUrl);
-            });
-          }, 500);
-        });
-      }
+      // 핀치 확대 때 다시 그리던 코드는 뺌(사용자 요청 2026-12-14 "한 번 그리고, 한 번 고화질로 바뀌고 끝내야지"). 고화질 그림이 3배 확대까지 또렷함.
 
       document.getElementById('openExamViewerBtn').addEventListener('click', () => {
         const univId = document.getElementById('examUnivSelect').value;
@@ -13977,7 +13970,7 @@
   </script>
 <script>
 (function(){
-  var CLIENT_APP_VERSION = 'v200'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
+  var CLIENT_APP_VERSION = 'v201'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
   var reloaded = false;
   // 새 버전은 버튼 없이 저절로 바꿈 (사용자 요청 2026-12-13). 단, 작성 중에는 절대 새로고침하지 않음 (사용자 요청 2026-12-12).
   // 새 버전이 오면 기다렸다가, 입력 칸에 커서가 없고, 창(모달)이 다 닫혀 있고, AI가 만드는 중이 아니고,
