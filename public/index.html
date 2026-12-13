@@ -357,6 +357,7 @@
     #appMain .ap-check:focus-visible { outline: 2px solid var(--tint); outline-offset: 2px; }
     #appMain .ap-dday { flex: none; min-width: 54px; text-align: center; font-size: 12px; font-weight: 700; padding: 4px 8px; border-radius: 8px; background: #f5f5f7; color: #424245; font-variant-numeric: tabular-nums; }
     #appMain .ap-dday.is-near { background: var(--tint); color: #fff; }
+    @media (max-width: 639px) { #appMain .ap-row.tu-row { flex-wrap: wrap; } #appMain .ap-row.tu-row > button:first-child { flex-basis: 100%; } #appMain .ap-row.tu-row > .ap-tag { margin-right: auto; } }
     #appMain .ap-tag { flex: none; font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 7px; background: #f5f5f7; color: #424245; white-space: nowrap; }
     #appMain .ap-tag.is-ok { background: #e8f5ee; color: #1a7f4b; }
     #appMain .ap-tag.is-due { background: #fdecee; color: #c4122a; }
@@ -2364,14 +2365,14 @@
       <div class="grid lg:grid-cols-2 gap-5">
         <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm space-y-4">
           <h3 id="tuSetTitle" class="text-base font-bold text-slate-900">수업료 정하기</h3>
-          <form id="tuSettingForm" class="space-y-3">
+          <form id="tuSettingForm" class="space-y-3" novalidate>
             <div class="ap-seg" role="radiogroup" aria-label="받는 방식">
               <label><input type="radio" name="tuMode" value="month" checked /><span>월마다</span></label>
               <label><input type="radio" name="tuMode" value="count" /><span>횟수마다</span></label>
             </div>
             <div class="grid grid-cols-2 gap-2.5">
               <label class="space-y-1"><span class="block text-xs font-semibold text-slate-500">금액 (원)</span>
-                <input id="tuAmount" type="number" min="0" step="1000" inputmode="numeric" placeholder="예: 400000" class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-indigo-500" /></label>
+                <input id="tuAmount" type="number" min="0" step="1" inputmode="numeric" placeholder="예: 400000" class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-indigo-500" /></label>
               <label id="tuDayWrap" class="space-y-1"><span class="block text-xs font-semibold text-slate-500">매월 며칠에</span>
                 <input id="tuPayDay" type="number" min="1" max="31" inputmode="numeric" placeholder="예: 1" class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-indigo-500" /></label>
               <label id="tuCountWrap" class="space-y-1 hidden"><span class="block text-xs font-semibold text-slate-500">몇 번 수업마다</span>
@@ -6073,31 +6074,68 @@
       return out.sort((a, b) => String(a.c.nextDate).localeCompare(String(b.c.nextDate)));
     }
 
-    // 수업료: stu.tuition = { mode: 'month'|'count', amount, payDay, count }, stu.payments = [{ id, period, amount, paidAt }]
+    // 수업료: stu.tuition = { mode: 'month'|'count', amount, payDay, count, since }, stu.payments = [{ id, period, amount, paidAt }]
+    // 고친 점(사용자 요청 2026-12-13 "수강료 오류 많던데"): 31일 같은 날은 짧은 달엔 그달 마지막 날로, 지난달 안 받은 것도 이어서 알려 줌,
+    // 횟수마다는 받은 묶음 수 × 횟수에서 들은 수업을 빼서 남은 횟수를 셈(늦게 받아도 넘긴 수업이 사라지지 않음).
     function tuCfg(s) {
       const t = s && s.tuition;
       if (!t || !(Number(t.amount) > 0)) return null;
-      return { mode: t.mode === 'count' ? 'count' : 'month', amount: Math.round(Number(t.amount)), payDay: Math.min(31, Math.max(1, Number(t.payDay) || 1)), count: Math.min(40, Math.max(1, Number(t.count) || 4)) };
+      return { mode: t.mode === 'count' ? 'count' : 'month', amount: Math.round(Number(t.amount)), payDay: Math.min(31, Math.max(1, Number(t.payDay) || 1)), count: Math.min(40, Math.max(1, Number(t.count) || 4)), since: /^\d{4}-\d{2}-\d{2}$/.test(String(t.since || '')) ? String(t.since) : '' };
     }
     function tuMonthKey(d) { const x = d || new Date(); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}`; }
+    function tuMonthAdd(key, n) { const m = String(key).match(/^(\d{4})-(\d{2})$/); if (!m) return key; return tuMonthKey(new Date(Number(m[1]), Number(m[2]) - 1 + n, 1)); }
+    function tuMonthLabel(key) {
+      const m = String(key || '').match(/^(\d{4})-(\d{2})$/);
+      if (!m) return '';
+      return Number(m[1]) === new Date().getFullYear() ? `${Number(m[2])}월` : `${m[1]}년 ${Number(m[2])}월`;
+    }
+    function tuPayDayIn(cfg, d) { const x = d || new Date(); return Math.min(cfg.payDay, new Date(x.getFullYear(), x.getMonth() + 1, 0).getDate()); }
     function tuWon(n) { return (Number(n) || 0).toLocaleString('ko-KR') + '원'; }
+    function tuIsLesson(a) { return a && ['출석', '지각', '보강'].includes(a.status) && /^\d{4}-\d{2}-\d{2}/.test(String(a.date || '')); }
     function tuStatus(s) {
       const cfg = tuCfg(s);
       if (!cfg) return null;
-      const pays = Array.isArray(s.payments) ? s.payments : [];
+      const pays = Array.isArray(s.payments) ? s.payments.filter(x => x && typeof x === 'object') : [];
       const now = new Date();
       if (cfg.mode === 'month') {
-        const key = tuMonthKey(now);
-        const p = pays.find(x => x && x.period === key);
-        if (p) return { cfg, state: 'paid', text: `${apMd(p.paidAt)} 받음`, pay: p };
-        const due = now.getDate() >= cfg.payDay;
-        return { cfg, state: due ? 'due' : 'soon', text: due ? `${cfg.payDay}일부터 받을 차례` : `${now.getMonth() + 1}월 ${cfg.payDay}일 예정` };
+        const cur = tuMonthKey(now);
+        const paidKeys = new Set(pays.filter(x => /^\d{4}-\d{2}$/.test(String(x.period || ''))).map(x => x.period));
+        // 언제부터 셀지: 정한 날 → 없으면 가장 먼저 받은 달 → 없으면 이번 달 (예전 달을 지어내 밀렸다고 하지 않음)
+        let start = cfg.since ? cfg.since.slice(0, 7) : ([...paidKeys].sort()[0] || cur);
+        if (start > cur) start = cur;
+        if (start < tuMonthAdd(cur, -11)) start = tuMonthAdd(cur, -11);
+        const dayNow = tuPayDayIn(cfg, now);
+        const curDue = now.getDate() >= dayNow;
+        const owed = [];
+        for (let k = start; k <= cur; k = tuMonthAdd(k, 1)) {
+          if (paidKeys.has(k)) continue;
+          if (k < cur || curDue) owed.push(k);
+        }
+        if (owed.length) {
+          const text = owed.length === 1
+            ? (owed[0] === cur ? `${dayNow}일부터 받을 차례` : `${tuMonthLabel(owed[0])}분 아직 안 받음`)
+            : `${owed.length}달 밀림 · ${tuMonthLabel(owed[0])}분부터`;
+          return { cfg, state: 'due', text, owed, nextKey: owed[0], left: cfg.amount * owed.length };
+        }
+        if (paidKeys.has(cur)) {
+          const p = pays.filter(x => x.period === cur).sort((a, b) => String(b.paidAt).localeCompare(String(a.paidAt)))[0];
+          return { cfg, state: 'paid', text: `${apMd(p.paidAt)} 받음`, pay: p, owed, nextKey: tuMonthAdd(cur, 1), left: 0 };
+        }
+        return { cfg, state: 'soon', text: `${now.getMonth() + 1}월 ${dayNow}일 예정`, owed, nextKey: cur, left: cfg.amount };
       }
-      const last = pays.filter(x => x && x.period === 'count').map(x => String(x.paidAt || '')).sort().pop() || '';
-      const n = (s.attendance || []).filter(a => a && ['출석', '지각', '보강'].includes(a.status) && String(a.date) > last).length;
-      if (!last) return { cfg, state: 'due', text: `받은 기록 없음 · 수업 ${n}회` };
-      if (n >= cfg.count) return { cfg, state: 'due', text: `${cfg.count}회 다 됨 · 받을 차례`, n };
-      return { cfg, state: n >= cfg.count - 1 ? 'soon' : 'paid', text: `${n} / ${cfg.count}회 진행`, n };
+      const countPays = pays.filter(x => x.period === 'count');
+      const firstPaid = countPays.map(x => String(x.paidAt || '')).filter(Boolean).sort()[0] || '';
+      const anchor = cfg.since && (!firstPaid || cfg.since <= firstPaid) ? cfg.since : firstPaid;
+      const taken = (s.attendance || []).filter(a => tuIsLesson(a) && (!anchor || String(a.date).slice(0, 10) >= anchor)).length;
+      if (!countPays.length) {
+        return { cfg, state: 'due', text: taken ? `수업 ${taken}회 · 아직 안 받음` : `첫 ${cfg.count}회분 받을 차례`, n: taken, left: cfg.amount };
+      }
+      const remaining = countPays.length * cfg.count - taken;
+      if (remaining <= 0) {
+        const blocks = Math.max(1, Math.ceil(-remaining / cfg.count));
+        return { cfg, state: 'due', text: remaining < 0 ? `${-remaining}회 넘김 · 받을 차례` : `${cfg.count}회 다 됨 · 받을 차례`, n: taken, remaining, left: cfg.amount * blocks };
+      }
+      return { cfg, state: remaining <= 1 ? 'soon' : 'paid', text: `남은 수업 ${remaining}회`, n: taken, remaining, left: 0 };
     }
     function tuModeText(cfg) { return cfg.mode === 'month' ? `월 ${tuWon(cfg.amount)} · 매월 ${cfg.payDay}일` : `${cfg.count}회마다 ${tuWon(cfg.amount)}`; }
     function renderTuitionTab() {
@@ -6113,13 +6151,12 @@
         const st = tuStatus(s);
         (Array.isArray(s.payments) ? s.payments : []).forEach(p => { if (p && String(p.paidAt || '').startsWith(key)) got += Number(p.amount) || 0; });
         if (!st) return;
-        if (st.cfg.mode === 'month') expect += st.cfg.amount;
-        else if (st.state === 'due') expect += st.cfg.amount;
+        expect += Number(st.left) || 0;
         if (st.state === 'due') owe++;
       });
       const sum = document.getElementById('tuSummary');
-      if (sum) sum.innerHTML = `<div><dt>받을 금액</dt><dd>${tuWon(expect)}</dd></div>
-        <div class="is-in"><dt>받은 금액</dt><dd>${tuWon(got)}</dd></div>
+      if (sum) sum.innerHTML = `<div><dt>아직 받을 금액</dt><dd>${tuWon(expect)}</dd></div>
+        <div class="is-in"><dt>이번 달 받은 금액</dt><dd>${tuWon(got)}</dd></div>
         <div class="${owe ? 'is-out' : ''}"><dt>받을 차례</dt><dd>${owe}명</dd></div>`;
       if (!students.length) { listEl.innerHTML = '<p class="text-center py-6 text-sm text-slate-400">먼저 학생을 추가해 주세요.</p>'; }
       else {
@@ -6131,14 +6168,14 @@
               <button type="button" data-tu-set="${escapeHtml(s.id)}" class="shrink-0 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold">정하기</button>
             </div>`;
           const tag = st.state === 'paid' ? 'is-ok' : (st.state === 'due' ? 'is-due' : 'is-soon');
-          return `<div class="ap-row ${active ? 'is-next' : ''}">
+          return `<div class="ap-row tu-row ${active ? 'is-next' : ''}">
               <button type="button" data-tu-set="${escapeHtml(s.id)}" class="flex-1 min-w-0 text-left">
                 <div class="ap-row-t truncate">${escapeHtml(s.name)}</div>
                 <div class="ap-row-sub">${escapeHtml(tuModeText(st.cfg))}</div>
               </button>
               <span class="ap-tag ${tag}">${escapeHtml(st.text)}</span>
               ${st.state === 'due' ? `<button type="button" data-tu-sms="${escapeHtml(s.id)}" class="shrink-0 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold">안내 문자</button>` : ''}
-              ${st.cfg.mode === 'month' && st.state === 'paid'
+              ${st.cfg.mode === 'month' && st.state === 'paid' && !st.owed.length
                 ? `<button type="button" data-tu-undo="${escapeHtml(s.id)}" class="shrink-0 px-2.5 py-1.5 rounded-lg text-slate-500 hover:bg-slate-100 text-xs font-semibold">되돌리기</button>`
                 : `<button type="button" data-tu-pay="${escapeHtml(s.id)}" class="shrink-0 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold">받음</button>`}
             </div>`;
@@ -6152,7 +6189,10 @@
       const form = document.getElementById('tuSettingForm');
       if (setTitle) setTitle.textContent = stu ? `${stu.name} 학생 수업료 정하기` : '수업료 정하기';
       if (histTitle) histTitle.textContent = stu ? `${stu.name} 학생 받은 기록` : '받은 기록';
-      if (form) {
+      if (form && (form.dataset.sid !== String((stu && stu.id) || '') || form.dataset.fresh === '1')) {
+        // 고른 학생이 바뀌었거나 방금 저장했을 때만 칸을 다시 채움 (적던 금액이 '받음' 누를 때 지워지지 않게)
+        form.dataset.sid = String((stu && stu.id) || '');
+        form.dataset.fresh = '';
         const t = (stu && stu.tuition) || {};
         const mode = t.mode === 'count' ? 'count' : 'month';
         form.querySelectorAll('input[name="tuMode"]').forEach(r => { r.checked = r.value === mode; });
@@ -6164,7 +6204,7 @@
       if (hist) {
         const pays = stu ? [...(Array.isArray(stu.payments) ? stu.payments : [])].sort((a, b) => String(b.paidAt).localeCompare(String(a.paidAt))) : [];
         hist.innerHTML = pays.length ? `<div class="ap-rows">${pays.slice(0, 24).map(p => `<div class="ap-row">
-            <div class="flex-1 min-w-0"><div class="ap-row-t">${tuWon(p.amount)}</div><div class="ap-row-sub">${apMd(p.paidAt)} 받음 · ${p.period === 'count' ? '횟수 묶음' : `${Number(String(p.period).slice(5)) || ''}월분`}</div></div>
+            <div class="flex-1 min-w-0"><div class="ap-row-t">${tuWon(p.amount)}</div><div class="ap-row-sub">${apMd(p.paidAt)} 받음 · ${p.period === 'count' ? '횟수 묶음' : `${tuMonthLabel(p.period)}분`}</div></div>
             <button type="button" data-tu-del="${escapeHtml(p.id)}" class="shrink-0 p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50" title="삭제" aria-label="삭제"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
           </div>`).join('')}</div>` : `<p class="text-center py-6 text-sm text-slate-400">${stu ? '아직 받은 기록이 없어요.' : '먼저 학생을 추가해 주세요.'}</p>`;
       }
@@ -6185,12 +6225,13 @@
       if (cfg.mode === 'count' && st && st.state !== 'due' && !confirm(`아직 ${cfg.count}회가 다 되지 않았어요. 지금 받음으로 적고 횟수를 처음부터 다시 셀까요?`)) return;
       if (!Array.isArray(s.payments)) s.payments = [];
       const today = tdLocalDate(new Date());
-      const period = cfg.mode === 'month' ? tuMonthKey(new Date()) : 'count';
+      const period = cfg.mode === 'month' ? ((st && st.nextKey) || tuMonthKey(new Date())) : 'count';
       if (cfg.mode === 'month' && s.payments.some(p => p.period === period)) return;
+      if (cfg.mode === 'count' && !cfg.since && !s.payments.some(p => p && p.period === 'count')) s.tuition.since = today;
       s.payments.push({ id: 'pay-' + Date.now(), period, amount: cfg.amount, paidAt: today });
       saveState();
       renderTuitionTab();
-      showToast(`${s.name} 학생 수업료 ${tuWon(cfg.amount)}을 받음으로 적었어요.`, 'success');
+      showToast(`${s.name} 학생 ${cfg.mode === 'month' ? tuMonthLabel(period) + '분 ' : ''}수업료 ${tuWon(cfg.amount)}을 받음으로 적었어요.`, 'success');
     }
     function tuSms(sid) {
       const s = (state.students || []).find(x => x.id === sid);
@@ -6198,8 +6239,13 @@
       if (!s || !cfg) return;
       tdSelectStudent(s.id);
       switchTab('sms');
+      const st = tuStatus(s);
+      const owed = (st && st.owed && st.owed.length) ? st.owed : [tuMonthKey(new Date())];
+      const monthText = owed.length > 1
+        ? `${tuMonthLabel(owed[0])}부터 ${tuMonthLabel(owed[owed.length - 1])}까지 ${owed.length}달 수업료 ${tuWon(cfg.amount * owed.length)}`
+        : `${tuMonthLabel(owed[0])} 수업료 ${tuWon(cfg.amount)}`;
       const body = cfg.mode === 'month'
-        ? `안녕하세요, ${s.name} 학생 과외 선생님입니다.\n${new Date().getMonth() + 1}월 수업료 ${tuWon(cfg.amount)} 안내드립니다.\n편하실 때 보내 주시면 감사하겠습니다.`
+        ? `안녕하세요, ${s.name} 학생 과외 선생님입니다.\n${monthText} 안내드립니다.\n편하실 때 보내 주시면 감사하겠습니다.`
         : `안녕하세요, ${s.name} 학생 과외 선생님입니다.\n${cfg.count}회 수업을 모두 마쳐서 다음 ${cfg.count}회 수업료 ${tuWon(cfg.amount)} 안내드립니다.\n편하실 때 보내 주시면 감사하겠습니다.`;
       const el = document.getElementById('smsBodyInput');
       if (el) { el.value = body; el.dispatchEvent(new Event('input', { bubbles: true })); }
@@ -6281,13 +6327,21 @@
         const mode = (document.querySelector('#tuSettingForm input[name="tuMode"]:checked') || {}).value === 'count' ? 'count' : 'month';
         const amount = Math.round(Number(document.getElementById('tuAmount').value));
         if (!(amount > 0)) { showToast('금액을 넣어 주세요.', 'warning'); return; }
+        const prevT = stu.tuition || {};
+        const payDayRaw = Number(document.getElementById('tuPayDay').value);
+        const countRaw = Number(document.getElementById('tuCount').value);
+        if (mode === 'month' && document.getElementById('tuPayDay').value && !(payDayRaw >= 1 && payDayRaw <= 31)) { showToast('받는 날은 1일부터 31일 사이로 넣어 주세요.', 'warning'); return; }
+        if (mode === 'count' && document.getElementById('tuCount').value && !(countRaw >= 1 && countRaw <= 40)) { showToast('수업 횟수는 1회부터 40회 사이로 넣어 주세요.', 'warning'); return; }
         stu.tuition = {
+          since: (prevT.mode === mode && prevT.since) ? prevT.since : tdLocalDate(new Date()),
           mode,
           amount,
           payDay: Math.min(31, Math.max(1, Number(document.getElementById('tuPayDay').value) || 1)),
           count: Math.min(40, Math.max(1, Number(document.getElementById('tuCount').value) || 4))
         };
         saveState();
+        const f = document.getElementById('tuSettingForm');
+        if (f) f.dataset.fresh = '1';
         renderTuitionTab();
         showToast(`${stu.name} 학생 수업료를 저장했어요.`, 'success');
       });
