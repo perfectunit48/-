@@ -762,7 +762,7 @@
   </style>
   <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-2857484634759539" crossorigin="anonymous"></script>
   <!-- 미리 만든 Tailwind CSS (tools/build-css.sh). 예전 CDN처럼 head 맨 끝에 둬서 기존 스타일 우선순위 유지 -->
-  <link rel="stylesheet" href="/app.css?v=1b19b7964d" />
+  <link rel="stylesheet" href="/app.css?v=84f8ceb87f" />
 </head>
 <body class="min-h-screen flex flex-col" style="word-break:keep-all;overflow-wrap:break-word;">
 <div id="iosInAppBanner" class="hidden fixed top-0 inset-x-0 z-[120] bg-amber-50 border-b border-amber-300 px-3 py-2 text-xs text-amber-950 flex items-center justify-between gap-2 shadow-sm">
@@ -2383,7 +2383,7 @@
                 <input id="tuAmount" type="number" min="0" step="1" inputmode="numeric" placeholder="예: 400000" class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-indigo-500" /></label>
               <label id="tuDayWrap" class="space-y-1"><span class="block text-xs font-semibold text-slate-500">매월 며칠에</span>
                 <input id="tuPayDay" type="number" min="1" max="31" inputmode="numeric" placeholder="예: 1" class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-indigo-500" /></label>
-              <label id="tuCountWrap" class="space-y-1 hidden"><span class="block text-xs font-semibold text-slate-500">몇 번 수업마다</span>
+              <label id="tuCountWrap" class="space-y-1 hidden"><span class="block text-xs font-semibold text-slate-500">이 금액이 몇 회 수업 값인지</span>
                 <input id="tuCount" type="number" min="1" max="40" inputmode="numeric" placeholder="예: 8" class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-indigo-500" /></label>
             </div>
             <p id="tuModeHint" class="text-xs text-slate-500">달이 바뀌면 새로 받을 차례가 돼요.</p>
@@ -6140,21 +6140,28 @@
         }
         return { cfg, state: 'soon', text: `${now.getMonth() + 1}월 ${dayNow}일 예정`, owed, nextKey: cur, left: cfg.amount };
       }
+      // 횟수마다(사용자 요청 2026-12-13 "수업을 더 했는데 수업료를 더 못 받게 되어있는게 어딨어"):
+      // 1회 값 = 금액 ÷ 횟수. 받은 수업 수(받은 기록마다 lessons, 예전 기록은 정한 횟수)보다 더 한 수업은 1회 값 × 더 한 횟수만큼 받을 돈이 쌓임.
       const countPays = pays.filter(x => x.period === 'count');
       const firstPaid = countPays.map(x => String(x.paidAt || '')).filter(Boolean).sort()[0] || '';
       const anchor = cfg.since && (!firstPaid || cfg.since <= firstPaid) ? cfg.since : firstPaid;
       const taken = (s.attendance || []).filter(a => tuIsLesson(a) && (!anchor || String(a.date).slice(0, 10) >= anchor)).length;
+      const unit = cfg.amount / cfg.count;
+      const paidLessons = countPays.reduce((n, p) => n + (Number(p.lessons) > 0 ? Math.round(Number(p.lessons)) : cfg.count), 0);
+      const over = taken - paidLessons;
+      if (over > 0) {
+        return { cfg, state: 'due', text: `수업 ${over}회분 아직 안 받음`, n: taken, over, remaining: 0, left: Math.round(unit * over) };
+      }
       if (!countPays.length) {
-        return { cfg, state: 'due', text: taken ? `수업 ${taken}회 · 아직 안 받음` : `첫 ${cfg.count}회분 받을 차례`, n: taken, left: cfg.amount };
+        return { cfg, state: 'soon', text: '아직 수업 전', n: taken, over: 0, remaining: 0, left: 0 };
       }
-      const remaining = countPays.length * cfg.count - taken;
-      if (remaining <= 0) {
-        const blocks = Math.max(1, Math.ceil(-remaining / cfg.count));
-        return { cfg, state: 'due', text: remaining < 0 ? `${-remaining}회 넘김 · 받을 차례` : `${cfg.count}회 다 됨 · 받을 차례`, n: taken, remaining, left: cfg.amount * blocks };
+      const remaining = -over;
+      if (remaining === 0) {
+        return { cfg, state: 'soon', text: '받은 수업 다 함 · 다음 수업부터 쌓임', n: taken, over: 0, remaining: 0, left: 0 };
       }
-      return { cfg, state: remaining <= 1 ? 'soon' : 'paid', text: `남은 수업 ${remaining}회`, n: taken, remaining, left: 0 };
+      return { cfg, state: remaining <= 1 ? 'soon' : 'paid', text: `미리 받은 수업 ${remaining}회 남음`, n: taken, over: 0, remaining, left: 0 };
     }
-    function tuModeText(cfg) { return cfg.mode === 'month' ? `월 ${tuWon(cfg.amount)} · 매월 ${cfg.payDay}일` : `${cfg.count}회마다 ${tuWon(cfg.amount)}`; }
+    function tuModeText(cfg) { return cfg.mode === 'month' ? `월 ${tuWon(cfg.amount)} · 매월 ${cfg.payDay}일` : `${cfg.count}회 ${tuWon(cfg.amount)} · 1회 ${tuWon(Math.round(cfg.amount / cfg.count))}`; }
     function renderTuitionTab() {
       const listEl = document.getElementById('tuStudentList');
       if (!listEl) return;
@@ -6221,7 +6228,7 @@
       if (hist) {
         const pays = stu ? [...(Array.isArray(stu.payments) ? stu.payments : [])].sort((a, b) => String(b.paidAt).localeCompare(String(a.paidAt))) : [];
         hist.innerHTML = pays.length ? `<div class="ap-rows">${pays.slice(0, 24).map(p => `<div class="ap-row">
-            <div class="flex-1 min-w-0"><div class="ap-row-t">${tuWon(p.amount)}</div><div class="ap-row-sub">${apMd(p.paidAt)} 받음 · ${p.period === 'count' ? '횟수 묶음' : `${tuMonthLabel(p.period)}분`}</div></div>
+            <div class="flex-1 min-w-0"><div class="ap-row-t">${tuWon(p.amount)}</div><div class="ap-row-sub">${apMd(p.paidAt)} 받음 · ${p.period === 'count' ? `수업 ${Number(p.lessons) > 0 ? Math.round(Number(p.lessons)) : (tuCfg(stu) ? tuCfg(stu).count : '')}회분` : `${tuMonthLabel(p.period)}분`}</div></div>
             <button type="button" data-tu-del="${escapeHtml(p.id)}" class="shrink-0 p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50" title="삭제" aria-label="삭제"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
           </div>`).join('')}</div>` : `<p class="text-center py-6 text-sm text-slate-400">${stu ? '아직 받은 기록이 없어요.' : '먼저 학생을 추가해 주세요.'}</p>`;
       }
@@ -6232,23 +6239,67 @@
       const dw = document.getElementById('tuDayWrap'), cw = document.getElementById('tuCountWrap'), hint = document.getElementById('tuModeHint');
       if (dw) dw.classList.toggle('hidden', isCount);
       if (cw) cw.classList.toggle('hidden', !isCount);
-      if (hint) hint.textContent = isCount ? '출결에 출석·지각·보강으로 적은 수업을 세요. 받은 날 다음 수업부터 다시 세요.' : '달이 바뀌면 새로 받을 차례가 돼요.';
+      if (hint) hint.textContent = isCount ? '출결에 출석·지각·보강으로 적은 수업을 세요. 수업할 때마다 1회 값(금액 ÷ 횟수)이 받을 돈에 쌓여요.' : '달이 바뀌면 새로 받을 차례가 돼요.';
     }
-    function tuMarkPaid(sid) {
+    // 앱 안 확인 창 (브라우저 confirm 대신: 설치한 앱·미리보기에서도 막히지 않음)
+    function appConfirm(message, okLabel = '확인') {
+      return new Promise(resolve => {
+        const wrap = document.createElement('div');
+        wrap.setAttribute('role', 'dialog');
+        wrap.setAttribute('aria-modal', 'true');
+        wrap.style.cssText = 'position:fixed;inset:0;z-index:10050;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(15,23,42,.45)';
+        const box = document.createElement('div');
+        box.style.cssText = 'width:100%;max-width:360px;background:#fff;border-radius:18px;box-shadow:0 20px 50px rgba(15,23,42,.25);padding:20px';
+        const msg = document.createElement('p');
+        msg.style.cssText = 'margin:0 0 16px;font-size:15px;line-height:1.55;color:#0f172a;font-weight:600;word-break:keep-all';
+        msg.textContent = message;
+        const row = document.createElement('div');
+        row.style.cssText = 'display:flex;gap:8px;justify-content:flex-end';
+        const mk = (label, primary) => {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.textContent = label;
+          b.style.cssText = 'min-height:42px;padding:0 16px;border-radius:12px;font-size:14px;font-weight:700;border:1px solid ' + (primary ? '#7c3aed;background:#7c3aed;color:#fff' : '#e2e8f0;background:#fff;color:#334155');
+          return b;
+        };
+        const no = mk('취소', false), yes = mk(okLabel, true);
+        row.append(no, yes); box.append(msg, row); wrap.append(box);
+        const done = v => { document.removeEventListener('keydown', onKey, true); wrap.remove(); resolve(v); };
+        const onKey = e => { if (e.key === 'Escape') { e.preventDefault(); done(false); } };
+        no.addEventListener('click', () => done(false));
+        yes.addEventListener('click', () => done(true));
+        wrap.addEventListener('click', e => { if (e.target === wrap) done(false); });
+        document.addEventListener('keydown', onKey, true);
+        document.body.appendChild(wrap);
+        yes.focus();
+      });
+    }
+    async function tuMarkPaid(sid) {
       const s = (state.students || []).find(x => x.id === sid);
       const cfg = tuCfg(s);
       if (!s || !cfg) return;
       const st = tuStatus(s);
-      if (cfg.mode === 'count' && st && st.state !== 'due' && !confirm(`아직 ${cfg.count}회가 다 되지 않았어요. 지금 받음으로 적고 횟수를 처음부터 다시 셀까요?`)) return;
       if (!Array.isArray(s.payments)) s.payments = [];
       const today = tdLocalDate(new Date());
-      const period = cfg.mode === 'month' ? ((st && st.nextKey) || tuMonthKey(new Date())) : 'count';
-      if (cfg.mode === 'month' && s.payments.some(p => p.period === period)) return;
-      if (cfg.mode === 'count' && !cfg.since && !s.payments.some(p => p && p.period === 'count')) s.tuition.since = today;
+      if (cfg.mode === 'count') {
+        // 더 한 수업이 있으면 그 횟수만큼(1회 값 × 횟수), 없으면 다음 묶음을 미리 받은 걸로 적음
+        const over = (st && st.over) || 0;
+        const lessons = over > 0 ? over : cfg.count;
+        const amount = over > 0 ? st.left : cfg.amount;
+        if (over <= 0 && !(await appConfirm(`더 한 수업이 없어요. 다음 ${cfg.count}회분 ${tuWon(cfg.amount)}을 미리 받은 걸로 적을까요?`, '미리 받음'))) return;
+        if (!cfg.since && !s.payments.some(p => p && p.period === 'count')) s.tuition.since = today;
+        s.payments.push({ id: 'pay-' + Date.now(), period: 'count', lessons, amount, paidAt: today });
+        saveState();
+        renderTuitionTab();
+        showToast(`${s.name} 학생 수업 ${lessons}회분 ${tuWon(amount)}을 받음으로 적었어요.`, 'success');
+        return;
+      }
+      const period = (st && st.nextKey) || tuMonthKey(new Date());
+      if (s.payments.some(p => p.period === period)) return;
       s.payments.push({ id: 'pay-' + Date.now(), period, amount: cfg.amount, paidAt: today });
       saveState();
       renderTuitionTab();
-      showToast(`${s.name} 학생 ${cfg.mode === 'month' ? tuMonthLabel(period) + '분 ' : ''}수업료 ${tuWon(cfg.amount)}을 받음으로 적었어요.`, 'success');
+      showToast(`${s.name} 학생 ${tuMonthLabel(period)}분 수업료 ${tuWon(cfg.amount)}을 받음으로 적었어요.`, 'success');
     }
     function tuSms(sid) {
       const s = (state.students || []).find(x => x.id === sid);
@@ -6263,7 +6314,9 @@
         : `${tuMonthLabel(owed[0])} 수업료 ${tuWon(cfg.amount)}`;
       const body = cfg.mode === 'month'
         ? `안녕하세요, ${s.name} 학생 과외 선생님입니다.\n${monthText} 안내드립니다.\n편하실 때 보내 주시면 감사하겠습니다.`
-        : `안녕하세요, ${s.name} 학생 과외 선생님입니다.\n${cfg.count}회 수업을 모두 마쳐서 다음 ${cfg.count}회 수업료 ${tuWon(cfg.amount)} 안내드립니다.\n편하실 때 보내 주시면 감사하겠습니다.`;
+        : (st && st.over > 0
+          ? `안녕하세요, ${s.name} 학생 과외 선생님입니다.\n수업 ${st.over}회분 수업료 ${tuWon(st.left)}(1회 ${tuWon(Math.round(cfg.amount / cfg.count))}) 안내드립니다.\n편하실 때 보내 주시면 감사하겠습니다.`
+          : `안녕하세요, ${s.name} 학생 과외 선생님입니다.\n다음 ${cfg.count}회 수업료 ${tuWon(cfg.amount)} 안내드립니다.\n편하실 때 보내 주시면 감사하겠습니다.`);
       const el = document.getElementById('smsBodyInput');
       if (el) { el.value = body; el.dispatchEvent(new Event('input', { bubbles: true })); }
       if (typeof updateSmsLinkAndCount === 'function') updateSmsLinkAndCount();
@@ -6362,7 +6415,7 @@
         renderTuitionTab();
         showToast(`${stu.name} 학생 수업료를 저장했어요.`, 'success');
       });
-      document.getElementById('tab-tuition')?.addEventListener('click', (e) => {
+      document.getElementById('tab-tuition')?.addEventListener('click', async (e) => {
         const b = e.target.closest('[data-tu-set],[data-tu-pay],[data-tu-undo],[data-tu-sms],[data-tu-del]');
         if (!b) return;
         if (b.dataset.tuSet) { tdSelectStudent(b.dataset.tuSet); renderTuitionTab(); const f = document.getElementById('tuAmount'); if (f) f.focus(); return; }
@@ -6370,14 +6423,14 @@
         if (b.dataset.tuSms) { tuSms(b.dataset.tuSms); return; }
         if (b.dataset.tuUndo) {
           const s = (state.students || []).find(x => x.id === b.dataset.tuUndo);
-          if (!s || !Array.isArray(s.payments) || !confirm(`${s.name} 학생 이번 달 받음 표시를 지울까요?`)) return;
+          if (!s || !Array.isArray(s.payments) || !(await appConfirm(`${s.name} 학생 이번 달 받음 표시를 지울까요?`, '지우기'))) return;
           const key = tuMonthKey(new Date());
           s.payments = s.payments.filter(p => p.period !== key);
           saveState(); renderTuitionTab(); return;
         }
         if (b.dataset.tuDel) {
           const s = getActiveStudent();
-          if (!s || !Array.isArray(s.payments) || !confirm('이 받은 기록을 지울까요?')) return;
+          if (!s || !Array.isArray(s.payments) || !(await appConfirm('이 받은 기록을 지울까요?', '지우기'))) return;
           s.payments = s.payments.filter(p => p.id !== b.dataset.tuDel);
           saveState(); renderTuitionTab();
         }
@@ -8781,31 +8834,141 @@
             box._pdfTask = loadingTask; // 대체 주소로 바꿀 때 이전 다운로드를 끊어 같은 PDF를 두 번 받지 않게 (Render 대역폭)
             const pdf = await loadingTask.promise;
             if (box.dataset.proxyUrl !== proxyUrl) continue; // 이미 다른 주소로 전환된 뷰어
-            const total = pdf.numPages;
-            const containerW = Math.max(280, (pagesEl.clientWidth || 640) - 24);
-            const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
-            for (let pNum = 1; pNum <= total; pNum++) {
-              statusEl.textContent = `전체 페이지 불러오는 중 (${pNum}/${total})...`;
-              const page = await pdf.getPage(pNum);
-              const baseVp = page.getViewport({ scale: 1 });
-              const scale = Math.min(1.8, containerW / baseVp.width);
-              const vp = page.getViewport({ scale: scale * dpr });
-              const canvas = document.createElement('canvas');
-              canvas.width = vp.width;
-              canvas.height = vp.height;
-              canvas.style.width = `${Math.round(vp.width / dpr)}px`;
-              canvas.style.height = `${Math.round(vp.height / dpr)}px`;
-              canvas.className = 'bg-white shadow-sm rounded border border-slate-200 max-w-full';
-              await page.render({ canvasContext: canvas.getContext('2d'), viewport: vp }).promise;
-              pagesEl.appendChild(canvas);
-            }
-            statusEl.textContent = `총 ${total}페이지 전체 표시 완료`;
+            box._pdf = pdf;
+            pdfViewerAddZoom(box);
+            await pdfViewerRenderAll(box, proxyUrl);
           } catch (err) {
             if (box.dataset.proxyUrl !== proxyUrl) continue; // 대체 주소로 전환하며 일부러 끊은 다운로드
             statusEl.textContent = '미리보기를 불러오지 못했습니다. 상단 [PDF 열기 · 받기] 버튼을 눌러 주세요.';
             recordDebugLog('ERROR', 'PDF 미리보기', err && err.message ? err.message : String(err));
           }
         }
+      }
+
+      // PDF 미리보기를 선명하게(사용자 요청 2026-12-13 "국어 기출 pdf가 너무 해상도가 안좋아"):
+      // 화면 화소와 1:1로(핀치 확대하면 그 배율로 다시) 그리고(아이폰 캔버스 한도 안에서), 확대하면 그 크기로 다시 그림. 그린 그림은 PNG로 바꿔 캔버스 메모리를 비움.
+      const PDF_ZOOMS = [1, 1.5, 2, 3];
+      function pdfViewerAddZoom(box) {
+        if (box.querySelector('.pdfjs-zoom')) return;
+        const bar = box.querySelector('.pdfjs-status') && box.querySelector('.pdfjs-status').parentElement;
+        if (!bar) return;
+        bar.classList.add('gap-2');
+        const z = document.createElement('div');
+        z.className = 'pdfjs-zoom flex items-center gap-1 shrink-0';
+        z.innerHTML = '<button type="button" data-z="-1" class="w-7 h-7 rounded-lg border border-slate-300 bg-white text-slate-700 font-bold" aria-label="작게">−</button>'
+          + '<span class="pdfjs-zoom-t w-11 text-center font-semibold text-slate-600">100%</span>'
+          + '<button type="button" data-z="1" class="w-7 h-7 rounded-lg border border-slate-300 bg-white text-slate-700 font-bold" aria-label="크게">+</button>';
+        bar.appendChild(z);
+        z.addEventListener('click', (e) => {
+          const b = e.target.closest('[data-z]');
+          if (!b || !box._pdf) return;
+          const cur = PDF_ZOOMS.indexOf(Number(box.dataset.zoom || 1));
+          const next = Math.min(PDF_ZOOMS.length - 1, Math.max(0, (cur < 0 ? 0 : cur) + Number(b.dataset.z)));
+          if (PDF_ZOOMS[next] === Number(box.dataset.zoom || 1)) return;
+          box.dataset.zoom = String(PDF_ZOOMS[next]);
+          pdfViewerRenderAll(box, box.dataset.proxyUrl);
+        });
+      }
+      async function pdfViewerRenderAll(box, proxyUrl) {
+        const pdf = box._pdf;
+        const statusEl = box.querySelector('.pdfjs-status');
+        const pagesEl = box.querySelector('.pdfjs-pages');
+        if (!pdf || !pagesEl) return;
+        const runId = (box._renderRun = (box._renderRun || 0) + 1);
+        const zoom = Number(box.dataset.zoom || 1);
+        const zt = box.querySelector('.pdfjs-zoom-t');
+        if (zt) zt.textContent = `${Math.round(zoom * 100)}%`;
+        // 가운데 정렬은 유지하면서 확대했을 때 왼쪽이 잘리지 않게 블록 배치 + 가로 스크롤
+        pagesEl.classList.remove('flex', 'flex-col', 'items-center');
+        pagesEl.style.overflowX = 'auto';
+        pagesEl.style.scrollbarGutter = 'stable'; // 세로 스크롤 막대가 생겨도 폭이 줄어 그림이 다시 줄여지지(흐려지지) 않게
+        const gutterFix = (window.CSS && CSS.supports && CSS.supports('scrollbar-gutter', 'stable')) || !matchMedia('(pointer: fine)').matches ? 0 : 17;
+        const containerW = Math.max(280, Math.floor((pagesEl.clientWidth || 640) - 24 - gutterFix));
+        // 두 번 그림(사용자 요청 2026-12-13 "선명도 10배 더 화소 높혀줘"):
+        // 1) 먼저 화면 화소와 1:1로 빨리 그려 바로 보이게, 2) 이어서 가로세로 3.16배(화소 수 약 10배)로 다시 그려 바꿔 끼움.
+        //    지금 보고 있는 쪽부터 바꿈. 핀치 확대해도 3배까지는 다시 그리지 않아도 또렷함. 아이폰 캔버스 한도 안에서만.
+        const pinch = Number(box.dataset.pinch || 1);
+        const dpr = Math.max(1, window.devicePixelRatio || 1);
+        const SHARP = Math.sqrt(10);
+        const total = pdf.numPages;
+        const keepTop = pagesEl.scrollTop / Math.max(1, pagesEl.scrollHeight);
+        const canvas = document.createElement('canvas');
+        const MAX_PX = 16000000; // 아이폰 캔버스 한도(1,677만 화소)보다 작게
+        const cssW = Math.round(containerW * zoom);
+        const drawPage = async (pNum, density, img) => {
+          const page = await pdf.getPage(pNum);
+          const baseVp = page.getViewport({ scale: 1 });
+          let pxScale = (cssW / baseVp.width) * density;
+          const area = baseVp.width * baseVp.height * pxScale * pxScale;
+          if (area > MAX_PX) pxScale *= Math.sqrt(MAX_PX / area);
+          const vp = page.getViewport({ scale: pxScale });
+          canvas.width = Math.floor(vp.width);
+          canvas.height = Math.floor(vp.height);
+          const ctx = canvas.getContext('2d');
+          ctx.fillStyle = '#fff';
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          await page.render({ canvasContext: ctx, viewport: vp }).promise;
+          if (box._renderRun !== runId) return false;
+          const blob = await new Promise(r => canvas.toBlob(r, 'image/png'));
+          if (box._renderRun !== runId) return false;
+          const url = blob ? URL.createObjectURL(blob) : canvas.toDataURL('image/png');
+          const prev = img._url;
+          img._url = url;
+          img.decoding = 'async';
+          img.src = url;
+          if (prev && prev !== url && prev.startsWith('blob:')) setTimeout(() => URL.revokeObjectURL(prev), 1500);
+          img.dataset.px = String(canvas.width);
+          return true;
+        };
+        const old = Array.from(pagesEl.querySelectorAll('img.pdfjs-page'));
+        const imgs = [];
+        for (let pNum = 1; pNum <= total; pNum++) {
+          if (box._renderRun !== runId || box.dataset.proxyUrl !== proxyUrl) return; // 그사이 확대 단계를 바꾸거나 다른 PDF로 바뀜
+          statusEl.textContent = `그리는 중 (${pNum}/${total})...`;
+          const img = old[pNum - 1] || document.createElement('img');
+          img.alt = `${pNum}쪽`;
+          img.className = 'pdfjs-page block bg-white shadow-sm rounded border border-slate-200';
+          img.style.width = `${cssW}px`;
+          img.style.maxWidth = 'none';
+          img.style.filter = 'contrast(1.18)'; // 글자 가장자리의 회색을 짙게 해 또렷하게
+          img.style.height = 'auto';
+          img.style.margin = '0 auto 12px';
+          if (!(await drawPage(pNum, dpr * pinch, img))) return;
+          if (!img.parentNode) pagesEl.appendChild(img);
+          imgs.push(img);
+          if (pNum === 1 && old.length) pagesEl.scrollTop = keepTop * pagesEl.scrollHeight;
+        }
+        old.slice(total).forEach(x => { if (x._url && x._url.startsWith('blob:')) URL.revokeObjectURL(x._url); x.remove(); });
+        // 2) 고해상도로 바꿔 끼우기: 지금 화면에 보이는 쪽부터
+        let first = 0;
+        imgs.forEach((im, i) => { if (im.offsetTop <= pagesEl.scrollTop + 40) first = i; });
+        const order = imgs.map((_, i) => i).sort((x, y) => Math.abs(x - first) - Math.abs(y - first) || x - y);
+        let n = 0;
+        for (const i of order) {
+          if (box._renderRun !== runId || box.dataset.proxyUrl !== proxyUrl) return;
+          statusEl.textContent = `더 선명하게 바꾸는 중 (${++n}/${total})...`;
+          if (!(await drawPage(i + 1, dpr * SHARP * pinch, imgs[i]))) return;
+        }
+        canvas.width = canvas.height = 0; // 캔버스 메모리 비움
+        statusEl.textContent = `총 ${total}페이지 · 고해상도로 표시됨`;
+      }
+
+      // 폰에서 손가락으로 늘려 보면(핀치 확대) 멈춘 뒤 그 배율에 맞춰 PDF를 다시 또렷하게 그림
+      if (window.visualViewport) {
+        let pinchTimer = null;
+        window.visualViewport.addEventListener('resize', () => {
+          clearTimeout(pinchTimer);
+          pinchTimer = setTimeout(() => {
+            const sc = window.visualViewport.scale || 1;
+            const bucket = sc < 1.25 ? 1 : (sc < 1.75 ? 1.5 : (sc < 2.5 ? 2 : (sc < 3.5 ? 3 : 4)));
+            document.querySelectorAll('.pdfjs-inline-viewer').forEach(box => {
+              if (!box._pdf || Number(box.dataset.pinch || 1) >= bucket && bucket !== 1) return;
+              if (Number(box.dataset.pinch || 1) === bucket) return;
+              box.dataset.pinch = String(bucket);
+              if (box.offsetParent) pdfViewerRenderAll(box, box.dataset.proxyUrl);
+            });
+          }, 500);
+        });
       }
 
       document.getElementById('openExamViewerBtn').addEventListener('click', () => {
@@ -13814,7 +13977,7 @@
   </script>
 <script>
 (function(){
-  var CLIENT_APP_VERSION = 'v199'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
+  var CLIENT_APP_VERSION = 'v200'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
   var reloaded = false;
   // 새 버전은 버튼 없이 저절로 바꿈 (사용자 요청 2026-12-13). 단, 작성 중에는 절대 새로고침하지 않음 (사용자 요청 2026-12-12).
   // 새 버전이 오면 기다렸다가, 입력 칸에 커서가 없고, 창(모달)이 다 닫혀 있고, AI가 만드는 중이 아니고,

@@ -597,7 +597,7 @@ app.get('/sw.js', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'sw.js'));
 });
 // 배포 버전 한 곳에서 관리: /api/health, /api/version, index.html의 CLIENT_APP_VERSION이 모두 이 값을 씀
-const APP_VERSION = 'v199';
+const APP_VERSION = 'v200';
 let CACHED_INDEX_RAW = null;
 let CACHED_INDEX_BR = null;
 let CACHED_INDEX_GZ = null;
@@ -1468,7 +1468,7 @@ function renderSeoSubPage({ title, description, canonicalUrl, badge, h1, bodyHtm
   <meta property="og:url" content="${esc(canonicalUrl)}" />
   <meta property="og:site_name" content="과외 학생 관리 · 학생관리" />
   <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-2857484634759539" crossorigin="anonymous"></script>
-  <link rel="stylesheet" href="/app.css?v=1b19b7964d" />
+  <link rel="stylesheet" href="/app.css?v=84f8ceb87f" />
 </head>
 <body class="bg-slate-50 text-slate-800 antialiased min-h-screen flex flex-col">
   <header class="bg-white border-b border-slate-200 sticky top-0 z-20">
