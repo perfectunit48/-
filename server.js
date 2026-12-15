@@ -616,7 +616,7 @@ app.get('/sw.js', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'sw.js'));
 });
 // 배포 버전 한 곳에서 관리: /api/health, /api/version, index.html의 CLIENT_APP_VERSION이 모두 이 값을 씀
-const APP_VERSION = 'v208';
+const APP_VERSION = 'v209';
 let CACHED_INDEX_RAW = null;
 let CACHED_INDEX_BR = null;
 let CACHED_INDEX_GZ = null;
@@ -2395,7 +2395,7 @@ app.get('/api/korean-exam', async (req, res) => {
     return res.status(429).json({ ok: false, error: '요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.' });
   }
   await korAnswersReady(); // 서버가 막 깼어도 저장된 정답을 먼저 읽고 답함
-  if (BUILTIN_OFFICIAL_ANSWERS[cacheKey] && !KOREAN_PARSED_ANSWERS_CACHE[cacheKey]) KOREAN_PARSED_ANSWERS_CACHE[cacheKey] = BUILTIN_OFFICIAL_ANSWERS[cacheKey];
+  if (BUILTIN_OFFICIAL_ANSWERS[cacheKey]) KOREAN_PARSED_ANSWERS_CACHE[cacheKey] = BUILTIN_OFFICIAL_ANSWERS[cacheKey]; // 확인된 정답이 있으면 항상 그것
   if (KOREAN_EXAM_URL_CACHE[cacheKey]) {
     const cachedP = Object.assign({}, KOREAN_EXAM_URL_CACHE[cacheKey]);
     if (typeof KOREAN_PARSED_ANSWERS_CACHE !== 'undefined' && KOREAN_PARSED_ANSWERS_CACHE[cacheKey]) {
@@ -2714,6 +2714,30 @@ const BUILTIN_OFFICIAL_ANSWERS = {
     eonmaeMap: {}
   }
 };
+// 확인된 공식 정답(홀수형): EBS 정답 및 해설·평가원 정답표에서 옮김(2026-12-15). 정답지 PDF를 읽지 않아도 바로 뜸.
+// 사용자 요청 2026-12-15 "어떤 학년도 기출이든 정답이 5초 안에". 여기 있는 시험은 AI·PDF 읽기 결과보다 우선함.
+;(function () {
+  const rows = {
+      "2017_수능": "②④④④⑤④②⑤⑤③①⑤③③④②④⑤⑤②④④⑤③③⑤②②①②④③⑤④①③③④⑤①④①③⑤①",
+      "2017_9월": "①②⑤⑤④④③③⑤③②②③①⑤③④④④③④③④⑤①⑤④④④②⑤②⑤④⑤①⑤⑤②⑤⑤①①④①",
+      "2017_6월": "③①⑤①②④⑤⑤②③②①⑤③①③⑤③③⑤⑤③②①④③④④①④③②④③④④③⑤①⑤③⑤②⑤②",
+      "2018_9월": "②⑤②④①④②⑤⑤③②①③⑤①①⑤③②①④③⑤④④⑤③④②⑤⑤③④④④③⑤③④①①②①③③",
+      "2018_6월": "③④①②④④①②⑤⑤③①①②④⑤②③①②①①⑤①⑤①②⑤④④③②⑤②③③④③⑤②⑤④③②⑤",
+      "2019_수능": "①③③④④⑤③②②②③②⑤③⑤③⑤①③①⑤①④②⑤⑤②⑤④⑤②②①④③⑤⑤④①②③④①③④",
+      "2020_9월": "③⑤①④④②④④④③①①②②①⑤④②③⑤④③①⑤②④⑤⑤②③①①⑤④②③④⑤⑤③③②⑤③①",
+      "2020_6월": "④②②⑤②④②③⑤③③①②④⑤⑤③③②④⑤⑤③⑤①②④③①③②①④⑤④③③④⑤②①④⑤①④",
+      "2021_수능": "②④①⑤②③③①⑤⑤④③②①③①④⑤③④③②①①④⑤③①④②④②⑤②②④④⑤⑤⑤③③⑤②④",
+      "2021_9월": "④③⑤②④④⑤②②①④⑤④②⑤⑤②③④④①①②③③⑤①⑤④③⑤②③①②③③①③①⑤④⑤②①",
+      "2021_6월": "①⑤④③⑤③③③②①⑤④①①⑤①④②④⑤④③④⑤①②②②②⑤④③③②⑤④⑤③②③①②④⑤④"
+  };
+  for (const [k, v] of Object.entries(rows)) {
+    if (BUILTIN_OFFICIAL_ANSWERS[k]) continue;
+    const commonMap = {};
+    Array.from(v).forEach((c, i) => { commonMap[i + 1] = c; });
+    BUILTIN_OFFICIAL_ANSWERS[k] = { ok: true, schema: 'v2_odd_verified', commonMap, hwajakMap: {}, eonmaeMap: {} };
+  }
+})();
+
 
 app.get('/api/korean-cached-answers', async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
