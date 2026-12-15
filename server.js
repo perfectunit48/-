@@ -616,7 +616,7 @@ app.get('/sw.js', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'sw.js'));
 });
 // 배포 버전 한 곳에서 관리: /api/health, /api/version, index.html의 CLIENT_APP_VERSION이 모두 이 값을 씀
-const APP_VERSION = 'v210';
+const APP_VERSION = 'v211';
 let CACHED_INDEX_RAW = null;
 let CACHED_INDEX_BR = null;
 let CACHED_INDEX_GZ = null;
@@ -2749,7 +2749,8 @@ const BUILTIN_OFFICIAL_ANSWERS = {
       "2025_6월": ["⑤②②①⑤②①④①③③④⑤④①①②④③③④①②⑤②⑤②③④③⑤④③③", "③④⑤①⑤④⑤②④③②", "④⑤①①③②②④②⑤⑤"],
       "2026_수능": ["③⑤④①④②⑤③⑤⑤③①①⑤①②③②④③②⑤①④④②⑤⑤①③②④①③", "②⑤③①②⑤④④③②⑤", "③②④④①②④⑤②④③"],
       "2027_수능": ["①④③②③⑤③②①④②⑤③①③⑤③②①⑤④①④⑤③⑤②⑤④②①②④④", "①⑤⑤③③⑤①③④②④", "⑤②⑤③④①②①⑤③④"],
-      "2027_6월": ["①⑤④③②①②⑤④②③⑤⑤⑤④③①①②①③①③⑤④②②③③④⑤⑤⑤④", "⑤③⑤③③③⑤④②①④", "②③②④①⑤④③⑤⑤②"]
+      "2027_6월": ["①⑤④③②①②⑤④②③⑤⑤⑤④③①①②①③①③⑤④②②③③④⑤⑤⑤④", "⑤③⑤③③③⑤④②①④", "②③②④①⑤④③⑤⑤②"],
+      "2027_9월": ["④①④⑤④②①③①②⑤③①②③④⑤④⑤④②①①②③③①①③②③⑤⑤④", "④⑤⑤④③②①②③②⑤", "③②②③④①④②⑤②⑤"]
   };
   for (const [k, [c, h, e]] of Object.entries(electiveRows)) {
     if (BUILTIN_OFFICIAL_ANSWERS[k]) continue;

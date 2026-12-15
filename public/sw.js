@@ -1,4 +1,4 @@
-const SW_VERSION = 'v210';
+const SW_VERSION = 'v211';
 const CACHE_NAME = 'student-mgr-' + SW_VERSION;
 const PDF_CACHE_NAME = 'sm-pdf-cache-v1';
 
