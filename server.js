@@ -616,7 +616,7 @@ app.get('/sw.js', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'sw.js'));
 });
 // 배포 버전 한 곳에서 관리: /api/health, /api/version, index.html의 CLIENT_APP_VERSION이 모두 이 값을 씀
-const APP_VERSION = 'v209';
+const APP_VERSION = 'v210';
 let CACHED_INDEX_RAW = null;
 let CACHED_INDEX_BR = null;
 let CACHED_INDEX_GZ = null;
@@ -2735,6 +2735,29 @@ const BUILTIN_OFFICIAL_ANSWERS = {
     const commonMap = {};
     Array.from(v).forEach((c, i) => { commonMap[i + 1] = c; });
     BUILTIN_OFFICIAL_ANSWERS[k] = { ok: true, schema: 'v2_odd_verified', commonMap, hwajakMap: {}, eonmaeMap: {} };
+  }
+  // 2022학년도부터(선택과목): [공통 1~34, 화법과 작문 35~45, 언어와 매체 35~45]
+  const electiveRows = {
+      "2022_수능": ["②⑤①①③④③②③②⑤⑤④④②④①③③②④①④④③⑤⑤②①③⑤④⑤③", "④⑤④①①③①②②⑤③", "⑤②②①⑤④③④④⑤③"],
+      "2022_9월": ["①③⑤②③②①③⑤⑤④⑤④⑤③①①④④③④①②⑤①②④②④⑤③④②②", "①④②③②③⑤⑤①④④", "④②④⑤①②③③⑤⑤②"],
+      "2022_6월": ["⑤①③③④④②②①③⑤④②①②④②②④①⑤⑤③④①③②①③①③④⑤②", "②①⑤⑤④④③③①⑤②", "⑤④②⑤⑤③④③②①⑤"],
+      "2023_수능": ["④⑤①④⑤③②⑤②④⑤②⑤③④④①④③③⑤①⑤③③④①⑤①②①④②③", "①⑤③④④③②④⑤②①", "②④①④①②①③⑤④③"],
+      "2023_9월": ["①④①③①⑤⑤③①②④②④②⑤⑤①④②③④①④⑤⑤④③⑤④③③④③②", "④④③①②②⑤②①⑤②", "③③④⑤④⑤②②①③①"],
+      "2023_6월": ["①⑤④①③④①②③①②④③①⑤④②④③④⑤⑤②②①①②③①③⑤②④①", "①④③②⑤②④⑤③⑤③", "③②①⑤③②⑤④④①③"],
+      "2024_6월": ["②⑤①②④⑤⑤②①④③①③①②③④①②④⑤⑤④①③④⑤③④②④②⑤③", "①⑤②④③⑤①④②⑤③", "③⑤②④④②①⑤⑤③①"],
+      "2025_9월": ["④⑤②④④③①④⑤②③①③⑤①⑤①①③⑤⑤③①④④⑤③④③⑤②①③③", "⑤②①⑤②⑤④③②④④", "④③④①⑤①③②④④②"],
+      "2025_6월": ["⑤②②①⑤②①④①③③④⑤④①①②④③③④①②⑤②⑤②③④③⑤④③③", "③④⑤①⑤④⑤②④③②", "④⑤①①③②②④②⑤⑤"],
+      "2026_수능": ["③⑤④①④②⑤③⑤⑤③①①⑤①②③②④③②⑤①④④②⑤⑤①③②④①③", "②⑤③①②⑤④④③②⑤", "③②④④①②④⑤②④③"],
+      "2027_수능": ["①④③②③⑤③②①④②⑤③①③⑤③②①⑤④①④⑤③⑤②⑤④②①②④④", "①⑤⑤③③⑤①③④②④", "⑤②⑤③④①②①⑤③④"],
+      "2027_6월": ["①⑤④③②①②⑤④②③⑤⑤⑤④③①①②①③①③⑤④②②③③④⑤⑤⑤④", "⑤③⑤③③③⑤④②①④", "②③②④①⑤④③⑤⑤②"]
+  };
+  for (const [k, [c, h, e]] of Object.entries(electiveRows)) {
+    if (BUILTIN_OFFICIAL_ANSWERS[k]) continue;
+    const commonMap = {}, hwajakMap = {}, eonmaeMap = {};
+    Array.from(c).forEach((x, i) => { commonMap[i + 1] = x; });
+    Array.from(h).forEach((x, i) => { hwajakMap[i + 35] = x; });
+    Array.from(e).forEach((x, i) => { eonmaeMap[i + 35] = x; });
+    BUILTIN_OFFICIAL_ANSWERS[k] = { ok: true, schema: 'v2_odd_verified', commonMap, hwajakMap, eonmaeMap };
   }
 })();
 

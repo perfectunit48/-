@@ -1,4 +1,4 @@
-# 과외 학생 관리 (Student Manager) - 프로젝트 지침 (현재 기준: v209)
+# 과외 학생 관리 (Student Manager) - 프로젝트 지침 (현재 기준: v210)
 
 ## 1. 아키텍처 및 파일 구조
 - **배포/DB**: Render (`https://student-manager-0rsy.onrender.com`), Supabase (`tutor_accounts` 테이블)
@@ -83,6 +83,7 @@
   - 건의사항(편지) 버튼(v207, 사용자 지적 2026-12-15): 폰·PC 모두 화면 오른쪽 아래. 안내 문구도 '오른쪽 아래'로 통일했으니 버튼을 옮기면 문구도 같이 고칠 것.
   - 국어 기출 정답(v208, 사용자 요청 2026-12-15 "어떤 학년도 기출이든 답이 빨리 뜨게"): 정답지 PDF 글자를 줄 단위로 다시 이어(korLineText) 번호마다 따로 찾아 빈칸을 채움(korFillAnswers). 일부 정답지는 '12.'를 '1'+'2.' 조각으로 넣어 12·13·22·23번… 이 빠지고 AI를 기다리느라 느렸음. 기존 읽기 결과는 덮어쓰지 않고 빈칸만 채움.
   - 국어 기출 확인된 정답(v209~): server.js BUILTIN_OFFICIAL_ANSWERS에 EBS 정답 및 해설·평가원 정답표에서 옮긴 홀수형 정답을 넣어 둠. 있으면 AI·PDF 읽기 결과보다 항상 우선(korean-exam, korean-cached-answers). 정답을 고칠 땐 여기를 고칠 것.
+  - v210: 2022~2027 선택과목 시대 12개 시험(공통·화작·언매) 확인된 정답도 electiveRows로 내장. 아직 없는 시험: 2018 수능, 2019 9월·6월, 2024 수능·9월, 2025 수능, 2026 9월·6월, 2027 9월(언매 정답지 못 구함) → 이 시험들은 정답지 읽기·AI로 채움.
   - 국어 기출 보안(v202): 시험은 6월·9월·수능, 2017~2027학년도만(`korExamOk`). `/api/pdf-proxy` 국어 저장본은 화면이 보낸 주소를 믿지 않고 서버가 찾은 주소(`knownKoreanPdfUrl`)만 씀(다른 PDF로 바꿔치기 방지). `/api/korean-cache-answers`는 로그인 필수·①~⑤ 형식만·이미 다 채워진 정답은 관리자만 고침, `/api/korean-parse-answers`는 로그인 필수(AI 비용). 하트비트·접속 표시는 로그인한 본인만 기록. `/api/health`는 비밀 키 앞글자·길이를 내보내지 않고 자세한 오류는 관리자만.
   - 등급컷(2026-12-13): 관리자(jace48)가 기출 화면 등급컷 표의 '고치기'로 넣은 값이 최우선(`__sys_grade_cuts__`, `POST /api/admin/grade-cuts`, 백업 대상), 그다음 `VERIFIED_GRADE_CUTS`, 빈 칸만 자동 검색(30분 캐시). 자동 검색 결과로 확인된 값을 덮어쓰지 말 것. 화면은 표가 보이는 동안 1분마다 다시 확인하고 출처·갱신 시각을 보여 줌, 고치는 중에는 다시 그리지 않음.
   - 기출 정답 추출 결과는 Supabase `__sys_korean_answers__`에 영구 저장(실패는 Gemini가 답했는데 정답표가 없을 때만 7일 기록). 서버 시작 시 정답 PDF 일괄 추출(구 `prewarmKoreanExamCache`) 절대 되살리지 말 것 — Render 무료 인스턴스는 깰 때마다 로컬 파일이 사라져 깰 때마다 수십 MB PDF를 Gemini에 다시 올렸음. PDF 뷰어 대체 주소 전환 시 이전 다운로드(`box._pdfTask`)는 `destroy()`.
