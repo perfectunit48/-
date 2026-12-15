@@ -616,7 +616,7 @@ app.get('/sw.js', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'sw.js'));
 });
 // 배포 버전 한 곳에서 관리: /api/health, /api/version, index.html의 CLIENT_APP_VERSION이 모두 이 값을 씀
-const APP_VERSION = 'v205';
+const APP_VERSION = 'v206';
 let CACHED_INDEX_RAW = null;
 let CACHED_INDEX_BR = null;
 let CACHED_INDEX_GZ = null;
@@ -7407,6 +7407,190 @@ app.get('/api/admin/suggestions', async (req, res) => {
   const suggestions = (rec && rec.state && Array.isArray(rec.state.suggestions)) ? rec.state.suggestions : [];
   res.json({ ok: true, suggestions });
 });
+
+
+// ===== 푸시 알림(사용자 요청 2026-12-15): 설정에서 '알림 받기'를 켠 사람에게만, 무료 웹 푸시(새 패키지 없이 Node crypto로) =====
+// 화면이 앞으로 9일 동안 보낼 알림 목록(수업 30분 전·수업료·보강·시험 D-day)을 만들어 서버에 넘기고, 서버는 1분마다 때가 된 것을 보냄.
+// 서명 키는 SESSION_SECRET에서 만들어 냄(따로 저장하지 않음, 코드·채팅에 비밀 값 없음).
+const PUSH_ROW = '__sys_push__';
+const PUSH_HOST_RE = /^(fcm\.googleapis\.com|android\.googleapis\.com|(updates\.)?push\.services\.mozilla\.com|([a-z0-9-]+\.)*push\.apple\.com|[a-z0-9-]+\.notify\.windows\.com)$/i;
+const b64u = (buf) => Buffer.from(buf).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const unb64u = (s) => Buffer.from(String(s || '').replace(/-/g, '+').replace(/_/g, '/'), 'base64');
+const PUSH_VAPID = (() => {
+  const n = BigInt('0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551');
+  for (let i = 0; i < 50; i++) {
+    const d = crypto.createHmac('sha256', SESSION_SECRET).update('sm-vapid-p256-v1:' + i).digest();
+    const v = BigInt('0x' + d.toString('hex'));
+    if (v === 0n || v >= n) continue;
+    const ecdh = crypto.createECDH('prime256v1');
+    ecdh.setPrivateKey(d);
+    const pub = ecdh.getPublicKey();
+    const key = crypto.createPrivateKey({ key: { kty: 'EC', crv: 'P-256', d: b64u(d), x: b64u(pub.subarray(1, 33)), y: b64u(pub.subarray(33, 65)) }, format: 'jwk' });
+    return { pub, pubB64: b64u(pub), key };
+  }
+  return null;
+})();
+let PUSH_DB = { subs: {}, plans: {}, sent: {} };
+let _pushLoaded = false, _pushLoading = null, _pushSaveTimer = null;
+async function pushLoad() {
+  if (_pushLoaded) return;
+  if (!_pushLoading) _pushLoading = (async () => {
+    try {
+      const rec = await dbGetAccount(PUSH_ROW);
+      const st = rec && rec.state;
+      if (st && typeof st === 'object') PUSH_DB = { subs: st.subs || {}, plans: st.plans || {}, sent: st.sent || {} };
+      _pushLoaded = true;
+    } catch (e) { setTimeout(() => { _pushLoading = null; }, 5000); }
+  })();
+  await _pushLoading;
+}
+function pushSave() {
+  if (_pushSaveTimer) return;
+  _pushSaveTimer = setTimeout(() => {
+    _pushSaveTimer = null;
+    if (!_pushLoaded) return;
+    dbSaveAccount(PUSH_ROW, { name: 'SYSTEM_PUSH', pw: '', state: PUSH_DB }).catch(() => {});
+  }, 2000);
+}
+function pushCleanSub(sub) {
+  if (!sub || typeof sub !== 'object') return null;
+  let u;
+  try { u = new URL(String(sub.endpoint || '')); } catch (e) { return null; }
+  if (u.protocol !== 'https:' || !PUSH_HOST_RE.test(u.hostname) || String(sub.endpoint).length > 900) return null; // 알려진 푸시 회사 주소로만(다른 서버로 요청 보내게 못 함)
+  const k = sub.keys || {};
+  const p = unb64u(k.p256dh), a = unb64u(k.auth);
+  if (p.length !== 65 || p[0] !== 4 || a.length !== 16) return null;
+  return { endpoint: u.toString(), keys: { p256dh: b64u(p), auth: b64u(a) }, addedAt: Date.now() };
+}
+function pushVapidAuth(endpoint) {
+  const aud = new URL(endpoint).origin;
+  const head = b64u(JSON.stringify({ typ: 'JWT', alg: 'ES256' }));
+  const body = b64u(JSON.stringify({ aud, exp: Math.floor(Date.now() / 1000) + 12 * 3600, sub: 'https://student-manager-0rsy.onrender.com' }));
+  const sig = crypto.sign('sha256', Buffer.from(head + '.' + body), { key: PUSH_VAPID.key, dsaEncoding: 'ieee-p1363' });
+  return `vapid t=${head}.${body}.${b64u(sig)}, k=${PUSH_VAPID.pubB64}`;
+}
+function pushEncrypt(sub, text) {
+  const userPub = unb64u(sub.keys.p256dh), authSecret = unb64u(sub.keys.auth);
+  const ecdh = crypto.createECDH('prime256v1');
+  const asPub = ecdh.generateKeys();
+  const shared = ecdh.computeSecret(userPub);
+  const salt = crypto.randomBytes(16);
+  const ikm = Buffer.from(crypto.hkdfSync('sha256', shared, authSecret, Buffer.concat([Buffer.from('WebPush: info\0'), userPub, asPub]), 32));
+  const cek = Buffer.from(crypto.hkdfSync('sha256', ikm, salt, Buffer.from('Content-Encoding: aes128gcm\0'), 16));
+  const nonce = Buffer.from(crypto.hkdfSync('sha256', ikm, salt, Buffer.from('Content-Encoding: nonce\0'), 12));
+  const c = crypto.createCipheriv('aes-128-gcm', cek, nonce);
+  const enc = Buffer.concat([c.update(Buffer.concat([Buffer.from(text, 'utf8'), Buffer.from([2])])), c.final(), c.getAuthTag()]);
+  const rs = Buffer.alloc(4); rs.writeUInt32BE(4096);
+  return Buffer.concat([salt, rs, Buffer.from([asPub.length]), asPub, enc]);
+}
+async function pushSendOne(sub, msg) {
+  if (!PUSH_VAPID) return 0;
+  const body = pushEncrypt(sub, JSON.stringify(msg));
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), 15000);
+  try {
+    const r = await fetch(sub.endpoint, {
+      method: 'POST', redirect: 'manual', signal: ctrl.signal,
+      headers: { Authorization: pushVapidAuth(sub.endpoint), TTL: '3600', Urgency: 'normal', 'Content-Encoding': 'aes128gcm', 'Content-Type': 'application/octet-stream' },
+      body
+    });
+    return r.status;
+  } catch (e) { return 0; } finally { clearTimeout(t); }
+}
+async function pushSendUser(uid, msg) {
+  const subs = PUSH_DB.subs[uid] || [];
+  let ok = 0;
+  for (const s of subs.slice()) {
+    const st = await pushSendOne(s, msg);
+    if (st >= 200 && st < 300) ok++;
+    else if (st === 404 || st === 410) { PUSH_DB.subs[uid] = (PUSH_DB.subs[uid] || []).filter(x => x.endpoint !== s.endpoint); pushSave(); } // 알림을 끈 기기는 지움
+  }
+  if (!(PUSH_DB.subs[uid] || []).length) { delete PUSH_DB.subs[uid]; delete PUSH_DB.plans[uid]; }
+  return ok;
+}
+const pushText = (v, n) => String(v == null ? '' : v).replace(/[\u0000-\u001f\u007f<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
+app.get('/api/push/key', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  if (!PUSH_VAPID) return res.json({ ok: false, error: '알림을 준비하지 못했습니다.' });
+  res.json({ ok: true, publicKey: PUSH_VAPID.pubB64 });
+});
+app.get('/api/push/status', async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const u = requireAuth(req, res); if (!u) return;
+  await pushLoad();
+  const uid = String(u.uid).toLowerCase();
+  const ep = String(req.query.endpoint || '');
+  const subs = PUSH_DB.subs[uid] || [];
+  res.json({ ok: true, devices: subs.length, thisDevice: Boolean(ep && subs.some(s => s.endpoint === ep)) });
+});
+app.post('/api/push/subscribe', async (req, res) => {
+  const u = requireAuth(req, res); if (!u) return;
+  if (!checkRateLimit(`pushsub::${String(u.uid).toLowerCase()}`, 20, 10 * 60 * 1000)) return res.status(429).json({ ok: false, error: '잠시 후 다시 해 주세요.' });
+  await pushLoad();
+  if (!_pushLoaded) return res.status(503).json({ ok: false, error: '잠시 후 다시 해 주세요.' });
+  const sub = pushCleanSub((req.body || {}).subscription);
+  if (!sub) return res.status(400).json({ ok: false, error: '이 기기에서는 알림을 켤 수 없습니다.' });
+  const uid = String(u.uid).toLowerCase();
+  // 같은 기기가 다른 계정에 묶여 있었다면 떼어 냄(한 기기에는 마지막으로 켠 계정의 알림만)
+  Object.keys(PUSH_DB.subs).forEach(k => { if (k !== uid) PUSH_DB.subs[k] = PUSH_DB.subs[k].filter(s => s.endpoint !== sub.endpoint); if (!PUSH_DB.subs[k].length) { delete PUSH_DB.subs[k]; delete PUSH_DB.plans[k]; } });
+  const list = (PUSH_DB.subs[uid] || []).filter(s => s.endpoint !== sub.endpoint);
+  list.push(sub);
+  PUSH_DB.subs[uid] = list.slice(-5);
+  pushSave();
+  res.json({ ok: true, devices: PUSH_DB.subs[uid].length });
+});
+app.post('/api/push/unsubscribe', async (req, res) => {
+  const u = requireAuth(req, res); if (!u) return;
+  await pushLoad();
+  const uid = String(u.uid).toLowerCase();
+  const ep = String((req.body || {}).endpoint || '');
+  PUSH_DB.subs[uid] = (PUSH_DB.subs[uid] || []).filter(s => s.endpoint !== ep);
+  if (!PUSH_DB.subs[uid].length) { delete PUSH_DB.subs[uid]; delete PUSH_DB.plans[uid]; }
+  pushSave();
+  res.json({ ok: true });
+});
+app.post('/api/push/plan', async (req, res) => {
+  const u = requireAuth(req, res); if (!u) return;
+  if (!checkRateLimit(`pushplan::${String(u.uid).toLowerCase()}`, 60, 10 * 60 * 1000)) return res.status(429).json({ ok: false });
+  await pushLoad();
+  const uid = String(u.uid).toLowerCase();
+  if (!(PUSH_DB.subs[uid] || []).length) return res.json({ ok: true, saved: 0 });
+  const now = Date.now();
+  const items = (Array.isArray((req.body || {}).items) ? req.body.items : []).slice(0, 400)
+    .map(x => ({ at: Math.round(Number(x && x.at) || 0), title: pushText(x && x.title, 60), body: pushText(x && x.body, 160), tag: pushText(x && x.tag, 80) }))
+    .filter(x => x.at > now - 10 * 60 * 1000 && x.at < now + 10 * 86400000 && x.title && x.tag)
+    .sort((a, b) => a.at - b.at).slice(0, 200);
+  PUSH_DB.plans[uid] = items;
+  pushSave();
+  res.json({ ok: true, saved: items.length });
+});
+app.post('/api/push/test', async (req, res) => {
+  const u = requireAuth(req, res); if (!u) return;
+  if (!checkRateLimit(`pushtest::${String(u.uid).toLowerCase()}`, 5, 10 * 60 * 1000)) return res.status(429).json({ ok: false, error: '시험 알림은 10분에 5번까지예요.' });
+  await pushLoad();
+  const ok = await pushSendUser(String(u.uid).toLowerCase(), { title: '알림이 켜졌어요', body: '수업 30분 전, 수업료, 보강, 시험 D-day를 이렇게 알려 드릴게요.', tag: 'sm-test' });
+  res.json({ ok: ok > 0, sent: ok });
+});
+async function pushTick() {
+  if (!PUSH_VAPID) return;
+  await pushLoad();
+  if (!_pushLoaded) return;
+  const now = Date.now();
+  let changed = false;
+  for (const uid of Object.keys(PUSH_DB.plans)) {
+    if (!(PUSH_DB.subs[uid] || []).length) continue;
+    const sent = PUSH_DB.sent[uid] || (PUSH_DB.sent[uid] = {});
+    for (const it of PUSH_DB.plans[uid] || []) {
+      if (it.at > now || it.at < now - 10 * 60 * 1000 || sent[it.tag]) continue; // 10분 넘게 늦은 알림은 보내지 않음
+      sent[it.tag] = now; changed = true;
+      await pushSendUser(uid, { title: it.title, body: it.body, tag: it.tag });
+    }
+    Object.keys(sent).forEach(k => { if (now - sent[k] > 3 * 86400000) delete sent[k]; });
+  }
+  if (changed) pushSave();
+}
+setTimeout(() => { pushLoad(); }, 2000);
+setInterval(() => { pushTick().catch(() => {}); }, 60 * 1000).unref();
 
 // 오류가 나도 서버 내부 정보(파일 경로·코드 줄)를 화면에 내보내지 않음
 app.use((err, req, res, next) => {

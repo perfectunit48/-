@@ -1,4 +1,4 @@
-const SW_VERSION = 'v205';
+const SW_VERSION = 'v206';
 const CACHE_NAME = 'student-mgr-' + SW_VERSION;
 const PDF_CACHE_NAME = 'sm-pdf-cache-v1';
 
@@ -83,4 +83,26 @@ self.addEventListener('fetch', (event) => {
     return;
   }
   event.respondWith(fetch(event.request).catch(() => caches.match(event.request)));
+});
+
+// 푸시 알림(2026-12-15): 서버가 보낸 알림을 폰 알림으로 띄우고, 누르면 앱을 엶
+self.addEventListener('push', (event) => {
+  let d = {};
+  try { d = event.data ? event.data.json() : {}; } catch (e) { d = { title: '과외 학생 관리', body: event.data ? event.data.text() : '' }; }
+  const title = String(d.title || '과외 학생 관리').slice(0, 60);
+  event.waitUntil(self.registration.showNotification(title, {
+    body: String(d.body || '').slice(0, 160),
+    tag: String(d.tag || 'sm').slice(0, 80),
+    icon: '/icon-192.png',
+    badge: '/icon-192.png',
+    data: { url: '/' }
+  }));
+});
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  event.waitUntil((async () => {
+    const list = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    for (const c of list) { if ('focus' in c) { try { return await c.focus(); } catch (e) {} } }
+    if (self.clients.openWindow) return self.clients.openWindow('/');
+  })());
 });

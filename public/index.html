@@ -3645,6 +3645,21 @@
           </div>
           <div id="menuToggleList" class="grid grid-cols-2 gap-1.5"></div>
         </div>
+        <div id="pushSection" class="p-3.5 rounded-xl border border-slate-200 bg-white space-y-2.5">
+          <div class="flex items-start justify-between gap-3">
+            <div class="min-w-0">
+              <div class="text-sm font-bold text-slate-900">알림 받기</div>
+              <div class="text-xs text-slate-500">동의하면 이 기기로 수업 30분 전, 수업료, 보강, 시험 D-day 알림을 보내 드려요</div>
+            </div>
+            <button type="button" id="pushToggleBtn" class="shrink-0 px-3.5 py-2 rounded-xl bg-violet-600 text-white text-xs font-bold whitespace-nowrap">동의하고 켜기</button>
+          </div>
+          <div id="pushTypes" class="hidden grid grid-cols-2 gap-1.5"></div>
+          <p id="pushHint" class="hidden text-xs leading-relaxed text-amber-700"></p>
+          <div class="flex flex-wrap gap-1.5">
+            <button type="button" id="pushTestBtn" class="hidden px-3 py-1.5 rounded-lg border border-violet-200 text-violet-700 hover:bg-violet-50 text-xs font-semibold">시험 알림 보내기</button>
+            <button type="button" id="pushOffBtn" class="hidden px-3 py-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 text-xs font-semibold">이 기기 알림 끄기</button>
+          </div>
+        </div>
         <div id="devAdminSection" class="space-y-3">
         <button type="button" id="openDevModeBtn" class="sm-card-btn w-full flex items-center justify-between p-3.5 rounded-xl border border-purple-200 bg-purple-50/70 hover:bg-purple-100 transition">
           <div class="text-left">
@@ -4258,6 +4273,7 @@
       const name = (acc && typeof acc === 'object' && acc.name) ? acc.name : currentUserId;
       const pw = (acc && typeof acc === 'object' && acc.pw) ? acc.pw : '';
       cloudUpsertAccount(currentUserId, name, pw, state);
+      try { if (typeof smPushSync === 'function') smPushSync(); } catch (e) {}
     }
 
     let state = getDefaultState();
@@ -6535,6 +6551,207 @@
       const free = new Set(mkInfo(stu).free.map(a => a.id));
       return ((stu && stu.makeups) || []).filter(p => p && free.has(p.absId) && p.date).sort((a, b) => String(a.date + a.time).localeCompare(String(b.date + b.time)));
     }
+    // ===== 푸시 알림(사용자 요청 2026-12-15): 설정 › 알림 받기에서 동의한 기기에만. 앞으로 9일 알림 목록을 만들어 서버에 넘김 =====
+    const SM_PUSH_TYPES = [['lesson', '수업 30분 전'], ['tuition', '수업료'], ['makeup', '보강'], ['dday', '시험 D-day']];
+    function smPushKey(k) { return `sm_push_${k}_${String(currentUserId || '').toLowerCase()}`; }
+    function smPushOn() { try { return localStorage.getItem(smPushKey('on')) === '1'; } catch (e) { return false; } }
+    function smPushPrefs() {
+      let p = {};
+      try { p = JSON.parse(localStorage.getItem(smPushKey('prefs')) || '{}') || {}; } catch (e) {}
+      const out = {};
+      SM_PUSH_TYPES.forEach(([k]) => { out[k] = p[k] !== false; });
+      return out;
+    }
+    function smPushSupported() { return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window; }
+    function smPushIsIos() { return /iPhone|iPad|iPod/i.test(navigator.userAgent || '') || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1); }
+    function smPushPlan() {
+      const prefs = smPushPrefs();
+      const now = Date.now();
+      const out = [];
+      const ymd = (d) => tdLocalDate(d);
+      const atOf = (dateStr, hh, mm) => { const [y, m, d] = String(dateStr).split('-').map(Number); return new Date(y, m - 1, d, hh, mm, 0, 0).getTime(); };
+      const md = (dateStr) => { const m = String(dateStr).match(/^\d{4}-(\d{2})-(\d{2})/); return m ? `${Number(m[1])}월 ${Number(m[2])}일` : ''; };
+      // 다음 아침 9시(3일에 한 번만 되풀이하는 알림용으로 날짜를 3일 간격에 맞춤)
+      const next9 = (every3) => {
+        const t = new Date(); t.setHours(9, 0, 0, 0);
+        if (t.getTime() <= now) t.setDate(t.getDate() + 1);
+        if (every3) { for (let i = 0; i < 3; i++) { const dayNo = Math.floor(new Date(t.getFullYear(), t.getMonth(), t.getDate()).getTime() / 86400000 + 0.5); if (dayNo % 3 === 0) break; t.setDate(t.getDate() + 1); } }
+        return t;
+      };
+      const push = (at, title, body, tag) => { if (at > now - 5 * 60 * 1000 && at < now + 9 * 86400000) out.push({ at, title, body, tag }); };
+      const day0 = new Date(); day0.setHours(0, 0, 0, 0);
+      (state.students || []).forEach(s => {
+        if (!s || !s.id) return;
+        const nm = String(s.name || '학생');
+        if (prefs.lesson) {
+          const lessons = tdLessons(s);
+          for (let k = 0; k <= 8; k++) {
+            const d = new Date(day0.getFullYear(), day0.getMonth(), day0.getDate() + k);
+            const ds = ymd(d);
+            lessons.filter(l => l.d === d.getDay()).forEach(l => {
+              const m = String(l.t || '').match(/^(\d{2}):(\d{2})/);
+              if (!m) return;
+              const start = atOf(ds, Number(m[1]), Number(m[2]));
+              push(start - 30 * 60 * 1000, '수업 30분 전', `${nm} 학생 ${m[1]}:${m[2]} 수업이 있어요.`, `ls-${s.id}-${ds}-${m[1]}${m[2]}`);
+            });
+          }
+        }
+        if (prefs.makeup) {
+          const plans = mpPlans(s);
+          plans.forEach(p => {
+            const m = String(p.time || '').match(/^(\d{2}):(\d{2})/);
+            if (m) push(atOf(p.date, Number(m[1]), Number(m[2])) - 30 * 60 * 1000, '보강 30분 전', `${nm} 학생 ${m[1]}:${m[2]} 보강이 있어요.`, `mpl-${p.id}-${p.date}-${m[1]}${m[2]}`);
+            else push(atOf(p.date, 9, 0), '오늘 보강', `${nm} 학생 보강이 오늘이에요.`, `mpl-${p.id}-${p.date}`);
+          });
+          const planned = new Set(plans.map(p => p.absId));
+          const free = mkInfo(s).free.filter(a => !planned.has(a.id));
+          if (free.length) {
+            const t = next9(true);
+            push(t.getTime(), '보강을 잡아 주세요', `${nm} 학생 결석 ${free.length}번의 보강 날짜가 아직 없어요. (${md(free[0].date)} 결석부터)`, `mk-${s.id}-${ymd(t)}`);
+          }
+        }
+        if (prefs.tuition) {
+          const st = tuStatus(s);
+          if (st && st.cfg) {
+            if (st.state === 'due') {
+              const t = next9(true);
+              push(t.getTime(), '받을 수업료가 있어요', `${nm} 학생: ${st.text}${st.left ? ` (${tuWon(st.left)})` : ''}`, `tu-${s.id}-${ymd(t)}`);
+            } else if (st.cfg.mode === 'month') {
+              // 다음 받을 날 아침 9시
+              for (let k = 0; k <= 8; k++) {
+                const d = new Date(day0.getFullYear(), day0.getMonth(), day0.getDate() + k);
+                if (d.getDate() !== tuPayDayIn(st.cfg, d)) continue;
+                const key = tuMonthKey(d);
+                const paid = (Array.isArray(s.payments) ? s.payments : []).some(x => x && x.period === key);
+                if (!paid) push(atOf(ymd(d), 9, 0), '오늘 수업료 받는 날', `${nm} 학생 ${d.getMonth() + 1}월 수업료 ${tuWon(st.cfg.amount)}을 받을 차례예요.`, `tup-${s.id}-${key}`);
+              }
+            }
+          }
+        }
+        if (prefs.dday) {
+          (Array.isArray(s.ddays) ? s.ddays : []).forEach(x => {
+            if (!x || !/^\d{4}-\d{2}-\d{2}$/.test(String(x.date || ''))) return;
+            const ex = String(x.name || '시험').slice(0, 30);
+            [[3, 'D-3'], [1, 'D-1']].forEach(([n, lb]) => {
+              const [y, m, d] = x.date.split('-').map(Number);
+              const t = new Date(y, m - 1, d - n, 9, 0, 0, 0);
+              push(t.getTime(), `시험 ${lb}`, `${nm} 학생 ${ex} 날이 ${md(x.date)}이에요.`, `dd-${s.id}-${x.id || x.date}-${n}`);
+            });
+          });
+        }
+      });
+      return out.sort((a, b) => a.at - b.at).slice(0, 200);
+    }
+    let _smPushTimer = null;
+    function smPushSync(delay) {
+      if (typeof USE_LOCAL_NODE_SERVER === 'undefined' || !USE_LOCAL_NODE_SERVER || !currentUserId || !smPushOn()) return;
+      clearTimeout(_smPushTimer);
+      _smPushTimer = setTimeout(async () => {
+        try {
+          await fetch('/api/push/plan', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ items: smPushPlan() }) });
+        } catch (e) {}
+      }, delay == null ? 4000 : delay);
+    }
+    setInterval(() => smPushSync(0), 30 * 60 * 1000);
+    setTimeout(() => smPushSync(0), 8000);
+    const smB64ToU8 = (s) => { const b = atob(String(s).replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((String(s).length + 3) % 4)); return Uint8Array.from(b, c => c.charCodeAt(0)); };
+    async function smPushRender() {
+      const sec = document.getElementById('pushSection');
+      if (!sec) return;
+      const btn = document.getElementById('pushToggleBtn');
+      const hint = document.getElementById('pushHint');
+      const types = document.getElementById('pushTypes');
+      const testBtn = document.getElementById('pushTestBtn');
+      const setHint = (t, warn) => { hint.textContent = t || ''; hint.classList.toggle('hidden', !t); hint.className = `${t ? '' : 'hidden '}text-xs leading-relaxed ${warn ? 'text-amber-700' : 'text-slate-500'}`; };
+      let on = smPushOn();
+      if (!smPushSupported()) {
+        on = false;
+        btn.disabled = true;
+        setHint(smPushIsIos() ? '아이폰은 Safari에서 공유 버튼 → 홈 화면에 추가로 설치한 앱에서 켤 수 있어요.' : '이 브라우저는 알림을 지원하지 않아요. 크롬이나 홈 화면에 설치한 앱에서 켜 주세요.', true);
+      } else {
+        btn.disabled = false;
+        if (on && Notification.permission !== 'granted') {
+          on = false;
+          try { localStorage.setItem(smPushKey('on'), '0'); } catch (e) {}
+        }
+        if (on) {
+          try {
+            const reg = await navigator.serviceWorker.ready;
+            const sub = await reg.pushManager.getSubscription();
+            if (!sub) { on = false; try { localStorage.setItem(smPushKey('on'), '0'); } catch (e) {} }
+          } catch (e) {}
+        }
+        setHint(Notification.permission === 'denied' ? '폰 설정에서 이 앱(또는 이 사이트)의 알림이 막혀 있어요. 설정에서 알림을 허용한 뒤 다시 눌러 주세요.' : '', true);
+      }
+      btn.textContent = on ? '켜짐' : '동의하고 켜기';
+      btn.className = `shrink-0 px-3.5 py-2 rounded-xl text-xs font-bold transition whitespace-nowrap ${on ? 'bg-emerald-600 hover:bg-emerald-700 text-white' : 'bg-violet-600 hover:bg-violet-700 text-white disabled:opacity-50'}`;
+      const prefs = smPushPrefs();
+      types.innerHTML = SM_PUSH_TYPES.map(([k, lb]) => `<label class="flex items-center gap-2 px-2.5 py-2 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700 cursor-pointer"><input type="checkbox" data-push-type="${k}" class="accent-violet-600" ${prefs[k] ? 'checked' : ''}> ${lb}</label>`).join('');
+      types.classList.toggle('hidden', !on);
+      testBtn.classList.toggle('hidden', !on);
+      document.getElementById('pushOffBtn').classList.toggle('hidden', !on);
+    }
+    async function smPushTurnOn() {
+      if (!smPushSupported()) return smPushRender();
+      // 폰이 묻는 '알림 허용' 창은 버튼을 누른 그 순간에만 뜰 수 있어서 맨 먼저 물음
+      let perm = Notification.permission;
+      if (perm !== 'granted') { try { perm = await Notification.requestPermission(); } catch (e) { perm = 'denied'; } }
+      if (perm !== 'granted') { showToast('알림을 허용해야 켤 수 있어요.', 'warning'); return smPushRender(); }
+      const btn = document.getElementById('pushToggleBtn');
+      btn.disabled = true; btn.textContent = '켜는 중...';
+      try {
+        const kr = await fetch('/api/push/key');
+        const kd = await kr.json();
+        if (!kd.ok) throw new Error(kd.error || '');
+        const reg = await navigator.serviceWorker.ready;
+        let sub = await reg.pushManager.getSubscription();
+        if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: smB64ToU8(kd.publicKey) });
+        const r = await fetch('/api/push/subscribe', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ subscription: sub.toJSON() }) });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok || !d.ok) throw new Error(d.error || '');
+        localStorage.setItem(smPushKey('on'), '1');
+        smPushSync(0);
+        showToast('알림을 켰어요. 시험 알림 보내기로 확인해 볼 수 있어요.', 'success');
+      } catch (e) {
+        showToast('알림을 켜지 못했어요.' + (e && e.message ? ` (${e.message})` : ''), 'error');
+      }
+      btn.disabled = false;
+      smPushRender();
+    }
+    async function smPushTurnOff() {
+      try {
+        const reg = await navigator.serviceWorker.ready;
+        const sub = await reg.pushManager.getSubscription();
+        if (sub) {
+          await fetch('/api/push/unsubscribe', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ endpoint: sub.endpoint }) }).catch(() => {});
+          await sub.unsubscribe().catch(() => {});
+        }
+      } catch (e) {}
+      try { localStorage.setItem(smPushKey('on'), '0'); } catch (e) {}
+      showToast('이 기기의 알림을 껐어요.');
+      smPushRender();
+    }
+    document.addEventListener('click', async (e) => {
+      if (e.target.closest('#pushToggleBtn')) { if (!smPushOn()) smPushTurnOn(); return; }
+      if (e.target.closest('#pushOffBtn')) { smPushTurnOff(); return; }
+      if (e.target.closest('#pushTestBtn')) {
+        try {
+          const r = await fetch('/api/push/test', { method: 'POST' });
+          const d = await r.json().catch(() => ({}));
+          if (d.ok) showToast('시험 알림을 보냈어요. 몇 초 안에 폰에 떠요.', 'success');
+          else showToast(d.error || '알림을 보내지 못했어요. 끄고 다시 켜 주세요.', 'warning');
+        } catch (err) { showToast('알림을 보내지 못했어요.', 'error'); }
+      }
+    });
+    document.addEventListener('change', (e) => {
+      const cb = e.target.closest && e.target.closest('[data-push-type]');
+      if (!cb) return;
+      const p = smPushPrefs();
+      p[cb.dataset.pushType] = cb.checked;
+      try { localStorage.setItem(smPushKey('prefs'), JSON.stringify(p)); } catch (err) {}
+      smPushSync(500);
+    });
+
     function mpDropFor(stu, absId) {
       if (stu && Array.isArray(stu.makeups) && absId) stu.makeups = stu.makeups.filter(p => p && p.absId !== absId);
     }
@@ -10350,6 +10567,7 @@
         if (typeof window.smLoadEmailStatus === 'function') window.smLoadEmailStatus();
         try { applyHiddenTabs(); } catch (e) {}
         if (admin) syncSystemStatus();
+        try { smPushRender(); } catch (e) {}
         devSettingsModal.classList.remove('hidden');
         devSettingsModal.classList.add('flex');
       });
@@ -14088,7 +14306,7 @@
   </script>
 <script>
 (function(){
-  var CLIENT_APP_VERSION = 'v205'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
+  var CLIENT_APP_VERSION = 'v206'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
   var reloaded = false;
   // 새 버전은 버튼 없이 저절로 바꿈 (사용자 요청 2026-12-13). 단, 작성 중에는 절대 새로고침하지 않음 (사용자 요청 2026-12-12).
   // 새 버전이 오면 기다렸다가, 입력 칸에 커서가 없고, 창(모달)이 다 닫혀 있고, AI가 만드는 중이 아니고,
