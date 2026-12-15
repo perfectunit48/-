@@ -1,4 +1,4 @@
-# 과외 학생 관리 (Student Manager) - 프로젝트 지침 (현재 기준: v207)
+# 과외 학생 관리 (Student Manager) - 프로젝트 지침 (현재 기준: v208)
 
 ## 1. 아키텍처 및 파일 구조
 - **배포/DB**: Render (`https://student-manager-0rsy.onrender.com`), Supabase (`tutor_accounts` 테이블)
@@ -81,6 +81,7 @@
   - AI 보안(사용자 요청 2026-12-15, v205): Gemini 키는 주소(`?key=`)가 아닌 `x-goog-api-key` 헤더로만 보냄(되돌리지 말 것). AI 기능(정답 읽기·해설·사진 반영·첨삭)은 계정마다 하루 150번·10분 30번(`aiQuotaOk`, `AI_USER_DAILY_LIMIT`, 관리자 제외). 로그인 안 한 건의는 AI 검사 없이 규칙으로만, 건의 글은 자료로만 다루라고 AI에 표시. 등급컷 자동 검색 AI는 서버 전체 한 시간 12번, 같은 시험 동시 요청은 한 번만. `/api/health`는 관리자에게만 AI 서비스·모델 정보. 속도 제한 기록 청소는 기간이 긴 한도(하루)는 끝날 때까지 둠.
   - 푸시 알림(사용자 요청 2026-12-15, v206): 설정 › '알림 받기'에서 동의(버튼)한 기기에만. 무료 웹 푸시를 새 패키지 없이 Node crypto로 구현(RFC 8291 aes128gcm + VAPID ES256, 서명 키는 SESSION_SECRET에서 만들어 냄 → SESSION_SECRET을 바꾸면 모두 다시 켜야 함). 화면이 앞으로 9일 알림 목록(수업·보강 30분 전, 수업료 받을 날·밀림 3일마다, 보강 미정 3일마다, 시험 D-3·D-1 아침 9시)을 `smPushPlan()`으로 만들어 `/api/push/plan`에 넘기고, 서버가 1분마다 보냄(`__sys_push__` 행, 10분 넘게 늦은 건 버림). 푸시 주소는 알려진 푸시 회사(FCM·Mozilla·Apple·Windows)만. 아이폰은 홈 화면 앱에서만 됨. sw.js에 push·notificationclick.
   - 건의사항(편지) 버튼(v207, 사용자 지적 2026-12-15): 폰·PC 모두 화면 오른쪽 아래. 안내 문구도 '오른쪽 아래'로 통일했으니 버튼을 옮기면 문구도 같이 고칠 것.
+  - 국어 기출 정답(v208, 사용자 요청 2026-12-15 "어떤 학년도 기출이든 답이 빨리 뜨게"): 정답지 PDF 글자를 줄 단위로 다시 이어(korLineText) 번호마다 따로 찾아 빈칸을 채움(korFillAnswers). 일부 정답지는 '12.'를 '1'+'2.' 조각으로 넣어 12·13·22·23번… 이 빠지고 AI를 기다리느라 느렸음. 기존 읽기 결과는 덮어쓰지 않고 빈칸만 채움.
   - 국어 기출 보안(v202): 시험은 6월·9월·수능, 2017~2027학년도만(`korExamOk`). `/api/pdf-proxy` 국어 저장본은 화면이 보낸 주소를 믿지 않고 서버가 찾은 주소(`knownKoreanPdfUrl`)만 씀(다른 PDF로 바꿔치기 방지). `/api/korean-cache-answers`는 로그인 필수·①~⑤ 형식만·이미 다 채워진 정답은 관리자만 고침, `/api/korean-parse-answers`는 로그인 필수(AI 비용). 하트비트·접속 표시는 로그인한 본인만 기록. `/api/health`는 비밀 키 앞글자·길이를 내보내지 않고 자세한 오류는 관리자만.
   - 등급컷(2026-12-13): 관리자(jace48)가 기출 화면 등급컷 표의 '고치기'로 넣은 값이 최우선(`__sys_grade_cuts__`, `POST /api/admin/grade-cuts`, 백업 대상), 그다음 `VERIFIED_GRADE_CUTS`, 빈 칸만 자동 검색(30분 캐시). 자동 검색 결과로 확인된 값을 덮어쓰지 말 것. 화면은 표가 보이는 동안 1분마다 다시 확인하고 출처·갱신 시각을 보여 줌, 고치는 중에는 다시 그리지 않음.
   - 기출 정답 추출 결과는 Supabase `__sys_korean_answers__`에 영구 저장(실패는 Gemini가 답했는데 정답표가 없을 때만 7일 기록). 서버 시작 시 정답 PDF 일괄 추출(구 `prewarmKoreanExamCache`) 절대 되살리지 말 것 — Render 무료 인스턴스는 깰 때마다 로컬 파일이 사라져 깰 때마다 수십 MB PDF를 Gemini에 다시 올렸음. PDF 뷰어 대체 주소 전환 시 이전 다운로드(`box._pdfTask`)는 `destroy()`.

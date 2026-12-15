@@ -13020,6 +13020,42 @@
       }
 
       window._korAnsCache = window._korAnsCache || {};
+      // PDF 글자 조각을 줄 단위로 다시 이어 붙임: 같은 줄의 조각을 왼쪽→오른쪽으로, 조각 사이가 거의 붙어 있으면 띄어쓰지 않음.
+      // (어떤 정답지는 "12."를 "1" + "2." 두 조각으로 넣어 두어, 그냥 이어 붙이면 12·13·22·23번… 정답이 빠졌음)
+      function korLineText(tc) {
+        const its = (tc && tc.items || []).filter(it => it && it.transform && String(it.str || '') !== '');
+        const rows = [];
+        for (const it of its) {
+          const y = it.transform[5], h = Math.abs(it.transform[3]) || Math.abs(it.height) || 10;
+          let row = rows.find(r => Math.abs(r.y - y) <= Math.max(2, h * 0.35));
+          if (!row) { row = { y, items: [] }; rows.push(row); }
+          row.items.push(it);
+        }
+        rows.sort((a, b) => b.y - a.y);
+        return rows.map(r => {
+          r.items.sort((a, b) => a.transform[4] - b.transform[4]);
+          let out = '', prevEnd = null;
+          for (const it of r.items) {
+            const x = it.transform[4], h = Math.abs(it.transform[3]) || Math.abs(it.height) || 10;
+            if (prevEnd !== null) out += (x - prevEnd > h * 0.18) ? ' ' : '';
+            out += String(it.str);
+            prevEnd = x + (Number(it.width) || 0);
+          }
+          return out;
+        }).join('\n');
+      }
+      // 문항 번호마다 따로 찾아 빈칸만 채움: "12. ③", "12) ③", "12번 ③", "12 ③" 모두. 이미 찾은 번호는 건드리지 않음
+      function korFillAnswers(map, txt, minQ, maxQ) {
+        const t = String(txt || '');
+        for (let q = minQ; q <= maxQ; q++) {
+          if (map[q]) continue;
+          const qs = q < 10 ? `0?${q}` : String(q);
+          const strict = new RegExp(`(?:^|[^0-9])${qs}\\s*(?:[.)．]|번)\\s*(?:[23]\\s*점\\s*)?([①②③④⑤])`);
+          const m = t.match(strict);
+          if (m) map[q] = m[1];
+        }
+        return map;
+      }
       async function extractKoreanAnswersFromPdf(proxyUrl, year) {
         if (!proxyUrl || typeof pdfjsLib === 'undefined') return null;
         const cKey = `${year}::${proxyUrl}`;
@@ -13028,11 +13064,13 @@
           const pdf = await pdfjsLib.getDocument({ url: proxyUrl, disableRange: true, disableStream: true }).promise;
           currentKorExamContext.ansPdfDoc = pdf;
           const pageTexts = [];
+          const pageLines = [];
           const firstLimit = pdf.numPages <= 2 ? pdf.numPages : Math.min(3, pdf.numPages);
           for (let p = 1; p <= firstLimit; p++) {
             const page = await pdf.getPage(p);
             const tc = await page.getTextContent();
             pageTexts[p] = tc.items.map(it => it.str).join(' ');
+            try { pageLines[p] = korLineText(tc); } catch (e) {}
           }
           if (pdf.numPages > 3) {
             const startTail = Number(year) >= 2022 ? 4 : Math.max(4, pdf.numPages - 2);
@@ -13040,6 +13078,7 @@
               const page = await pdf.getPage(p);
               const tc = await page.getTextContent();
               pageTexts[p] = tc.items.map(it => it.str).join(' ');
+              try { pageLines[p] = korLineText(tc); } catch (e) {}
             }
           }
           let fullText = pageTexts.filter(Boolean).join(' ');
@@ -13128,6 +13167,24 @@
               }
             }
 
+            // 줄 단위로 다시 이은 글자로 빈칸 채우기 (공통은 앞쪽, 선택은 각 과목 제목 뒤에서)
+            const lineFull = pageLines.filter(Boolean).join('\n');
+            if (Object.keys(commonMap).length < 34) {
+              const ci = lineFull.search(/\[\s*공통/);
+              const st = ci >= 0 ? ci : 0;
+              const en = lineFull.indexOf('[선택', st + 5);
+              korFillAnswers(commonMap, lineFull.slice(st, en > st ? Math.min(en, st + 3000) : st + 3000), 1, 34);
+            }
+            const fillSel = (map, re) => {
+              if (Object.keys(map).length >= 11) return;
+              for (const mm of lineFull.matchAll(re)) {
+                korFillAnswers(map, lineFull.slice(mm.index, mm.index + 1200), 35, 45);
+                if (Object.keys(map).length >= 11) break;
+              }
+            };
+            fillSel(hwajakMap, /화법과\s*작문/g);
+            fillSel(eonmaeMap, /언어와\s*매체/g);
+
             const resObj = (Object.keys(commonMap).length > 0 || Object.keys(hwajakMap).length > 0 || Object.keys(eonmaeMap).length > 0)
               ? { commonMap, hwajakMap, eonmaeMap }
               : null;
@@ -13158,6 +13215,15 @@
               targetTxt = loadedPages.filter(n => pdf.numPages <= 2 || n > 3).map(n => pageTexts[n]).join(' ');
             }
             const commonMap = parseAnswerBlock(targetTxt.slice(0, 4500), 1, 45);
+            if (Object.keys(commonMap).length < 45) {
+              // 정답표가 있는 쪽(홀수형, 짝수형 아님)을 줄 단위 글자로 다시 읽어 빈칸 채우기
+              const lp = loadedPages.filter(n => pageLines[n]);
+              const pickPages = lp.filter(n => /정\s*답\s*표|문항\s*번호|정답\s*및\s*해설/.test(pageLines[n]) && !(/짝\s*수\s*형/.test(pageLines[n]) && !/홀\s*수\s*형/.test(pageLines[n])));
+              for (const n of (pickPages.length ? pickPages : lp.filter(n => pdf.numPages <= 2 || n > 3))) {
+                korFillAnswers(commonMap, String(pageLines[n]).slice(0, 4500), 1, 45);
+                if (Object.keys(commonMap).length >= 45) break;
+              }
+            }
             const resObj = Object.keys(commonMap).length >= 25 ? { commonMap, hwajakMap: {}, eonmaeMap: {} } : null;
             if (resObj && Object.keys(commonMap).length >= 45) window._korAnsCache[cKey] = resObj;
             return resObj;
@@ -14306,7 +14372,7 @@
   </script>
 <script>
 (function(){
-  var CLIENT_APP_VERSION = 'v207'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
+  var CLIENT_APP_VERSION = 'v208'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
   var reloaded = false;
   // 새 버전은 버튼 없이 저절로 바꿈 (사용자 요청 2026-12-13). 단, 작성 중에는 절대 새로고침하지 않음 (사용자 요청 2026-12-12).
   // 새 버전이 오면 기다렸다가, 입력 칸에 커서가 없고, 창(모달)이 다 닫혀 있고, AI가 만드는 중이 아니고,
