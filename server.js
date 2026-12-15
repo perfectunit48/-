@@ -605,7 +605,7 @@ app.get('/sw.js', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'sw.js'));
 });
 // 배포 버전 한 곳에서 관리: /api/health, /api/version, index.html의 CLIENT_APP_VERSION이 모두 이 값을 씀
-const APP_VERSION = 'v203';
+const APP_VERSION = 'v204';
 let CACHED_INDEX_RAW = null;
 let CACHED_INDEX_BR = null;
 let CACHED_INDEX_GZ = null;
@@ -7222,7 +7222,7 @@ app.post('/api/report-error', async (req, res) => {
   if (userId.toLowerCase() === 'jace48') return res.json({ ok: true });
   const rec = await dbGetAccount('__sys_errors__');
   const errors = (rec && rec.state && Array.isArray(rec.state.errors)) ? rec.state.errors : [];
-  errors.unshift({ userId, source, detail: String(detail || '').slice(0, 400), time: time || new Date().toISOString() });
+  errors.unshift({ userId, source, detail: String(detail || '').slice(0, 400), time: time || new Date().toISOString(), at: Date.now() }); // at: 서버가 받은 시각(날짜까지)
   if (errors.length > 60) errors.length = 60;
   await dbSaveAccount('__sys_errors__', { name: 'SYSTEM_ERRORS', pw: '', state: { errors } });
   res.json({ ok: true });
@@ -7281,6 +7281,13 @@ app.get('/api/admin/errors', async (req, res) => {
   const rec = await dbGetAccount('__sys_errors__');
   const errors = (rec && rec.state && Array.isArray(rec.state.errors)) ? rec.state.errors : [];
   res.json({ ok: true, errors });
+});
+
+// 관리자: 다른 계정 오류 로그 비우기
+app.delete('/api/admin/errors', async (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  await dbSaveAccount('__sys_errors__', { name: 'SYSTEM_ERRORS', pw: '', state: { errors: [] } });
+  res.json({ ok: true });
 });
 
 
