@@ -597,7 +597,7 @@ app.get('/sw.js', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'sw.js'));
 });
 // 배포 버전 한 곳에서 관리: /api/health, /api/version, index.html의 CLIENT_APP_VERSION이 모두 이 값을 씀
-const APP_VERSION = 'v201';
+const APP_VERSION = 'v202';
 let CACHED_INDEX_RAW = null;
 let CACHED_INDEX_BR = null;
 let CACHED_INDEX_GZ = null;
@@ -1601,6 +1601,9 @@ app.get('/manifest.json', (req, res) => {
 
 // 2. 호랭이닷컴에서 해당 대학·연도 논술 PDF 직링크 자동 추출
 app.get('/api/horaeng-pdfs', async (req, res) => {
+  if (!checkRateLimit(`hrp::${getClientIp(req)}`, 30, 5 * 60 * 1000)) {
+    return res.status(429).json({ ok: false, error: '요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.' });
+  }
   const { univ = '', year = '', track = '', session = '' } = req.query;
   const queries = [`${univ} ${year} 선행학습`, `${univ} ${year} 논술`];
   let searchUrl = `https://horaeng.com/?s=${encodeURIComponent(queries[0])}`;
@@ -1959,6 +1962,14 @@ async function searchEbsiKoreanPdf(year, type, kind) {
 
 const GRADE_CUTS_CACHE = {};
 const KOREAN_EXAM_URL_CACHE = {};
+// 국어 기출은 이 세 시험, 2017~2027학년도만 (아무 이름이나 넣어 외부 검색·AI 호출·디스크 저장을 일으키지 못하게)
+const KOR_EXAM_TYPES = new Set(['수능', '9월', '6월']);
+function korExamOk(year, type) {
+  const y = Number(year);
+  return /^\d{4}$/.test(String(year)) && y >= 2017 && y <= 2027 && KOR_EXAM_TYPES.has(String(type));
+}
+// 서버가 직접 찾은 문제지·정답지 주소(화면이 보낸 주소는 믿지 않고 이것만 씀)
+const KOREAN_KNOWN_PDF_URLS = {};
 const VERIFIED_GRADE_CUTS = {
   '2027_수능': {
     ebsi: { g1: '화작94/언매90', g2: '화작89/언매85', g3: '화작81/언매77' },
@@ -2233,8 +2244,8 @@ app.get('/api/korean-grade-cuts', async (req, res) => {
   const year = String(req.query.year || '2027').replace(/[^0-9]/g, '');
   const type = String(req.query.type || '수능').trim();
   const yNum = Number(year);
-  if (!yNum || yNum < 2017 || yNum > 2027) {
-    return res.json({ ok: false, year, type, error: '원점수 등급컷은 2017~2027학년도만 지원됩니다.', cuts: null });
+  if (!korExamOk(year, type)) {
+    return res.json({ ok: false, year, type: KOR_EXAM_TYPES.has(type) ? type : '', error: '원점수 등급컷은 2017~2027학년도 6월·9월·수능만 지원됩니다.', cuts: null });
   }
   const key = `${year}_${type}`;
   const isMock = !(year === '2027' && type === '수능');
@@ -2340,10 +2351,13 @@ app.get('/api/korean-exam', async (req, res) => {
   const year = String(req.query.year || '2026').replace(/[^0-9]/g, '');
   const type = String(req.query.type || '수능').trim();
   const yNum = Number(year);
-  if (!yNum || yNum < 2017 || yNum > 2027) {
-    return res.status(400).json({ ok: false, error: '학년도는 2017~2027 사이여야 합니다.' });
+  if (!korExamOk(year, type)) {
+    return res.status(400).json({ ok: false, error: '학년도는 2017~2027, 시험은 6월·9월·수능만 됩니다.' });
   }
   const cacheKey = `${year}_${type}`;
+  if (!KOREAN_EXAM_URL_CACHE[cacheKey] && !checkRateLimit(`kex::${getClientIp(req)}`, 30, 5 * 60 * 1000)) {
+    return res.status(429).json({ ok: false, error: '요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.' });
+  }
   if (KOREAN_EXAM_URL_CACHE[cacheKey]) {
     const cachedP = Object.assign({}, KOREAN_EXAM_URL_CACHE[cacheKey]);
     if (typeof KOREAN_PARSED_ANSWERS_CACHE !== 'undefined' && KOREAN_PARSED_ANSWERS_CACHE[cacheKey]) {
@@ -2353,6 +2367,7 @@ app.get('/api/korean-exam', async (req, res) => {
         : (Object.keys(ca.commonMap || {}).length >= 45);
       if (okCache) cachedP.cachedAnswers = ca;
     }
+    getKoreanPdfBuffer(year, type, 'q', cachedP.questionPdfUrl).catch(() => {});
     return res.json(cachedP);
   }
   const mm = type === '수능' ? '11' : (type === '9월' ? '09' : '06');
@@ -2394,6 +2409,7 @@ app.get('/api/korean-exam', async (req, res) => {
     if (!answerPdfUrl) answerPdfUrl = hr.hsj || ls.hsj || ebsiHsj || (dongaOk ? `https://image.donga.com/education/exam/${year}_su/1_1.pdf` : '');
   }
 
+  KOREAN_KNOWN_PDF_URLS[cacheKey] = { q: questionPdfUrl || '', a: answerPdfUrl || '' };
   let cachedAns = (typeof KOREAN_PARSED_ANSWERS_CACHE !== 'undefined' && KOREAN_PARSED_ANSWERS_CACHE[cacheKey]) || null;
   const isAnsComplete = (ca) => {
     if (!ca) return false;
@@ -2406,7 +2422,9 @@ app.get('/api/korean-exam', async (req, res) => {
     cachedAns = null;
     const targetPdfForAns = answerPdfUrl || questionPdfUrl;
     if (targetPdfForAns && typeof extractKoreanAnswersFromPdfOnServer === 'function') {
-      const extracted = await extractKoreanAnswersFromPdfOnServer(yNum, type, targetPdfForAns);
+      // 정답 추출은 길게 기다리지 않음(문제지가 5초 안에 떠야 함). 다 안 끝나면 뒤에서 계속하고, 화면은 정답을 따로 다시 물어봄
+      const extracting = extractKoreanAnswersFromPdfOnServer(yNum, type, targetPdfForAns).catch(() => null);
+      const extracted = await Promise.race([extracting, new Promise(r => setTimeout(() => r(null), 2500))]);
       if (isAnsComplete(extracted)) cachedAns = extracted;
     }
   }
@@ -2423,6 +2441,8 @@ app.get('/api/korean-exam', async (req, res) => {
   if (questionPdfUrl && answerPdfUrl) {
     KOREAN_EXAM_URL_CACHE[cacheKey] = payload;
   }
+  // 화면이 곧 문제지를 부를 테니 미리 받아 둠(같은 요청은 한 번만 받음)
+  getKoreanPdfBuffer(year, type, 'q', questionPdfUrl).catch(() => {});
   res.json(payload);
 });
 
@@ -2567,9 +2587,37 @@ function normalizeKoreanAnswerJson(text, isElective) {
   return { common, hwajak, eonmae };
 }
 
+// 정답 지도가 1~45번, ①~⑤(복수 정답은 쉼표)만 담았는지 확인
+function cleanAnswerMap(m) {
+  if (!m || typeof m !== 'object' || Array.isArray(m)) return {};
+  const out = {};
+  for (const [k, v] of Object.entries(m).slice(0, 60)) {
+    const n = Number(k);
+    const val = String(v || '').replace(/\s/g, '').replace(/[1-5]/g, d => '①②③④⑤'[Number(d) - 1]);
+    if (Number.isInteger(n) && n >= 1 && n <= 45 && /^[①②③④⑤](,[①②③④⑤]){0,4}$/.test(val)) out[n] = val;
+  }
+  return out;
+}
 app.post('/api/korean-cache-answers', (req, res) => {
-  const { year, type, commonMap, hwajakMap, eonmaeMap } = req.body || {};
-  const key = year && type ? `${year}_${type}` : '';
+  // 모든 선생님이 함께 보는 정답이라 로그인한 사람만, 형식에 맞는 것만, 이미 다 채워진 정답은 관리자만 고칠 수 있음
+  const authUser = requireAuth(req, res);
+  if (!authUser) return;
+  if (!checkRateLimit(`kca::${String(authUser.uid || '').toLowerCase()}`, 20, 10 * 60 * 1000)) {
+    return res.status(429).json({ ok: false, error: '요청이 너무 많습니다.' });
+  }
+  const body = req.body || {};
+  const year = String(body.year || '').replace(/[^0-9]/g, '');
+  const type = String(body.type || '').trim();
+  if (!korExamOk(year, type)) return res.status(400).json({ ok: false, error: '지원하지 않는 시험입니다.' });
+  const commonMap = cleanAnswerMap(body.commonMap);
+  const hwajakMap = cleanAnswerMap(body.hwajakMap);
+  const eonmaeMap = cleanAnswerMap(body.eonmaeMap);
+  const key = `${year}_${type}`;
+  const prevAns = KOREAN_PARSED_ANSWERS_CACHE[key];
+  const prevDone = prevAns && prevAns.schema === 'v2_odd_verified' && (Number(year) >= 2022
+    ? (Object.keys(prevAns.commonMap || {}).length >= 34 && Object.keys(prevAns.hwajakMap || {}).length >= 11 && Object.keys(prevAns.eonmaeMap || {}).length >= 11)
+    : (Object.keys(prevAns.commonMap || {}).length >= 45));
+  if (prevDone && String(authUser.uid || '').toLowerCase() !== 'jace48') return res.json({ ok: true, kept: true });
   const yN = Number(year || 2026);
   const cLen = commonMap ? Object.keys(commonMap).length : 0;
   const hLen = hwajakMap ? Object.keys(hwajakMap).length : 0;
@@ -2646,8 +2694,14 @@ function getLocalKoreanPdfPath(year, type, kind) {
 //  이제 정답은 누군가 그 시험지를 열 때 한 번만 추출하고, Supabase에 영구 저장해 다시 추출하지 않는다.)
 
 app.post('/api/korean-parse-answers', async (req, res) => {
+  // AI 사용료가 드는 기능이라 로그인한 사람만
+  const kpaUser = requireAuth(req, res);
+  if (!kpaUser) return;
   if (!checkRateLimit(`kpa::${getClientIp(req)}`, 20, 5 * 60 * 1000)) {
     return res.status(429).json({ ok: false, error: '요청이 너무 많습니다.' });
+  }
+  if (!korExamOk(String((req.body || {}).year || ''), String((req.body || {}).type || ''))) {
+    return res.status(400).json({ ok: false, error: '지원하지 않는 시험입니다.' });
   }
   const _reqKey = req.body && req.body.year && req.body.type ? `${req.body.year}_${req.body.type}` : '';
   if (_reqKey && KOREAN_PARSED_ANSWERS_CACHE[_reqKey]) {
@@ -5399,6 +5453,120 @@ function looksLikePdf(buf) {
   return buf.subarray(0, 1024).includes(Buffer.from('%PDF-'));
 }
 
+// ── PDF 빨리·확실히 받아오기 (사용자 요청 2026-12-15 "기출들이 잘 안 뜸… 무조건 뜨게, 5초 이내") ──
+// 1) 같은 PDF를 여러 요청이 동시에 부르면 원본 서버에는 한 번만 받으러 감
+// 2) 원래 주소가 3초 안에 안 오거나 실패하면 다른 곳(호랭이·레전드스터디·EBSi·동아) 주소도 같이 받아 먼저 온 것을 씀
+// 3) 받은 PDF는 서버 디스크에 두고, 최근 것은 메모리에도 둬서 다음부터는 바로 보냄
+const PDF_INFLIGHT = new Map();
+const PDF_MEM = new Map(); // key -> Buffer (최근 것만, 합계 60MB 이하)
+let PDF_MEM_BYTES = 0;
+const PDF_MEM_MAX = 60 * 1024 * 1024;
+function pdfMemGet(key) {
+  const b = PDF_MEM.get(key);
+  if (!b) return null;
+  PDF_MEM.delete(key); PDF_MEM.set(key, b); // 최근 사용으로 옮김
+  return b;
+}
+function pdfMemPut(key, buf) {
+  if (!key || !buf || buf.length > 25 * 1024 * 1024) return;
+  if (PDF_MEM.has(key)) { PDF_MEM_BYTES -= PDF_MEM.get(key).length; PDF_MEM.delete(key); }
+  PDF_MEM.set(key, buf); PDF_MEM_BYTES += buf.length;
+  for (const [k, v] of PDF_MEM) {
+    if (PDF_MEM_BYTES <= PDF_MEM_MAX) break;
+    PDF_MEM.delete(k); PDF_MEM_BYTES -= v.length;
+  }
+}
+async function fetchValidPdf(u) {
+  const up = await fetchBinaryWithTlsBypass(u);
+  if (up.status >= 200 && up.status < 400 && up.buffer && up.buffer.length > 1000 && looksLikePdf(up.buffer)) return up.buffer;
+  throw new Error(`PDF 아님 (HTTP ${up.status})`);
+}
+// 원래 주소부터 받고, 3초 지나도 안 오거나 실패하면 다른 주소들도 동시에 받아 가장 먼저 온 진짜 PDF를 씀
+function fetchPdfRaced(primary, getMirrors, staggerMs = 3000) {
+  return new Promise((resolve, reject) => {
+    let done = false, pending = 0, mirrorsStarted = false, mirrorsReady = false;
+    const started = new Set();
+    const maybeFail = () => { if (!done && pending === 0 && mirrorsReady) { done = true; reject(new Error('모든 PDF 주소 실패')); } };
+    const tryUrl = (u) => {
+      if (!u || done || started.has(u)) return;
+      started.add(u); pending++;
+      fetchValidPdf(u)
+        .then(buf => { if (!done) { done = true; resolve({ buffer: buf, url: u }); } })
+        .catch(err => { console.error('[PDF]', u, err.message); if (!mirrorsStarted) startMirrors(); })
+        .finally(() => { pending--; maybeFail(); });
+    };
+    const startMirrors = async () => {
+      if (done || mirrorsStarted) return;
+      mirrorsStarted = true;
+      let list = [];
+      try { list = (await getMirrors()) || []; } catch (e) {}
+      mirrorsReady = true;
+      list.forEach(tryUrl);
+      maybeFail();
+    };
+    tryUrl(primary);
+    if (!primary) startMirrors();
+    setTimeout(startMirrors, staggerMs);
+  });
+}
+async function koreanPdfMirrors(year, type, kind) {
+  const isA = kind === 'a';
+  const yN = Number(year);
+  const [hr, ls, eb] = await Promise.all([
+    searchHoraengKoreanPdf(year, type).catch(() => ({})),
+    searchLegendstudyKoreanPdf(year, type).catch(() => ({})),
+    searchEbsiKoreanPdf(year, type, isA ? 'hsj' : 'mun').catch(() => '')
+  ]);
+  const list = [isA ? hr.hsj : hr.mun, isA ? ls.hsj : ls.mun, eb];
+  if (type === '수능' && yN <= 2020) list.push(`https://image.donga.com/education/exam/${year}_su/1_1.pdf`);
+  return list.filter(Boolean);
+}
+// 국어 기출 PDF 한 개를 (디스크 → 메모리 → 원본 서버 순으로) 가져옴. 동시에 여러 번 불려도 받으러 가는 건 한 번.
+function getKoreanPdfBuffer(year, type, kind, url) {
+  const localPath = (year && type) ? getLocalKoreanPdfPath(year, type, kind) : '';
+  const key = localPath ? `k:${year}_${type}_${kind}` : `u:${url}`;
+  const mem = pdfMemGet(key);
+  if (mem) return Promise.resolve(mem);
+  if (localPath) {
+    try {
+      if (fs.existsSync(localPath)) {
+        const buf = fs.readFileSync(localPath);
+        if (buf && buf.length > 1000 && looksLikePdf(buf)) { pdfMemPut(key, buf); return Promise.resolve(buf); }
+      }
+    } catch (e) {}
+  }
+  if (PDF_INFLIGHT.has(key)) return PDF_INFLIGHT.get(key);
+  const mirrors = (year && type) ? () => koreanPdfMirrors(year, type, kind) : () => [];
+  const job = fetchPdfRaced(url && isSafePublicPdfUrl(url) ? url : '', mirrors)
+    .then(({ buffer }) => {
+      pdfMemPut(key, buffer);
+      if (localPath) { try { fs.writeFileSync(localPath, buffer); } catch (e) {} }
+      return buffer;
+    })
+    .finally(() => { PDF_INFLIGHT.delete(key); });
+  PDF_INFLIGHT.set(key, job);
+  return job;
+}
+function knownKoreanPdfUrl(year, type, kind) {
+  const key = `${year}_${type}`;
+  const known = KOREAN_KNOWN_PDF_URLS[key] || {};
+  const cached = KOREAN_EXAM_URL_CACHE[key] || {};
+  const preset = KOREAN_EXAM_PRESETS[key] || {};
+  const u = kind === 'a'
+    ? (known.a || cached.answerPdfUrl || preset.answerPdfUrl || '')
+    : (known.q || cached.questionPdfUrl || preset.questionPdfUrl || '');
+  return u && isSafePublicPdfUrl(u) ? u : '';
+}
+function sendPdfBuffer(req, res, buf, isDownload, fileName) {
+  const tag = `"pdfu-${crypto.createHash('sha1').update(buf).digest('hex').slice(0, 16)}"`;
+  res.setHeader('Cache-Control', 'private, max-age=604800');
+  res.setHeader('ETag', tag);
+  if (req.headers['if-none-match'] === tag) return res.status(304).end();
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', isDownload ? `attachment; filename*=UTF-8''${encodeURIComponent(fileName)}` : 'inline');
+  return res.send(buf);
+}
+
 app.get('/api/pdf-proxy', async (req, res) => {
   // 로그인한 사용자만 사용 (외부인이 Render 5GB 대역폭을 소모하는 공개 프록시로 악용하지 못하게)
   const authUser = requireAuth(req, res);
@@ -5416,58 +5584,20 @@ app.get('/api/pdf-proxy', async (req, res) => {
   const useFallback = req.query.fallback === '1';
   const fileName = (req.query.name || 'essay_exam').replace(/[^a-zA-Z0-9가-힣._-]/g, '_') + '.pdf';
 
-  const localPath = (year && type) ? getLocalKoreanPdfPath(year, type, kind) : '';
-  if (localPath && fs.existsSync(localPath)) {
-    try {
-      const buf = fs.readFileSync(localPath);
-      if (buf && buf.length > 1000) {
-        const pdfTag = `"pdf-${year}-${type}-${kind}-${buf.length}"`;
-        res.setHeader('Cache-Control', 'private, max-age=604800');
-        res.setHeader('ETag', pdfTag);
-        if (req.headers['if-none-match'] === pdfTag) return res.status(304).end();
-        res.setHeader('Content-Type', 'application/pdf');
-        res.setHeader('Content-Disposition', isDownload ? `attachment; filename*=UTF-8''${encodeURIComponent(fileName)}` : 'inline');
-        return res.send(buf);
-      }
-    } catch (e) {}
-  }
-
-  if (!targetUrl || !isSafePublicPdfUrl(targetUrl)) {
+  const isKorean = korExamOk(year, type) && (kind === 'q' || kind === 'a');
+  if (!isKorean && (!targetUrl || !isSafePublicPdfUrl(targetUrl))) {
     return res.status(400).send('허용되지 않은 PDF URL입니다.');
   }
-
-  const candidateUrls = [targetUrl];
-  if (useFallback && year && type) {
-    try {
-      const hr = await searchHoraengKoreanPdf(year, type);
-      const mirror = kind === 'a' ? hr.hsj : hr.mun;
-      if (mirror && !candidateUrls.includes(mirror)) candidateUrls.unshift(mirror);
-      const yN = Number(year);
-      if (type === '수능' && yN <= 2020) {
-        const dg = `https://image.donga.com/education/exam/${year}_su/1_1.pdf`;
-        if (!candidateUrls.includes(dg)) candidateUrls.push(dg);
-      }
-    } catch (e) {}
-  }
-
-  for (const u of candidateUrls) {
-    try {
-      const upstream = await fetchBinaryWithTlsBypass(u);
-      if (upstream.status >= 200 && upstream.status < 400 && upstream.buffer && upstream.buffer.length > 1000 && looksLikePdf(upstream.buffer)) {
-        if (localPath) {
-          try { fs.writeFileSync(localPath, upstream.buffer); } catch (e) {}
-        }
-        const upTag = `"pdfu-${crypto.createHash('sha1').update(upstream.buffer).digest('hex').slice(0, 16)}"`;
-        res.setHeader('Cache-Control', 'private, max-age=604800');
-        res.setHeader('ETag', upTag);
-        if (req.headers['if-none-match'] === upTag) return res.status(304).end();
-        res.setHeader('Content-Type', 'application/pdf');
-        res.setHeader('Content-Disposition', isDownload ? `attachment; filename*=UTF-8''${encodeURIComponent(fileName)}` : 'inline');
-        return res.send(upstream.buffer);
-      }
-    } catch (err) {
-      console.error('[PDF Proxy]', u, err.message);
-    }
+  // useFallback(예전 클라이언트의 15초 대체 요청)도 같은 경로: 디스크·메모리 → 원래 주소 → 다른 주소들 동시에
+  void useFallback;
+  try {
+    // 국어 기출은 여러 사람이 함께 쓰는 저장본이라, 화면이 보낸 주소 대신 서버가 직접 찾은 주소만 씀(다른 PDF로 바꿔치기 못 하게)
+    const buf = isKorean
+      ? await getKoreanPdfBuffer(year, type, kind, knownKoreanPdfUrl(year, type, kind))
+      : await getKoreanPdfBuffer('', '', '', targetUrl);
+    return sendPdfBuffer(req, res, buf, isDownload, fileName);
+  } catch (err) {
+    console.error('[PDF Proxy]', targetUrl, err.message);
   }
   res.status(502).send('PDF 서버 연결에 실패했습니다.');
 });
@@ -5493,7 +5623,7 @@ app.get('/api/health', async (req, res) => {
       if (r.ok) supabaseOk = true;
       else {
         const errBody = await r.text().catch(() => '');
-        supabaseError = `HTTP ${r.status} (${sb.key.slice(0, 6)}..len=${sb.key.length}): ${errBody.slice(0, 140)}`;
+        supabaseError = `HTTP ${r.status}: ${errBody.slice(0, 140)}`; // 비밀 키는 앞글자·길이도 내보내지 않음
       }
     } catch (e) {
       supabaseError = e.message;
@@ -5503,6 +5633,8 @@ app.get('/api/health', async (req, res) => {
   }
   const hasOpenRouter = Boolean((process.env.OPENROUTER_API_KEY || '').trim());
   const hasGitHubModels = process.env.GITHUB_MODELS_ENABLE === '1' && Boolean((process.env.GITHUB_MODELS_TOKEN || process.env.GITHUB_TOKEN || '').trim());
+  const hlUser = getAuthUser(req);
+  if (!(hlUser && String(hlUser.uid || '').toLowerCase() === 'jace48')) supabaseError = supabaseError ? '연결 오류' : ''; // 자세한 오류는 관리자만
   res.json({ ok: true, appVersion: APP_VERSION, hasApiKey, hasOpenRouter, hasGitHubModels, hasAnthropic: Boolean(getAnthropicKey()), claudeGenModel: getAnthropicKey() ? CLAUDE_GEN_MODEL : '', hasSupabase: Boolean(sb), supabaseOk, supabaseError });
 });
 
@@ -6993,8 +7125,9 @@ async function recordUserSeen(userId, forcePersist = false) {
 
 app.post('/api/heartbeat', async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
-  const { userId = '' } = req.body || {};
-  if (userId) recordUserSeen(userId, false).catch(() => {});
+  // 접속 표시는 로그인한 본인만(아무 아이디나 보내 기록을 부풀리지 못하게)
+  const hbUser = getAuthUser(req);
+  if (hbUser && hbUser.uid) recordUserSeen(hbUser.uid, false).catch(() => {});
   res.json({ ok: true });
 });
 
@@ -7004,8 +7137,9 @@ app.get('/api/system-status', async (req, res) => {
   const userId = rawUserId.toLowerCase();
   const loginAt = Number(req.query.loginAt || 0);
   let forceLogout = false;
-  if (rawUserId) {
-    recordUserSeen(rawUserId, false).catch(() => {});
+  const ssUser = rawUserId ? getAuthUser(req) : null;
+  if (ssUser && ssUser.uid && String(ssUser.uid).toLowerCase() === userId) {
+    recordUserSeen(ssUser.uid, false).catch(() => {});
   }
   const rec = await dbGetAccount('__sys_maintenance__');
   const st = (rec && rec.state) ? rec.state : {};
@@ -7175,6 +7309,25 @@ app.get('/api/admin/suggestions', async (req, res) => {
   const suggestions = (rec && rec.state && Array.isArray(rec.state.suggestions)) ? rec.state.suggestions : [];
   res.json({ ok: true, suggestions });
 });
+
+// 서버가 켜지면(무료 서버는 쉬었다 깰 때마다 디스크가 비워짐) 최근 국어 기출 문제지를 하나씩 미리 받아 둠 → 처음 여는 사람도 바로 뜸.
+// 받기만 함(AI에 올리지 않음). 사용자 요청이 오면 그쪽이 먼저: 한 번에 하나씩, 사이사이 쉬어 감.
+function prewarmKoreanQuestionPdfs() {
+  const nowY = new Date().getFullYear();
+  const list = [];
+  for (let y = Math.min(2027, nowY + 1); y >= nowY - 1; y--) for (const t of ['수능', '9월', '6월']) list.push([String(y), t]);
+  let i = 0;
+  const next = () => {
+    if (i >= list.length) return;
+    const [y, t] = list[i++];
+    if (PDF_INFLIGHT.size > 0) { i--; return setTimeout(next, 4000); } // 누가 PDF를 받는 중이면 기다림
+    const mm = t === '수능' ? '11' : (t === '9월' ? '09' : '06');
+    const primary = knownKoreanPdfUrl(y, t, 'q') || `https://cdn.teamturing.com/cms/webflow/sat_pdf/03/${Number(y) - 1}/03-${mm}-01-p-01.pdf`;
+    getKoreanPdfBuffer(y, t, 'q', primary).catch(() => {}).finally(() => setTimeout(next, 1500));
+  };
+  setTimeout(next, 40000);
+}
+prewarmKoreanQuestionPdfs();
 
 app.listen(PORT, '0.0.0.0', () => {
   console.log(`학생관리 서버 실행 중: http://0.0.0.0:${PORT}`);

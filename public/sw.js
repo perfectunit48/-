@@ -1,4 +1,4 @@
-const SW_VERSION = 'v201';
+const SW_VERSION = 'v202';
 const CACHE_NAME = 'student-mgr-' + SW_VERSION;
 const PDF_CACHE_NAME = 'sm-pdf-cache-v1';
 
@@ -29,8 +29,9 @@ self.addEventListener('fetch', (event) => {
       const cached = await cache.match(event.request);
       if (cached) return cached;
       const res = await fetch(event.request);
-      if (res && res.ok) {
-        try { await cache.put(event.request, res.clone()); } catch (e) {}
+      // 받는 대로 바로 화면에 넘기고(다 받을 때까지 기다리지 않음), 저장은 뒤에서
+      if (res && res.ok && res.status === 200) {
+        event.waitUntil(cache.put(event.request, res.clone()).catch(() => {}));
       }
       return res;
     })());
