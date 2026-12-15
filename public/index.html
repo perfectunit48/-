@@ -13549,30 +13549,53 @@
 
           if (typeof USE_LOCAL_NODE_SERVER !== 'undefined' && USE_LOCAL_NODE_SERVER) {
             let parsed = (data && data.cachedAnswers) || null;
-            let ansResolved = Boolean(parsed);
-            const ansTimeoutFallback = new Promise((resolve) => {
-              setTimeout(async () => {
-                if (ansResolved) return resolve(null);
+            // 정답을 5초 안에(사용자 요청 2026-12-15 "정답도 바로바로 5초 이내에"): 정답지 글자 읽기와 서버 저장본 확인을 동시에.
+            // 서버는 처음 보는 시험이면 뒤에서 한 번만 AI로 추출하고, 화면은 1.5초마다 다 됐는지 물어봄. 5초가 되면 그때까지 읽은 것부터 보여 줌.
+            const ansComplete = (ca) => {
+              if (!ca) return false;
+              const c = Object.keys(ca.commonMap || {}).length, h = Object.keys(ca.hwajakMap || {}).length, e = Object.keys(ca.eonmaeMap || {}).length;
+              return Number(year) >= 2022 ? (c >= 34 && h >= 11 && e >= 11) : (c >= 45);
+            };
+            const myAnsCtx = currentKorExamContext;
+            const ansPoll = { stop: false };
+            let ansPollP = null;
+            const pollServerAnswers = async (ms) => {
+              const end = Date.now() + ms;
+              while (!ansPoll.stop && Date.now() < end && currentKorExamContext === myAnsCtx) {
                 try {
-                  const cr = await fetch(`/api/korean-cached-answers?year=${encodeURIComponent(year)}&type=${encodeURIComponent(type)}`);
-                  if (cr.ok) {
-                    const cd = await cr.json();
-                    if (cd && cd.commonMap && Object.keys(cd.commonMap).length >= 20) {
-                      return resolve(cd);
-                    }
-                  }
+                  const cr = await fetch(`/api/korean-cached-answers?year=${encodeURIComponent(year)}&type=${encodeURIComponent(type)}`, { cache: 'no-store' });
+                  if (cr.ok) { const cd = await cr.json(); if (ansComplete(cd)) return cd; }
                 } catch (e) {}
-                resolve(null);
-              }, 5500);
-            });
-            if (!parsed && aUrl) {
+                await new Promise(r => setTimeout(r, 1500));
+              }
+              return null;
+            };
+            if (!ansComplete(parsed) && aUrl) {
               const aProxy = `/api/pdf-proxy?url=${encodeURIComponent(aUrl)}&year=${encodeURIComponent(year)}&type=${encodeURIComponent(type)}&kind=a`;
               currentKorExamContext.aProxyUrl = aProxy;
-              parsed = await Promise.race([
-                extractKoreanAnswersFromPdf(aProxy, year),
-                ansTimeoutFallback
+              let extracted = null;
+              const extP = extractKoreanAnswersFromPdf(aProxy, year).then(r => (extracted = r)).catch(() => null);
+              const pollP = pollServerAnswers(60000);
+              ansPollP = pollP;
+              const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+              const first = await Promise.race([
+                extP.then(r => ansComplete(r) ? r : pollP),
+                pollP,
+                sleep(5000).then(() => null)
               ]);
-              ansResolved = true;
+              if (ansComplete(first)) parsed = first;
+              else {
+                if (!extracted) await Promise.race([extP, pollP.then(r => { if (ansComplete(r)) extracted = r; }), sleep(4000)]);
+                parsed = extracted || parsed;
+                // 나중에라도 서버가 다 채운 정답을 내놓으면 바로 바꿔 보여 줌
+                pollP.then((late) => {
+                  if (!ansComplete(late) || currentKorExamContext !== myAnsCtx) return;
+                  renderKoreanAnswerGrid(late, aUrl, ebsiUrl, year);
+                  const stEl2 = document.getElementById('korAnswerStatusBadge');
+                  if (stEl2) stEl2.textContent = '공식 정답 불러옴';
+                });
+              }
+              if (ansComplete(parsed)) ansPoll.stop = true;
             }
             const isElectiveEra = Number(year) >= 2022;
             const cLen = parsed && parsed.commonMap ? Object.keys(parsed.commonMap).length : 0;
@@ -13583,7 +13606,12 @@
               renderKoreanAnswerGrid(parsed, aUrl, ebsiUrl, year);
               const stEl = document.getElementById('korAnswerStatusBadge');
               if (stEl) stEl.textContent = isElectiveEra ? '화법과 작문 · 언어와 매체 정답 확인 중...' : '1~45번 공식 정답 확인 중...';
-              try {
+              // 서버가 이미 AI로 정답을 추출하는 중이면 잠시 기다려 그 결과를 씀(AI를 두 번 부르지 않게)
+              if (ansPollP) {
+                const late = await Promise.race([ansPollP, new Promise(r => setTimeout(() => r(null), 12000))]);
+                if (ansComplete(late)) parsed = late;
+              }
+              if (!ansComplete(parsed)) try {
                 let ansImgs = [];
                 if (currentKorExamContext.ansPdfDoc) {
                   const nP = currentKorExamContext.ansPdfDoc.numPages;
@@ -14023,7 +14051,7 @@
   </script>
 <script>
 (function(){
-  var CLIENT_APP_VERSION = 'v202'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
+  var CLIENT_APP_VERSION = 'v203'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
   var reloaded = false;
   // 새 버전은 버튼 없이 저절로 바꿈 (사용자 요청 2026-12-13). 단, 작성 중에는 절대 새로고침하지 않음 (사용자 요청 2026-12-12).
   // 새 버전이 오면 기다렸다가, 입력 칸에 커서가 없고, 창(모달)이 다 닫혀 있고, AI가 만드는 중이 아니고,

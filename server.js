@@ -425,6 +425,11 @@ process.once('SIGTERM', () => {
 });
 
 const LOGIN_FAIL_MAP = new Map();
+// 요청 횟수 기록이 끝없이 쌓여 메모리를 채우지 않게 10분마다 1시간 지난 것은 지움
+setInterval(() => {
+  const cut = Date.now() - 60 * 60 * 1000;
+  for (const m of [RATE_LIMIT_MAP, LOGIN_FAIL_MAP]) for (const [k, v] of m) if (!v || Number(v.firstAt || 0) < cut) m.delete(k);
+}, 10 * 60 * 1000).unref();
 function hashPasswordScrypt(pw) {
   const raw = String(pw || '');
   if (!raw || raw.startsWith('scrypt$')) return raw;
@@ -468,7 +473,10 @@ app.use(cors({
   },
   credentials: true
 }));
-app.use(express.json({ limit: '50mb' }));
+// 큰 요청(사진·백업 등)은 로그인한 사람만. 로그인 전 요청(가입·로그인·건의·오류 보고)은 5MB까지 — 아무나 50MB씩 보내 서버를 멈추지 못하게
+const _jsonBig = express.json({ limit: '50mb' });
+const _jsonSmall = express.json({ limit: '5mb' });
+app.use((req, res, next) => (getAuthUser(req) ? _jsonBig : _jsonSmall)(req, res, next));
 
 // ── 프롬프트·비밀 값 새는 것 막기 (사용자 요청 2026-12-13: "프롬프트나 기밀사항들 api나 그런것들이 유출하지 않게 해줘") ──
 // 1) 어떤 JSON 응답에도 서버 환경 변수의 비밀 값(API 키 등)이나 키처럼 생긴 글자가 실리지 않게 [숨김]으로 바꿈.
@@ -597,7 +605,7 @@ app.get('/sw.js', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'sw.js'));
 });
 // 배포 버전 한 곳에서 관리: /api/health, /api/version, index.html의 CLIENT_APP_VERSION이 모두 이 값을 씀
-const APP_VERSION = 'v202';
+const APP_VERSION = 'v203';
 let CACHED_INDEX_RAW = null;
 let CACHED_INDEX_BR = null;
 let CACHED_INDEX_GZ = null;
@@ -2358,6 +2366,8 @@ app.get('/api/korean-exam', async (req, res) => {
   if (!KOREAN_EXAM_URL_CACHE[cacheKey] && !checkRateLimit(`kex::${getClientIp(req)}`, 30, 5 * 60 * 1000)) {
     return res.status(429).json({ ok: false, error: '요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.' });
   }
+  await korAnswersReady(); // 서버가 막 깼어도 저장된 정답을 먼저 읽고 답함
+  if (BUILTIN_OFFICIAL_ANSWERS[cacheKey] && !KOREAN_PARSED_ANSWERS_CACHE[cacheKey]) KOREAN_PARSED_ANSWERS_CACHE[cacheKey] = BUILTIN_OFFICIAL_ANSWERS[cacheKey];
   if (KOREAN_EXAM_URL_CACHE[cacheKey]) {
     const cachedP = Object.assign({}, KOREAN_EXAM_URL_CACHE[cacheKey]);
     if (typeof KOREAN_PARSED_ANSWERS_CACHE !== 'undefined' && KOREAN_PARSED_ANSWERS_CACHE[cacheKey]) {
@@ -2368,6 +2378,10 @@ app.get('/api/korean-exam', async (req, res) => {
       if (okCache) cachedP.cachedAnswers = ca;
     }
     getKoreanPdfBuffer(year, type, 'q', cachedP.questionPdfUrl).catch(() => {});
+    if (!cachedP.cachedAnswers && cachedP.answerPdfUrl) {
+      getKoreanPdfBuffer(year, type, 'a', cachedP.answerPdfUrl).catch(() => {});
+      extractKoreanAnswersFromPdfOnServer(yNum, type, cachedP.answerPdfUrl).catch(() => {});
+    }
     return res.json(cachedP);
   }
   const mm = type === '수능' ? '11' : (type === '9월' ? '09' : '06');
@@ -2441,8 +2455,9 @@ app.get('/api/korean-exam', async (req, res) => {
   if (questionPdfUrl && answerPdfUrl) {
     KOREAN_EXAM_URL_CACHE[cacheKey] = payload;
   }
-  // 화면이 곧 문제지를 부를 테니 미리 받아 둠(같은 요청은 한 번만 받음)
+  // 화면이 곧 문제지·정답지를 부를 테니 미리 받아 둠(같은 요청은 한 번만 받음)
   getKoreanPdfBuffer(year, type, 'q', questionPdfUrl).catch(() => {});
+  if (!cachedAns && answerPdfUrl) getKoreanPdfBuffer(year, type, 'a', answerPdfUrl).catch(() => {});
   res.json(payload);
 });
 
@@ -2459,6 +2474,7 @@ const KOREAN_PARSED_ANSWERS_CACHE = (() => {
 const KOREAN_ANSWERS_ROW = '__sys_korean_answers__';
 const KOREAN_ANSWER_FAILS = {}; // { 'YYYY_유형': 실패 시각 } — 정답표 없는 PDF를 7일 안에 다시 올리지 않음
 let _korAnswersLoaded = null;
+let _korAnswersOk = false; // 저장된 정답을 제대로 읽어 왔는지(못 읽었으면 덮어써서 지우지 않게 저장을 미룸)
 function loadPersistedKoreanAnswers() {
   if (!_korAnswersLoaded) {
     _korAnswersLoaded = (async () => {
@@ -2467,12 +2483,19 @@ function loadPersistedKoreanAnswers() {
         const st = (rec && rec.state) || {};
         Object.entries(st.answers || {}).forEach(([k, v]) => { if (!KOREAN_PARSED_ANSWERS_CACHE[k] && v && v.schema === 'v2_odd_verified') KOREAN_PARSED_ANSWERS_CACHE[k] = v; });
         Object.entries(st.fails || {}).forEach(([k, t]) => { KOREAN_ANSWER_FAILS[k] = Number(t) || 0; });
-      } catch (e) {}
+        _korAnswersOk = true;
+      } catch (e) {
+        setTimeout(() => { _korAnswersLoaded = null; }, 5000); // 잠깐 뒤 다시 읽어 보게
+      }
     })();
   }
   return _korAnswersLoaded;
 }
-setTimeout(() => { loadPersistedKoreanAnswers().catch(() => {}); }, 3000);
+// 서버가 켜지자마자 저장된 정답을 읽어 둠(첫 사람도 정답이 바로 뜨게)
+setTimeout(() => { loadPersistedKoreanAnswers().catch(() => {}); }, 300);
+function korAnswersReady() {
+  return Promise.race([loadPersistedKoreanAnswers().catch(() => {}), new Promise(r => setTimeout(r, 1500))]);
+}
 let _korAnswersSaveTimer = null;
 function saveParsedAnswersCache() {
   try {
@@ -2481,12 +2504,23 @@ function saveParsedAnswersCache() {
     writeDb(db);
   } catch (e) {}
   if (_korAnswersSaveTimer) clearTimeout(_korAnswersSaveTimer);
-  _korAnswersSaveTimer = setTimeout(() => {
+  _korAnswersSaveTimer = setTimeout(async () => {
     _korAnswersSaveTimer = null;
+    try { await loadPersistedKoreanAnswers(); } catch (e) {}
+    if (!_korAnswersOk) { saveParsedAnswersCache(); return; } // 저장본을 아직 못 읽었으면 덮어쓰지 않고 나중에 다시
     dbSaveAccount(KOREAN_ANSWERS_ROW, { name: 'SYSTEM_KOREAN_ANSWERS', pw: '', state: { answers: KOREAN_PARSED_ANSWERS_CACHE, fails: KOREAN_ANSWER_FAILS } }).catch(() => {});
   }, 3000);
 }
-async function extractKoreanAnswersFromPdfOnServer(yNum, type, pdfUrl) {
+const KOREAN_ANS_INFLIGHT = new Map(); // 같은 시험 정답을 여러 사람이 동시에 열어도 AI에는 한 번만 물음
+function extractKoreanAnswersFromPdfOnServer(yNum, type, pdfUrl) {
+  const key = `${yNum}_${type}`;
+  if (!korExamOk(String(yNum), type)) return Promise.resolve(null);
+  if (KOREAN_ANS_INFLIGHT.has(key)) return KOREAN_ANS_INFLIGHT.get(key);
+  const job = _extractKoreanAnswersOnServer(yNum, type, pdfUrl).finally(() => KOREAN_ANS_INFLIGHT.delete(key));
+  KOREAN_ANS_INFLIGHT.set(key, job);
+  return job;
+}
+async function _extractKoreanAnswersOnServer(yNum, type, pdfUrl) {
   const apiKey = (process.env.GEMINI_API_KEY || '').trim();
   const key = `${yNum}_${type}`;
   if (!apiKey || !pdfUrl) return null;
@@ -2510,9 +2544,11 @@ async function _extractKoreanAnswersOnce(yNum, type, pdfUrl, apiKey, key, outcom
     if (ok) return c;
   }
   try {
-    const up = await fetchBinaryWithTlsBypass(pdfUrl);
-    if (!up || up.status < 200 || up.status >= 400 || !up.buffer || up.buffer.length > 9 * 1024 * 1024) return null;
-    const pdfB64 = up.buffer.toString('base64');
+    // 화면이 정답지를 받을 때와 같은 저장본을 씀(같은 PDF를 두 번 받지 않음)
+    const ansKind = pdfUrl === knownKoreanPdfUrl(String(yNum), type, 'a') ? 'a' : (pdfUrl === knownKoreanPdfUrl(String(yNum), type, 'q') ? 'q' : '');
+    const pdfBuf = await (ansKind ? getKoreanPdfBuffer(String(yNum), type, ansKind, pdfUrl) : getKoreanPdfBuffer('', '', '', pdfUrl)).catch(() => null);
+    if (!pdfBuf || pdfBuf.length > 9 * 1024 * 1024) return null;
+    const pdfB64 = pdfBuf.toString('base64');
     const isElective = yNum >= 2022;
     const typeLabel = type === '수능' ? '대학수학능력시험(수능)' : `${type || ''} 모의평가`;
     const prompt = isElective
@@ -2652,9 +2688,13 @@ const BUILTIN_OFFICIAL_ANSWERS = {
 };
 
 app.get('/api/korean-cached-answers', async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
   const year = String(req.query.year || '').trim();
   const type = String(req.query.type || '').trim();
-  const key = year && type ? `${year}_${type}` : '';
+  if (!korExamOk(year, type)) return res.json({ ok: false, commonMap: {}, hwajakMap: {}, eonmaeMap: {} });
+  if (!checkRateLimit(`kcaq::${getClientIp(req)}`, 200, 5 * 60 * 1000)) return res.status(429).json({ ok: false, error: '요청이 너무 많습니다.' });
+  await korAnswersReady();
+  const key = `${year}_${type}`;
   const yN = Number(year || 2026);
   if (key && BUILTIN_OFFICIAL_ANSWERS[key]) {
     return res.json(BUILTIN_OFFICIAL_ANSWERS[key]);
@@ -2669,13 +2709,10 @@ app.get('/api/korean-cached-answers', async (req, res) => {
   if (key && isOk(KOREAN_PARSED_ANSWERS_CACHE[key])) {
     return res.json(KOREAN_PARSED_ANSWERS_CACHE[key]);
   }
-  const preset = KOREAN_EXAM_PRESETS[key] || KOREAN_EXAM_URL_CACHE[key] || {};
-  const pdfUrl = preset.answerPdfUrl || '';
-  if (pdfUrl && typeof extractKoreanAnswersFromPdfOnServer === 'function') {
-    const ext = await extractKoreanAnswersFromPdfOnServer(yN, type, pdfUrl);
-    if (isOk(ext)) return res.json(ext);
-  }
-  return res.json({ ok: false, commonMap: {}, hwajakMap: {}, eonmaeMap: {} });
+  // 아직 없으면 뒤에서 한 번만 추출을 시작하고 바로 답함(화면은 잠시 뒤 다시 물어봄)
+  const pdfUrl = knownKoreanPdfUrl(year, type, 'a');
+  if (pdfUrl) extractKoreanAnswersFromPdfOnServer(yN, type, pdfUrl).catch(() => {});
+  return res.json({ ok: false, pending: Boolean(pdfUrl), commonMap: {}, hwajakMap: {}, eonmaeMap: {} });
 });
 
 function getLocalKoreanPdfPath(year, type, kind) {
@@ -7176,8 +7213,13 @@ app.post('/api/admin/maintenance', async (req, res) => {
 
 app.post('/api/report-error', async (req, res) => {
   if (!checkRateLimit(`err::${getClientIp(req)}`, 20, 5 * 60 * 1000)) return res.json({ ok: true });
-  const { userId = 'guest', source = '', detail = '', time = '' } = req.body || {};
-  if (String(userId).trim().toLowerCase() === 'jace48') return res.json({ ok: true });
+  const _erBody = req.body || {};
+  const _erUser = getAuthUser(req);
+  const userId = _erUser && _erUser.uid ? String(_erUser.uid) : 'guest'; // 남의 아이디로 꾸며 보내지 못하게
+  const source = String(_erBody.source || '').slice(0, 80);
+  const detail = String(_erBody.detail || '');
+  const time = String(_erBody.time || '').slice(0, 40);
+  if (userId.toLowerCase() === 'jace48') return res.json({ ok: true });
   const rec = await dbGetAccount('__sys_errors__');
   const errors = (rec && rec.state && Array.isArray(rec.state.errors)) ? rec.state.errors : [];
   errors.unshift({ userId, source, detail: String(detail || '').slice(0, 400), time: time || new Date().toISOString() });
@@ -7262,8 +7304,12 @@ app.post('/api/suggestions', async (req, res) => {
   if (!checkRateLimit(`sug::${getClientIp(req)}`, 6, 15 * 60 * 1000)) {
     return res.status(429).json({ ok: false, rejected: true, reason: '건의사항 요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.' });
   }
-  const { userId = 'guest', category = '건의', content = '' } = req.body || {};
-  const text = String(content || '').trim();
+  const _sugBody = req.body || {};
+  const _sugUser = getAuthUser(req);
+  // 보낸 사람은 로그인 정보로만 적음(남의 아이디로 꾸며 보내지 못하게), 분류는 짧게
+  const userId = _sugUser && _sugUser.uid ? String(_sugUser.uid) : 'guest';
+  const category = String(_sugBody.category || '건의').slice(0, 20);
+  const text = String(_sugBody.content || '').trim().slice(0, 2000);
   if (text.length < 5) {
     return res.json({ ok: false, rejected: true, reason: '건의 내용을 5자 이상 구체적으로 작성해 주세요.' });
   }
@@ -7308,6 +7354,15 @@ app.get('/api/admin/suggestions', async (req, res) => {
   const rec = await dbGetAccount('__sys_suggestions__');
   const suggestions = (rec && rec.state && Array.isArray(rec.state.suggestions)) ? rec.state.suggestions : [];
   res.json({ ok: true, suggestions });
+});
+
+// 오류가 나도 서버 내부 정보(파일 경로·코드 줄)를 화면에 내보내지 않음
+app.use((err, req, res, next) => {
+  if (res.headersSent) return next(err);
+  const status = Number(err && (err.status || err.statusCode)) || 500;
+  if (status >= 500) console.error('[Error]', req.method, req.path, err && err.message);
+  const msg = status === 413 ? '보내는 내용이 너무 큽니다.' : (status === 400 ? '요청 형식이 올바르지 않습니다.' : '서버 오류가 났습니다. 잠시 후 다시 시도해 주세요.');
+  res.status(status >= 400 && status < 600 ? status : 500).json({ ok: false, error: msg });
 });
 
 // 서버가 켜지면(무료 서버는 쉬었다 깰 때마다 디스크가 비워짐) 최근 국어 기출 문제지를 하나씩 미리 받아 둠 → 처음 여는 사람도 바로 뜸.
