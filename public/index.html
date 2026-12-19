@@ -1483,6 +1483,15 @@
             <input id="rememberMeCheckbox" type="checkbox" checked class="w-4 h-4 accent-violet-600 rounded" />
             <span>로그인 정보 기억하기 (다음 접속 시 자동 로그인)</span>
           </label>
+          <!-- 사람 확인(v213): 비밀번호를 5번 이상 틀리면 서버가 요구함 -->
+          <div id="loginCaptchaBox" class="hidden space-y-2">
+            <label for="loginCaptchaInput" class="lp-label">사람 확인 *</label>
+            <div class="flex items-center gap-2">
+              <img id="loginCaptchaImg" alt="숫자 5개가 그려진 그림" width="220" height="80" class="rounded-xl border border-slate-200 max-w-[75%] h-auto" />
+              <button type="button" id="loginCaptchaRefresh" class="lp-link text-xs font-semibold px-2 py-1 whitespace-nowrap">새 그림</button>
+            </div>
+            <input id="loginCaptchaInput" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="5" autocomplete="off" placeholder="그림 속 숫자 5개 입력" class="lp-input w-full rounded-xl px-3.5 py-2.5 text-sm outline-none" />
+          </div>
           <p id="loginErrorMsg" class="hidden text-xs font-semibold text-rose-600"></p>
           <button type="submit" class="lp-btn-primary w-full py-3 text-sm">로그인하기</button>
           <button type="button" id="openRecoverBtn" class="lp-link w-full text-center text-xs font-semibold py-1">아이디·비밀번호를 잊었나요?</button>
@@ -8397,6 +8406,34 @@
         }
       });
 
+      // 사람 확인(v213): 서버가 needCaptcha로 답하면 그림을 보여 주고, 다음 로그인 때 토큰과 입력한 숫자를 같이 보냄
+      let _loginCaptchaToken = '';
+      function showLoginCaptcha(cap) {
+        const box = document.getElementById('loginCaptchaBox');
+        if (!box || !cap || !cap.token) return;
+        _loginCaptchaToken = cap.token;
+        document.getElementById('loginCaptchaImg').src = cap.image;
+        const inp = document.getElementById('loginCaptchaInput');
+        inp.value = '';
+        inp.required = true;
+        box.classList.remove('hidden');
+      }
+      function hideLoginCaptcha() {
+        _loginCaptchaToken = '';
+        const box = document.getElementById('loginCaptchaBox');
+        if (box) box.classList.add('hidden');
+        const inp = document.getElementById('loginCaptchaInput');
+        if (inp) { inp.value = ''; inp.required = false; }
+      }
+      document.getElementById('loginCaptchaInput').addEventListener('input', (ev) => { ev.target.value = ev.target.value.replace(/[^0-9]/g, '').slice(0, 5); });
+      document.getElementById('loginCaptchaRefresh').addEventListener('click', async () => {
+        try {
+          const r = await fetch('/api/login-captcha', { cache: 'no-store' });
+          const d = await r.json().catch(() => ({}));
+          if (d && d.captcha) { showLoginCaptcha(d.captcha); document.getElementById('loginCaptchaInput').focus(); }
+        } catch (err) {}
+      });
+
       document.getElementById('loginForm').addEventListener('submit', async (e) => {
         e.preventDefault();
         const uid = document.getElementById('loginIdInput').value.trim();
@@ -8421,10 +8458,21 @@
             const res = await fetch('/api/login', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify(Object.assign({ userId: uid, pw }, tsToken ? { cfTurnstileToken: tsToken } : {}))
+              body: JSON.stringify(Object.assign({ userId: uid, pw }, tsToken ? { cfTurnstileToken: tsToken } : {}, _loginCaptchaToken ? { captchaToken: _loginCaptchaToken, captchaAnswer: document.getElementById('loginCaptchaInput').value.trim() } : {}))
             });
             const data = await res.json().catch(() => ({}));
+            if (data && data.needCaptcha) {
+              showLoginCaptcha(data.captcha);
+              errEl.textContent = data.error || '그림 속 숫자 5개를 입력해 주세요.';
+              errEl.classList.remove('hidden');
+              document.getElementById('loginCaptchaInput').focus();
+              return;
+            }
+            // 그림은 한 번만 쓸 수 있어서, 비밀번호가 또 틀리면 다음 시도 때 서버가 새 그림을 줌
+            _loginCaptchaToken = '';
+            if (data && data.captcha && data.captcha.token) showLoginCaptcha(data.captcha);
             if (res.ok && data.ok) {
+              hideLoginCaptcha();
               if (data.token && typeof window.setSmAuthToken === 'function') window.setSmAuthToken(data.token);
               accounts[uid] = { name: data.name || uid, pw: '', remembered: Boolean(remember) };
               saveAccounts(accounts);
@@ -14432,7 +14480,7 @@
   </script>
 <script>
 (function(){
-  var CLIENT_APP_VERSION = 'v212'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
+  var CLIENT_APP_VERSION = 'v213'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
   try { window.__SM_APP_VERSION = CLIENT_APP_VERSION; } catch (e) {}
   var reloaded = false;
   // 새 버전은 버튼 없이 저절로 바꿈 (사용자 요청 2026-12-13). 단, 작성 중에는 절대 새로고침하지 않음 (사용자 요청 2026-12-12).

@@ -631,7 +631,7 @@ app.get('/sw.js', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'sw.js'));
 });
 // 배포 버전 한 곳에서 관리: /api/health, /api/version, index.html의 CLIENT_APP_VERSION이 모두 이 값을 씀
-const APP_VERSION = 'v212';
+const APP_VERSION = 'v213';
 let CACHED_INDEX_RAW = null;
 let CACHED_INDEX_BR = null;
 let CACHED_INDEX_GZ = null;
@@ -953,6 +953,102 @@ app.post('/api/signup', async (req, res) => {
   res.json({ ok: true, loginAt: Date.now(), token });
 });
 
+// ── 로그인 사람 확인 (사용자 요청 2026-12-20: "비밀번호 ai 통해서 막 랜덤으로 다 넣어볼 수 있으니 5회 이상 틀리면 로그인 하기위해선 사람 인증하게 하자") ──
+// 같은 아이디로 5번 이상 틀리거나(24시간), 같은 곳(IP)에서 5번 이상 틀리면(1시간) 그림 속 숫자 5개를 맞혀야 로그인을 시도할 수 있음.
+// 외부 서비스·새 패키지 없이 서버가 직접 그림(SVG, 글자가 아니라 선으로 그림)을 만들고, 정답은 서버 서명 토큰에만 숨김. 한 그림은 한 번만 쓸 수 있음.
+const LOGIN_CAPTCHA_AFTER = 5;
+const LOGIN_FAIL_ID = new Map();   // 아이디 → { count, firstAt } (24시간)
+const LOGIN_FAIL_IPC = new Map();  // IP → { count, firstAt } (1시간)
+const CAPTCHA_USED = new Map();    // 쓴 그림 번호 → 만료 시각
+function failRecGet(map, key, windowMs) {
+  const r = map.get(key);
+  if (!r || Date.now() - r.firstAt > windowMs) return { count: 0, firstAt: Date.now() };
+  return r;
+}
+function failRecAdd(map, key, windowMs) {
+  const r = failRecGet(map, key, windowMs);
+  map.set(key, { count: r.count + 1, firstAt: r.firstAt });
+  if (map.size > 20000) { for (const k of map.keys()) { map.delete(k); if (map.size <= 15000) break; } }
+}
+function loginNeedsCaptcha(ip, idLower) {
+  return failRecGet(LOGIN_FAIL_ID, idLower, 24 * 3600 * 1000).count >= LOGIN_CAPTCHA_AFTER
+    || failRecGet(LOGIN_FAIL_IPC, ip, 3600 * 1000).count >= LOGIN_CAPTCHA_AFTER;
+}
+const CAPTCHA_DIGITS = {
+  0: [[[2,1],[8,1],[9,4],[9,12],[8,15],[2,15],[1,12],[1,4],[2,1]]],
+  1: [[[3,4],[6,1],[6,15]], [[3,15],[9,15]]],
+  2: [[[1,4],[3,1],[7,1],[9,4],[8,8],[1,15],[9,15]]],
+  3: [[[1,2],[8,1],[9,5],[5,8],[9,11],[8,15],[1,14]]],
+  4: [[[7,15],[7,1],[1,10],[10,10]]],
+  5: [[[9,1],[2,1],[1,7],[7,6],[9,9],[8,14],[1,15]]],
+  6: [[[8,2],[5,1],[2,4],[1,9],[2,14],[5,15],[8,14],[9,11],[8,8],[5,7],[2,9]]],
+  7: [[[1,1],[9,1],[4,15]]],
+  8: [[[5,8],[2,6],[2,2],[5,1],[8,2],[8,6],[5,8],[1,11],[2,15],[8,15],[9,11],[5,8]]],
+  9: [[[2,14],[5,15],[8,12],[9,7],[8,2],[5,1],[2,2],[1,5],[2,8],[5,9],[8,7]]]
+};
+function capRand(a, b) { return a + (crypto.randomInt(0, 1000001) / 1000000) * (b - a); }
+function captchaSvg(answer) {
+  const W = 220, H = 80;
+  const colors = ['#4c1d95', '#1e3a8a', '#7c2d12', '#134e4a', '#3f3f46', '#6b21a8'];
+  const parts = [];
+  for (let i = 0; i < 6; i++) {
+    const c = colors[crypto.randomInt(0, colors.length)];
+    parts.push(`<path d="M${capRand(0, 40).toFixed(1)} ${capRand(8, 72).toFixed(1)} C${capRand(40, 110).toFixed(1)} ${capRand(0, 80).toFixed(1)},${capRand(110, 180).toFixed(1)} ${capRand(0, 80).toFixed(1)},${capRand(180, 220).toFixed(1)} ${capRand(8, 72).toFixed(1)}" stroke="${c}" stroke-width="${capRand(0.8, 1.6).toFixed(2)}" fill="none" opacity="${capRand(0.3, 0.6).toFixed(2)}"/>`);
+  }
+  [...answer].forEach((ch, i) => {
+    const sc = capRand(1.9, 2.3);
+    const cx = 26 + i * 42 + capRand(-4, 4), cy = 40 + capRand(-5, 5);
+    const rot = capRand(-18, 18) * Math.PI / 180, skew = capRand(-0.2, 0.2);
+    const c = colors[crypto.randomInt(0, colors.length)];
+    const sw = capRand(2.6, 3.4).toFixed(2);
+    for (const stroke of CAPTCHA_DIGITS[ch]) {
+      const pts = stroke.map(([x, y]) => {
+        let px = (x - 5 + capRand(-0.55, 0.55)) * sc, py = (y - 8 + capRand(-0.55, 0.55)) * sc;
+        px += skew * py;
+        const rx = px * Math.cos(rot) - py * Math.sin(rot), ry = px * Math.sin(rot) + py * Math.cos(rot);
+        return `${(cx + rx).toFixed(1)} ${(cy + ry).toFixed(1)}`;
+      });
+      parts.push(`<path d="M${pts.join(' L')}" stroke="${c}" stroke-width="${sw}" fill="none" stroke-linecap="round" stroke-linejoin="round"/>`);
+    }
+  });
+  for (let i = 0; i < 40; i++) parts.push(`<circle cx="${capRand(0, W).toFixed(1)}" cy="${capRand(0, H).toFixed(1)}" r="${capRand(0.6, 1.6).toFixed(1)}" fill="${colors[crypto.randomInt(0, colors.length)]}" opacity="0.5"/>`);
+  // 그리는 순서를 섞어서 소스만 보고 순서를 알기 어렵게
+  for (let i = parts.length - 1; i > 0; i--) { const j = crypto.randomInt(0, i + 1); [parts[i], parts[j]] = [parts[j], parts[i]]; }
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}"><rect width="${W}" height="${H}" fill="#f5f3ff"/>${parts.join('')}</svg>`;
+}
+function captchaMac(nonce, exp, answer) {
+  return crypto.createHmac('sha256', SESSION_SECRET).update(`login-captcha:${nonce}:${exp}:${answer}`).digest('base64url');
+}
+function newLoginCaptcha() {
+  let answer = '';
+  for (let i = 0; i < 5; i++) answer += String(crypto.randomInt(0, 10));
+  const nonce = crypto.randomBytes(12).toString('base64url');
+  const exp = Date.now() + 5 * 60 * 1000;
+  const token = `${nonce}.${exp}.${captchaMac(nonce, exp, answer)}`;
+  return { token, image: 'data:image/svg+xml;base64,' + Buffer.from(captchaSvg(answer)).toString('base64') };
+}
+function checkLoginCaptcha(token, answer) {
+  const m = /^([A-Za-z0-9_-]{16})\.(\d{10,16})\.([A-Za-z0-9_-]{43})$/.exec(String(token || ''));
+  if (!m) return false;
+  const [, nonce, expStr, mac] = m;
+  const exp = Number(expStr);
+  const now = Date.now();
+  if (!(exp > now) || exp > now + 6 * 60 * 1000) return false;
+  if (CAPTCHA_USED.has(nonce)) return false;
+  CAPTCHA_USED.set(nonce, exp); // 맞든 틀리든 한 번만
+  if (CAPTCHA_USED.size > 5000) { for (const [k, e] of CAPTCHA_USED) if (e < now) CAPTCHA_USED.delete(k); }
+  const ans = String(answer || '').replace(/\s+/g, '');
+  if (!/^\d{5}$/.test(ans)) return false;
+  const want = Buffer.from(captchaMac(nonce, exp, ans));
+  const got = Buffer.from(mac);
+  return want.length === got.length && crypto.timingSafeEqual(want, got);
+}
+app.get('/api/login-captcha', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  if (!checkRateLimit(`logincap::${getClientIp(req)}`, 30, 5 * 60 * 1000)) return res.status(429).json({ ok: false, error: '요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.' });
+  res.json({ ok: true, captcha: newLoginCaptcha() });
+});
+
 app.post('/api/login', async (req, res) => {
   const { userId, pw } = req.body || {};
   const cleanId = String(userId || '').trim();
@@ -971,20 +1067,37 @@ app.post('/api/login', async (req, res) => {
     return res.status(429).json({ error: '로그인 시도가 너무 많습니다. 15분 후 다시 시도해 주세요.' });
   }
   if (!(await verifyTurnstile(req))) return res.status(403).json({ error: TURNSTILE_FAIL_MSG, turnstile: true });
+  const idLower = cleanId.toLowerCase();
+  if (loginNeedsCaptcha(ip, idLower)) {
+    const b = req.body || {};
+    if (!checkLoginCaptcha(b.captchaToken, b.captchaAnswer)) {
+      res.setHeader('Cache-Control', 'no-store');
+      return res.status(403).json({
+        needCaptcha: true,
+        captcha: newLoginCaptcha(),
+        error: b.captchaToken ? '그림 속 숫자가 맞지 않아요. 새 그림의 숫자 5개를 입력해 주세요.' : '비밀번호를 여러 번 틀려서 사람 확인이 필요해요. 그림 속 숫자 5개를 입력해 주세요.'
+      });
+    }
+  }
+  const loginFailed = () => { failRecAdd(LOGIN_FAIL_ID, idLower, 24 * 3600 * 1000); failRecAdd(LOGIN_FAIL_IPC, ip, 3600 * 1000); };
   const acc = await dbGetAccount(cleanId);
   if (!acc) {
+    loginFailed();
     LOGIN_FAIL_MAP.set(rateKey, { count: (rec && (now - rec.firstAt) < 15 * 60 * 1000 ? rec.count : 0) + 1, firstAt: (rec && (now - rec.firstAt) < 15 * 60 * 1000 ? rec.firstAt : now) });
-    return res.status(404).json({ error: '등록되지 않은 아이디입니다.' });
+    return res.status(404).json(Object.assign({ error: '등록되지 않은 아이디입니다.' }, loginNeedsCaptcha(ip, idLower) ? { captcha: newLoginCaptcha() } : {}));
   }
   if (!acc.pw) {
     // 비밀번호가 비어 있는 계정은 어떤 비밀번호로도 로그인할 수 없도록 차단 (계정 탈취 방지)
     return res.status(403).json({ error: '비밀번호가 설정되지 않은 계정입니다. 관리자에게 비밀번호 재설정을 요청해 주세요.' });
   }
   if (!verifyPasswordSafe(acc.pw, pw)) {
+    loginFailed();
     LOGIN_FAIL_MAP.set(rateKey, { count: (rec && (now - rec.firstAt) < 15 * 60 * 1000 ? rec.count : 0) + 1, firstAt: (rec && (now - rec.firstAt) < 15 * 60 * 1000 ? rec.firstAt : now) });
-    return res.status(401).json({ error: '비밀번호가 일치하지 않습니다.' });
+    // 5번째로 틀린 순간부터 다음 시도에 쓸 그림을 같이 보내 줌(두 번 누르지 않게)
+    return res.status(401).json(Object.assign({ error: '비밀번호가 일치하지 않습니다.' }, loginNeedsCaptcha(ip, idLower) ? { captcha: newLoginCaptcha() } : {}));
   }
   LOGIN_FAIL_MAP.delete(rateKey);
+  LOGIN_FAIL_ID.delete(idLower);
   if (!String(acc.pw).startsWith('scrypt$')) {
     dbSaveAccount(cleanId, { name: acc.name, pw: hashPasswordScrypt(pw), state: acc.state }).catch(() => {});
   }

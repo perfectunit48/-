@@ -73,10 +73,38 @@ test('PDF 중계로 내부망·로컬 파일을 읽을 수 없음(SSRF)', async 
   }
 });
 
-test('로그인 반복 시도는 막힘', async () => {
-  let last = 0;
-  for (let i = 0; i < 12; i++) last = (await api(srv.base, 'POST', '/api/login', { body: { userId: idA, pw: 'wrong' + i } })).status;
-  assert.equal(last, 429);
+test('비밀번호 5번 틀리면 사람 확인 없이는 로그인 시도 불가(맞는 비밀번호도)', async () => {
+  const id = 'cap_' + Date.now().toString(36);
+  await api(srv.base, 'POST', '/api/signup', { body: { userId: id, name: 'c', pw: 'rightpw1' } });
+  let r;
+  for (let i = 0; i < 5; i++) r = await api(srv.base, 'POST', '/api/login', { body: { userId: id, pw: 'wrong' + i } });
+  assert.equal(r.status, 401);
+  assert.ok(r.json.captcha && r.json.captcha.token, '5번째 실패 때 다음에 쓸 그림을 같이 줌');
+  const noCap = await api(srv.base, 'POST', '/api/login', { body: { userId: id, pw: 'rightpw1' } });
+  assert.equal(noCap.status, 403);
+  assert.equal(noCap.json.needCaptcha, true);
+  assert.ok(!noCap.json.token, '사람 확인 없이 맞는 비밀번호로 로그인되면 안 됨');
+  const badCap = await api(srv.base, 'POST', '/api/login', { body: { userId: id, pw: 'rightpw1', captchaToken: noCap.json.captcha.token, captchaAnswer: '00000' } });
+  assert.equal(badCap.status, 403, '틀린 숫자면 거절');
+  assert.ok(badCap.json.captcha.token !== noCap.json.captcha.token, '새 그림을 줌');
+  const fake = await api(srv.base, 'POST', '/api/login', { body: { userId: id, pw: 'rightpw1', captchaToken: 'AAAAAAAAAAAAAAAA.9999999999999.' + 'a'.repeat(43), captchaAnswer: '12345' } });
+  assert.equal(fake.status, 403, '만든 토큰은 통하지 않음');
+});
+
+test('사람 확인 그림에는 숫자가 글자로 들어 있지 않음', async () => {
+  const r = await api(srv.base, 'GET', '/api/login-captcha');
+  assert.equal(r.status, 200);
+  const svg = Buffer.from(r.json.captcha.image.split(',')[1], 'base64').toString('utf8');
+  assert.match(svg, /^<svg/);
+  assert.equal(/<text|<tspan/.test(svg), false);
+  assert.equal(r.json.captcha.token.split('.').length, 3);
+});
+
+test('같은 곳에서 여러 아이디로 돌려 가며 틀려도 사람 확인', async () => {
+  // 위 테스트에서 이 IP가 이미 5번 넘게 틀렸으므로, 처음 보는 아이디도 사람 확인을 요구해야 함
+  const r = await api(srv.base, 'POST', '/api/login', { body: { userId: 'nobody_' + Date.now().toString(36), pw: 'x1234' } });
+  assert.equal(r.status, 403);
+  assert.equal(r.json.needCaptcha, true);
 });
 
 test('로그인 안 한 사람은 AI 기능을 못 씀', async () => {
