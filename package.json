@@ -4,7 +4,8 @@
   "description": "학생관리 과외 첨삭·진도·출결·기출 PDF 서버",
   "main": "server.js",
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.js",
+    "test": "node --test tests/*.test.js"
   },
   "dependencies": {
     "cors": "^2.8.5",

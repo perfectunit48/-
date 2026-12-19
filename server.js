@@ -27,6 +27,18 @@ loadDotEnv();
 const crypto = require('crypto');
 const app = express();
 app.disable('x-powered-by');
+// 장애 대비(v212): async 라우트에서 난 오류(예: 저장소 연결 끊김)도 마지막 오류 처리기로 보냄 → 요청이 멈춰 있지 않고 503으로 답함
+for (const m of ['get', 'post', 'put', 'patch', 'delete']) {
+  const orig = app[m].bind(app);
+  app[m] = (p, ...handlers) => {
+    if (m === 'get' && handlers.length === 0) return orig(p); // app.get('설정 이름')
+    return orig(p, ...handlers.map(h => (typeof h === 'function' && h.length < 4)
+      ? function (req, res, next) {
+          try { const r = h(req, res, next); if (r && typeof r.then === 'function') r.catch(next); return r; } catch (e) { next(e); }
+        }
+      : h));
+  };
+}
 app.set('trust proxy', 1);
 
 const SESSION_SECRET = (process.env.SESSION_SECRET || '').trim() ||
@@ -487,7 +499,10 @@ app.use(cors({
 // 큰 요청(사진·백업 등)은 로그인한 사람만. 로그인 전 요청(가입·로그인·건의·오류 보고)은 5MB까지 — 아무나 50MB씩 보내 서버를 멈추지 못하게
 const _jsonBig = express.json({ limit: '50mb' });
 const _jsonSmall = express.json({ limit: '5mb' });
-app.use((req, res, next) => (getAuthUser(req) ? _jsonBig : _jsonSmall)(req, res, next));
+// 로그인·이메일 확인처럼 짧은 글만 오가는 곳은 64KB까지(v212, 취약점 점검): 큰 요청으로 서버를 바쁘게 만들지 못하게
+const _jsonTiny = express.json({ limit: '64kb' });
+const TINY_BODY_PATHS = new Set(['/api/login', '/api/logout', '/api/email/send-code', '/api/email/verify-code', '/api/email/reset-password', '/api/push/unsubscribe']);
+app.use((req, res, next) => (TINY_BODY_PATHS.has(req.path) ? _jsonTiny : (getAuthUser(req) ? _jsonBig : _jsonSmall))(req, res, next));
 
 // ── 프롬프트·비밀 값 새는 것 막기 (사용자 요청 2026-12-13: "프롬프트나 기밀사항들 api나 그런것들이 유출하지 않게 해줘") ──
 // 1) 어떤 JSON 응답에도 서버 환경 변수의 비밀 값(API 키 등)이나 키처럼 생긴 글자가 실리지 않게 [숨김]으로 바꿈.
@@ -616,7 +631,7 @@ app.get('/sw.js', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'sw.js'));
 });
 // 배포 버전 한 곳에서 관리: /api/health, /api/version, index.html의 CLIENT_APP_VERSION이 모두 이 값을 씀
-const APP_VERSION = 'v211';
+const APP_VERSION = 'v212';
 let CACHED_INDEX_RAW = null;
 let CACHED_INDEX_BR = null;
 let CACHED_INDEX_GZ = null;
@@ -707,18 +722,32 @@ app.use(express.static(path.join(__dirname, 'public'), {
   }
 }));
 
+// 장애 대비(v212): 저장 중에 서버가 꺼져도 파일이 반쯤 쓰인 채로 남지 않게(임시 파일에 쓰고 바꿔 끼움), 직전 본은 .bak으로 보관.
+// 파일이 깨져 있으면 .bak을 읽고, 깨진 파일은 지우지 않고 따로 남김(빈 내용으로 덮어써서 모두 잃는 일 방지).
+function readDbFile(file) {
+  const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
+  return { accounts: parsed.accounts || {}, examFiles: parsed.examFiles || {} };
+}
 function readDb() {
-  if (!fs.existsSync(DB_FILE)) return { accounts: {}, examFiles: {} };
+  if (!fs.existsSync(DB_FILE)) {
+    try { if (fs.existsSync(DB_FILE + '.bak')) return readDbFile(DB_FILE + '.bak'); } catch (e) {}
+    return { accounts: {}, examFiles: {} };
+  }
   try {
-    const parsed = JSON.parse(fs.readFileSync(DB_FILE, 'utf8'));
-    return { accounts: parsed.accounts || {}, examFiles: parsed.examFiles || {} };
+    return readDbFile(DB_FILE);
   } catch (e) {
+    console.error('[readDb] db.json을 읽지 못해 백업본을 씀:', e.message);
+    try { fs.copyFileSync(DB_FILE, `${DB_FILE}.corrupt-${Date.now()}`); } catch (e2) {}
+    try { return readDbFile(DB_FILE + '.bak'); } catch (e3) {}
     return { accounts: {}, examFiles: {} };
   }
 }
 
 function writeDb(db) {
-  fs.writeFileSync(DB_FILE, JSON.stringify(db, null, 2), 'utf8');
+  const tmp = `${DB_FILE}.tmp-${process.pid}`;
+  fs.writeFileSync(tmp, JSON.stringify(db, null, 2), 'utf8');
+  try { if (fs.existsSync(DB_FILE)) { readDbFile(DB_FILE); fs.copyFileSync(DB_FILE, DB_FILE + '.bak'); } } catch (e) {}
+  fs.renameSync(tmp, DB_FILE);
 }
 
 function getSupabaseCfg() {
@@ -744,7 +773,7 @@ const ACCOUNT_CACHE_MAX = 300;
 function accountCacheGet(userId) {
   const hit = ACCOUNT_CACHE.get(userId);
   if (!hit) return null;
-  if (Date.now() - hit.at > ACCOUNT_CACHE_TTL_MS) { ACCOUNT_CACHE.delete(userId); return null; }
+  if (!hit.dirty && Date.now() - hit.at > ACCOUNT_CACHE_TTL_MS) { ACCOUNT_CACHE.delete(userId); return null; } // 아직 원격에 못 올린 내용(dirty)은 버리지 않음
   return hit;
 }
 function accountCachePut(userId, acc, stateJson) {
@@ -752,7 +781,9 @@ function accountCachePut(userId, acc, stateJson) {
   const clean = { name: acc.name, pw: acc.pw, state: acc.state || {} };
   ACCOUNT_CACHE.delete(userId);
   ACCOUNT_CACHE.set(userId, { acc: clean, stateJson: stateJson || JSON.stringify(clean.state), at: Date.now() });
-  while (ACCOUNT_CACHE.size > ACCOUNT_CACHE_MAX) ACCOUNT_CACHE.delete(ACCOUNT_CACHE.keys().next().value);
+  if (ACCOUNT_CACHE.size > ACCOUNT_CACHE_MAX) {
+    for (const [k, v] of ACCOUNT_CACHE) { if (ACCOUNT_CACHE.size <= ACCOUNT_CACHE_MAX) break; if (!v.dirty) ACCOUNT_CACHE.delete(k); }
+  }
 }
 const cloneAccount = (acc) => (acc ? (typeof structuredClone === 'function' ? structuredClone(acc) : JSON.parse(JSON.stringify(acc))) : acc);
 
@@ -764,41 +795,70 @@ async function dbGetAccount(userId) {
   return cloneAccount(acc);
 }
 
+// 장애 대비(v212): 원격 저장소(Supabase)에 닿지 않으면 "계정 없음"으로 착각하지 않음.
+// 예전에는 연결이 끊기면 빈 로컬 파일을 읽어 '없는 아이디'로 보고, 그 사이 같은 아이디로 가입하면 진짜 계정을 덮어쓸 수 있었음.
+// 이제는 한 번 더 시도하고, 그래도 안 되면 503(잠시 후 다시)으로 답함.
+function dbUnavailableError() {
+  const e = new Error('저장소에 잠시 연결할 수 없습니다.');
+  e.code = 'DB_UNAVAILABLE'; e.status = 503;
+  return e;
+}
+const DB_FETCH_TIMEOUT_MS = 8000;
 async function dbGetAccountRemote(userId) {
   const sb = getSupabaseCfg();
   if (sb) {
-    try {
-      const r = await fetch(`${sb.url}/rest/v1/tutor_accounts?user_id=eq.${encodeURIComponent(userId)}&select=*`, {
-        headers: getSupabaseHeaders(sb.key)
-      });
-      if (r.ok) {
-        const rows = await r.json();
-        if (Array.isArray(rows) && rows[0]) {
-          return { name: rows[0].name, pw: rows[0].pw, state: rows[0].state || {} };
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const r = await fetch(`${sb.url}/rest/v1/tutor_accounts?user_id=eq.${encodeURIComponent(userId)}&select=*`, {
+          headers: getSupabaseHeaders(sb.key),
+          signal: AbortSignal.timeout(DB_FETCH_TIMEOUT_MS)
+        });
+        if (r.ok) {
+          const rows = await r.json();
+          if (Array.isArray(rows) && rows[0]) {
+            return { name: rows[0].name, pw: rows[0].pw, state: rows[0].state || {} };
+          }
+          return null;
         }
-        return null;
-      } else {
         const errTxt = await r.text().catch(() => '');
         console.error('[Supabase GET] HTTP', r.status, errTxt.slice(0, 200));
+        if (r.status >= 400 && r.status < 500 && r.status !== 429) break; // 설정 오류는 다시 해도 같음
+      } catch (e) {
+        console.error('[Supabase GET]', e.message);
       }
-    } catch (e) {
-      console.error('[Supabase GET]', e.message);
+      if (attempt === 0) await new Promise(r => setTimeout(r, 400));
     }
+    // 원격이 안 될 때: 이 서버가 갖고 있던 사본이 있으면 그걸 쓰고, 없으면 '없음'이라 하지 않고 잠시 후 다시 하게 함
+    const local = readDb().accounts[userId];
+    if (local) return { name: local.name, pw: local.pw, state: local.state || {} };
+    throw dbUnavailableError();
   }
   const db = readDb();
   return db.accounts[userId] || null;
 }
 
-async function dbSaveAccount(userId, accountObj) {
-  const nextName = accountObj.name || userId;
-  const nextPw = accountObj.pw || '';
-  const nextStateJson = JSON.stringify(accountObj.state || {});
-  // 바뀐 내용이 없으면 DB에 다시 올리지 않음 (자동 저장·하트비트 중복 업로드 차단)
-  const hit = accountCacheGet(userId);
-  if (hit && hit.acc.name === nextName && hit.acc.pw === nextPw && hit.stateJson === nextStateJson) return true;
-  accountCachePut(userId, { name: nextName, pw: nextPw, state: JSON.parse(nextStateJson) }, nextStateJson);
+// 원격 저장이 실패한 계정은 메모리에 붙잡아 두고(dirty) 15초→최대 5분 간격으로 다시 올림
+const DB_PENDING_RETRY = { timer: null, delay: 15000 };
+function scheduleDbRetry() {
+  if (DB_PENDING_RETRY.timer) return;
+  DB_PENDING_RETRY.timer = setTimeout(async () => {
+    DB_PENDING_RETRY.timer = null;
+    let left = 0;
+    for (const [uid, entry] of ACCOUNT_CACHE) {
+      if (!entry.dirty) continue;
+      const ok = await dbUpsertRemote(uid, entry.acc).catch(() => false);
+      if (ok) { entry.dirty = false; entry.at = Date.now(); } else left++;
+    }
+    if (left) { DB_PENDING_RETRY.delay = Math.min(DB_PENDING_RETRY.delay * 2, 5 * 60 * 1000); scheduleDbRetry(); }
+    else DB_PENDING_RETRY.delay = 15000;
+  }, DB_PENDING_RETRY.delay);
+  if (DB_PENDING_RETRY.timer.unref) DB_PENDING_RETRY.timer.unref();
+}
+function dbPendingCount() { let n = 0; for (const v of ACCOUNT_CACHE.values()) if (v.dirty) n++; return n; }
+async function dbUpsertRemote(userId, accountObj) {
   const sb = getSupabaseCfg();
-  if (sb) {
+  if (!sb) return true;
+  for (let attempt = 0; attempt < 2; attempt++) {
     try {
       const r = await fetch(`${sb.url}/rest/v1/tutor_accounts`, {
         method: 'POST',
@@ -812,7 +872,8 @@ async function dbSaveAccount(userId, accountObj) {
           pw: accountObj.pw || '',
           state: accountObj.state || {},
           updated_at: new Date().toISOString()
-        })
+        }),
+        signal: AbortSignal.timeout(DB_FETCH_TIMEOUT_MS)
       });
       if (r.ok) return true;
       const errTxt = await r.text().catch(() => '');
@@ -820,9 +881,29 @@ async function dbSaveAccount(userId, accountObj) {
     } catch (e) {
       console.error('[Supabase UPSERT]', e.message);
     }
-    // 원격 저장 실패: 다음 저장 때 내용이 같아도 다시 올리도록 중복 생략 표시를 지움
-    const failed = ACCOUNT_CACHE.get(userId);
-    if (failed) failed.stateJson = null;
+    if (attempt === 0) await new Promise(r => setTimeout(r, 400));
+  }
+  return false;
+}
+
+async function dbSaveAccount(userId, accountObj) {
+  const nextName = accountObj.name || userId;
+  const nextPw = accountObj.pw || '';
+  const nextStateJson = JSON.stringify(accountObj.state || {});
+  // 바뀐 내용이 없으면 DB에 다시 올리지 않음 (자동 저장·하트비트 중복 업로드 차단)
+  const hit = accountCacheGet(userId);
+  if (hit && hit.acc.name === nextName && hit.acc.pw === nextPw && hit.stateJson === nextStateJson) return true;
+  accountCachePut(userId, { name: nextName, pw: nextPw, state: JSON.parse(nextStateJson) }, nextStateJson);
+  const sb = getSupabaseCfg();
+  let remoteOk = true;
+  if (sb) {
+    remoteOk = await dbUpsertRemote(userId, accountObj);
+    if (!remoteOk) {
+      // 원격 저장 실패: 내용은 메모리에 붙잡아 두고 뒤에서 다시 올림(다음 저장 때 내용이 같아도 다시 올리도록 중복 생략 표시를 지움)
+      const failed = ACCOUNT_CACHE.get(userId);
+      if (failed) { failed.stateJson = null; failed.dirty = true; }
+      scheduleDbRetry();
+    }
   }
   const db = readDb();
   db.accounts[userId] = {
@@ -831,8 +912,8 @@ async function dbSaveAccount(userId, accountObj) {
     state: accountObj.state || {},
     updatedAt: new Date().toISOString()
   };
-  writeDb(db);
-  return true;
+  try { writeDb(db); } catch (e) { console.error('[writeDb]', e.message); if (!sb) throw e; }
+  return remoteOk;
 }
 
 // 1. 영구 중앙 DB (Supabase 연동 시 재배포에도 유지) 회원가입 / 로그인 / 상태 동기화 (HMAC-SHA256 세션 보호)
@@ -7645,7 +7726,7 @@ app.use((err, req, res, next) => {
   if (res.headersSent) return next(err);
   const status = Number(err && (err.status || err.statusCode)) || 500;
   if (status >= 500) console.error('[Error]', req.method, req.path, err && err.message);
-  const msg = status === 413 ? '보내는 내용이 너무 큽니다.' : (status === 400 ? '요청 형식이 올바르지 않습니다.' : '서버 오류가 났습니다. 잠시 후 다시 시도해 주세요.');
+  const msg = status === 413 ? '보내는 내용이 너무 큽니다.' : (status === 400 ? '요청 형식이 올바르지 않습니다.' : (status === 503 ? '저장소에 잠시 연결할 수 없습니다. 잠시 후 다시 시도해 주세요.' : '서버 오류가 났습니다. 잠시 후 다시 시도해 주세요.'));
   res.status(status >= 400 && status < 600 ? status : 500).json({ ok: false, error: msg });
 });
 

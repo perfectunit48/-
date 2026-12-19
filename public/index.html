@@ -3495,6 +3495,23 @@
     <i data-lucide="mail" class="w-5 h-5"></i>
   </button>
 
+  <!-- Modal: 개발 현황 · 업데이트 소식 (v212) -->
+  <div id="devStatusModal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-[75] hidden items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-lg w-full max-h-[85vh] flex flex-col p-5 sm:p-6 shadow-xl">
+      <div class="flex items-center justify-between pb-3 border-b border-slate-100 shrink-0">
+        <div class="flex items-center gap-2">
+          <i data-lucide="sparkles" class="w-5 h-5 text-indigo-600"></i>
+          <h3 class="text-base sm:text-lg font-bold text-slate-900">개발 현황 · 업데이트 소식</h3>
+        </div>
+        <button type="button" id="closeDevStatusBtn" class="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500" aria-label="닫기">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <div id="devStatusBody" class="flex-1 min-h-0 overflow-y-auto custom-scrollbar py-3 space-y-4 text-sm text-slate-700"></div>
+      <button type="button" id="devStatusSuggestBtn" class="shrink-0 w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold transition">건의하기 · 오류 알리기</button>
+    </div>
+  </div>
+
   <!-- Modal: Suggestion Box -->
   <div id="suggestionModal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-[75] hidden items-center justify-center p-4">
     <div class="bg-white rounded-2xl max-w-lg w-full max-h-[85vh] flex flex-col p-5 sm:p-6 shadow-xl space-y-4">
@@ -3660,6 +3677,13 @@
             <button type="button" id="pushOffBtn" class="hidden px-3 py-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 text-xs font-semibold">이 기기 알림 끄기</button>
           </div>
         </div>
+        <button type="button" id="openDevStatusBtn" class="sm-card-btn w-full flex items-center justify-between gap-3 p-3.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 transition">
+          <div class="text-left">
+            <div class="text-sm font-bold text-slate-900">개발 현황 · 업데이트 소식</div>
+            <div class="text-xs text-slate-500">최근에 바뀐 것, 알려진 문제, 다음 계획을 보고 바로 건의할 수 있어요</div>
+          </div>
+          <i data-lucide="sparkles" class="w-4 h-4 text-slate-600 shrink-0"></i>
+        </button>
         <div id="devAdminSection" class="space-y-3">
         <button type="button" id="openDevModeBtn" class="sm-card-btn w-full flex items-center justify-between p-3.5 rounded-xl border border-purple-200 bg-purple-50/70 hover:bg-purple-100 transition">
           <div class="text-left">
@@ -10249,6 +10273,42 @@
           listEl.innerHTML = '<div class="text-xs text-rose-500 py-3 text-center">불러오지 못했습니다.</div>';
         }
       }
+      // 개발 현황 · 업데이트 소식 (v212): /changelog.json을 읽어 보여 주고, 여기서 바로 건의 창을 엶
+      (function setupDevStatus() {
+        const modal = document.getElementById('devStatusModal');
+        const body = document.getElementById('devStatusBody');
+        const openBtn = document.getElementById('openDevStatusBtn');
+        if (!modal || !body || !openBtn) return;
+        const show = (on) => { modal.classList.toggle('hidden', !on); modal.classList.toggle('flex', on); };
+        const list = (arr) => (arr || []).map(t => `<li class="leading-relaxed">${escapeHtml(String(t))}</li>`).join('');
+        openBtn.addEventListener('click', async () => {
+          show(true);
+          body.innerHTML = '<div class="text-xs text-slate-400 py-6 text-center">불러오는 중...</div>';
+          try {
+            const r = await fetch('/changelog.json', { cache: 'no-store' });
+            const d = await r.json();
+            const cur = window.__SM_APP_VERSION || '';
+            body.innerHTML = `
+              <div class="text-xs text-slate-500">지금 버전: <strong class="text-slate-800">${escapeHtml(cur)}</strong></div>
+              ${(d.known && d.known.length) ? `<div class="rounded-xl border border-amber-200 bg-amber-50 p-3"><div class="text-xs font-bold text-amber-800 mb-1">알려진 문제</div><ul class="list-disc pl-4 text-xs text-amber-800 space-y-0.5">${list(d.known)}</ul></div>` : ''}
+              ${(d.next && d.next.length) ? `<div class="rounded-xl border border-slate-200 bg-slate-50 p-3"><div class="text-xs font-bold text-slate-800 mb-1">다음 계획</div><ul class="list-disc pl-4 text-xs text-slate-600 space-y-0.5">${list(d.next)}</ul></div>` : ''}
+              <div class="space-y-3">${(d.versions || []).map(v => `
+                <div>
+                  <div class="flex items-baseline gap-2"><span class="text-sm font-bold text-slate-900">${escapeHtml(String(v.v || ''))}</span><span class="text-xs text-slate-400">${escapeHtml(String(v.date || ''))}</span></div>
+                  <ul class="list-disc pl-4 text-xs text-slate-600 space-y-0.5 mt-1">${list(v.items)}</ul>
+                </div>`).join('')}</div>`;
+          } catch (e) {
+            body.innerHTML = '<div class="text-xs text-rose-500 py-6 text-center">불러오지 못했어요. 잠시 후 다시 열어 주세요.</div>';
+          }
+        });
+        document.getElementById('closeDevStatusBtn').addEventListener('click', () => show(false));
+        modal.addEventListener('click', (e) => { if (e.target === modal) show(false); });
+        document.getElementById('devStatusSuggestBtn').addEventListener('click', () => {
+          show(false);
+          const sb = document.getElementById('openSuggestionBtn');
+          if (sb) sb.click();
+        });
+      })();
       document.getElementById('openSuggestionBtn').addEventListener('click', () => {
         document.getElementById('suggestionWarningBox').classList.add('hidden');
         suggestionModal.classList.remove('hidden');
@@ -14372,7 +14432,8 @@
   </script>
 <script>
 (function(){
-  var CLIENT_APP_VERSION = 'v211'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
+  var CLIENT_APP_VERSION = 'v212'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
+  try { window.__SM_APP_VERSION = CLIENT_APP_VERSION; } catch (e) {}
   var reloaded = false;
   // 새 버전은 버튼 없이 저절로 바꿈 (사용자 요청 2026-12-13). 단, 작성 중에는 절대 새로고침하지 않음 (사용자 요청 2026-12-12).
   // 새 버전이 오면 기다렸다가, 입력 칸에 커서가 없고, 창(모달)이 다 닫혀 있고, AI가 만드는 중이 아니고,

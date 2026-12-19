@@ -1,4 +1,4 @@
-# 과외 학생 관리 (Student Manager) - 프로젝트 지침 (현재 기준: v211)
+# 과외 학생 관리 (Student Manager) - 프로젝트 지침 (현재 기준: v212)
 
 ## 1. 아키텍처 및 파일 구조
 - **배포/DB**: Render (`https://student-manager-0rsy.onrender.com`), Supabase (`tutor_accounts` 테이블)
@@ -96,4 +96,7 @@ node --check mock_orchestrator.js
 node --check server.js
 node --check public/sw.js
 python3 security_audit.py --audit-server
+npm test   # 자동 테스트(통합·취약점·장애 대비), docs/TESTING.md 참고
 ```
+- 새 버전을 올릴 때 public/changelog.json 맨 위에 그 버전(쉬운 말)을 적을 것(테스트가 확인함). 요청은 docs/REQUIREMENTS.md에 한 줄 추가.
+- v212 장애 대비: Supabase에 닿지 않으면 dbGetAccountRemote가 DB_UNAVAILABLE(503)을 던짐(계정 없음으로 보지 않음 — 가입으로 진짜 계정 덮어쓰기 방지). 저장 실패는 ACCOUNT_CACHE에 dirty로 붙잡고 다시 올림. writeDb는 임시 파일→rename. async 라우트 오류는 app.get/post 등 감싸기로 마지막 오류 처리기로 감. 되돌리지 말 것.
