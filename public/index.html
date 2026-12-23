@@ -67,7 +67,7 @@
         "mainEntity": [
           {
             "@type": "Question",
-            "name": "다른 년도의 기출도 확인할 수 있나요?",
+            "name": "다른 연도의 기출도 확인할 수 있나요?",
             "acceptedAnswer": {
               "@type": "Answer",
               "text": "네, 오른쪽 상단의 선생님 로그인 버튼을 눌러 로그인하시면 2021~2026학년도 전체 논술 기출과 선행학습 영향평가 보고서를 모두 조회하고 미리보기 하실 수 있습니다."
@@ -446,6 +446,8 @@
 
     /* 히어로 */
     .lp-hero { background: #fff; padding: 56px 0 0; overflow: hidden; }
+    /* 휴대폰: 앱 창 그림이 숨겨져서 버튼이 아래 칸에 붙어 보이던 것 띄움 (UI 점검 2026-12-23) */
+    @media (max-width: 639px) { .lp-hero { padding-bottom: 40px; } }
     @media (min-width: 768px) { .lp-hero { padding-top: 84px; } }
     .lp-hero-in { display: flex; flex-direction: column; align-items: center; text-align: center; }
     .lp-hero-copy { display: flex; flex-direction: column; align-items: center; }
@@ -611,6 +613,8 @@
     #publicLandingView.lp-root h2 + p { font-size: 17px !important; line-height: 1.55; color: var(--mute) !important; margin-top: 12px !important; }
     #publicLandingView.lp-root h3 { letter-spacing: -0.02em; color: var(--ink); }
     #publicLandingView #pubUnivs, #publicLandingView #pubKoreanSection > section:first-child { background: #fff !important; border: 0 !important; padding-top: 96px !important; padding-bottom: 96px !important; }
+    /* 휴대폰: 위아래 빈 곳이 너무 커서(약 120px) 줄임 (UI 점검 2026-12-23) */
+    @media (max-width: 639px) { #publicLandingView #pubUnivs, #publicLandingView #pubKoreanSection > section:first-child { padding-top: 56px !important; padding-bottom: 32px !important; } }
     #publicLandingView #pubSearch, #publicLandingView #pubKorSearch { padding-top: 24px !important; padding-bottom: 40px !important; }
     #publicLandingView #pubFaq, #publicLandingView #pubKorFaq { padding-top: 56px !important; padding-bottom: 110px !important; }
     #pubUnivCardsGrid { gap: 12px !important; }
@@ -673,6 +677,7 @@
     @media (max-width: 767px) {
       .lp-login-overlay { backdrop-filter: none; -webkit-backdrop-filter: none; background: rgba(0,0,0,.45); }
       #closeLoginToPublicBtn.lp-close { position: fixed; top: 14px; right: 14px; background: #fff; box-shadow: 0 2px 12px rgba(0,0,0,.18); }
+      #loginScreen.lp-login-overlay { padding-top: 62px; } /* 휴대폰: X가 창 모서리를 가리지 않게 창을 X 아래에서 시작 (UI 점검 2026-12-23) */
     }
     .lp-tabs { background: rgba(118,118,128,.12); border-radius: 11px; }
     .lp-tabs > button { border-radius: 8px; }
@@ -973,7 +978,7 @@
                 <dl class="lp-att">
                   <div class="is-in"><dt>출석</dt><dd>8회</dd></div>
                   <div class="is-late"><dt>지각</dt><dd>1회</dd></div>
-                  <div class="is-out"><dt>결석</dt><dd>0회</dd></div>
+                  <div class="is-out"><dt>결석</dt><dd>1회</dd></div>
                   <div class="is-make"><dt>보강</dt><dd>1회</dd></div>
                 </dl>
               </div>
@@ -1221,7 +1226,7 @@
             </button>
           </div>
           <div id="pubSearchOutput" class="hidden space-y-3"></div>
-          <div id="pubAdSlot" class="mt-4 rounded-xl border border-slate-200 bg-slate-50/70 p-4 text-center text-xs text-slate-400">
+          <div id="pubAdSlot" class="hidden mt-4 rounded-xl border border-slate-200 bg-slate-50/70 p-4 text-center text-xs text-slate-400">
             광고 및 입시 정보 배너 영역
           </div>
         </div>
@@ -1231,7 +1236,7 @@
         <h2 class="text-xl font-extrabold text-slate-900">자주 묻는 질문</h2>
         <div class="bg-white rounded-2xl border border-slate-200 divide-y divide-slate-100">
           <div class="p-4 space-y-1">
-            <div class="text-sm font-bold text-slate-900">Q. 다른 년도의 기출도 확인할 수 있나요?</div>
+            <div class="text-sm font-bold text-slate-900">Q. 다른 연도의 기출도 확인할 수 있나요?</div>
             <p class="text-xs sm:text-sm text-slate-600 leading-relaxed">네, 오른쪽 상단의 <strong>선생님 로그인</strong> 버튼을 눌러 로그인하시면 2021~2026학년도 전체 논술 기출과 선행학습 영향평가 보고서를 모두 조회하고 미리보기 하실 수 있습니다.</p>
           </div>
           <div class="p-4 space-y-1">
@@ -1251,7 +1256,7 @@
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 text-sm">
               <div class="rounded-2xl border border-emerald-200 p-4 space-y-2 bg-emerald-50/40">
                 <div class="font-bold text-slate-900">1. 2017~2027 국어 기출 &amp; 선택과목 정답</div>
-                <p class="text-xs text-slate-600 leading-relaxed">로그인 시 2017~2027학년도 6월·9월 학력평가·수능 문제지 PDF와 공통(1~34)·화작·언매 정답표를 한눈에 볼 수 있습니다.</p>
+                <p class="text-xs text-slate-600 leading-relaxed">로그인 시 2017~2027학년도 6월·9월 모의평가·수능 문제지 PDF와 공통(1~34)·화작·언매 정답표를 한눈에 볼 수 있습니다.</p>
               </div>
               <div class="rounded-2xl border border-indigo-200 p-4 space-y-2 bg-indigo-50/40">
                 <div class="font-bold text-slate-900">2. Gemini AI 지문 · 선지 해설</div>
@@ -1273,8 +1278,8 @@
             </div>
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <select id="pubKorTypeSelect" class="sm:col-span-2 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm font-semibold text-slate-800">
-                <option value="6월">2027학년도 6월 학력평가 (국어)</option>
-                <option value="9월">2027학년도 9월 학력평가 (국어)</option>
+                <option value="6월">2027학년도 6월 모의평가 (국어)</option>
+                <option value="9월">2027학년도 9월 모의평가 (국어)</option>
                 <option value="수능" selected>2027학년도 대학수학능력시험 (국어)</option>
               </select>
               <button id="pubKorSearchBtn" type="button" class="rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold py-2.5 px-4 transition">
@@ -1282,7 +1287,7 @@
               </button>
             </div>
             <div id="pubKorSearchOutput" class="hidden space-y-3"></div>
-            <div id="pubKorAdSlot" class="mt-4 rounded-xl border border-slate-200 bg-slate-50/70 p-4 text-center text-xs text-slate-400">
+            <div id="pubKorAdSlot" class="hidden mt-4 rounded-xl border border-slate-200 bg-slate-50/70 p-4 text-center text-xs text-slate-400">
               광고 및 입시 정보 배너 영역
             </div>
           </div>
@@ -1459,7 +1464,7 @@
             <path d="M17 28h6l1.2 3.5H15.8L17 28z" fill="#dcd5ff" stroke="#1e1838" stroke-width="1.5" stroke-linejoin="round"/>
             <line x1="13" y1="32" x2="27" y2="32" stroke="#1e1838" stroke-width="2" stroke-linecap="round"/>
           </svg>
-          <h1 class="lp-login-title">학생관리</h1>
+          <h1 class="lp-login-title">과외 학생 관리</h1>
           <p class="text-xs sm:text-sm lp-login-sub">로그인하면 학생 데이터가 계정별로 안전하게 기억됩니다.</p>
         </div>
 
@@ -2641,7 +2646,7 @@
                 <svg viewBox="0 0 24 24" class="w-5 h-5 text-emerald-600 shrink-0" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M2 6h6a4 4 0 0 1 4 4v10a3 3 0 0 0-3-3H2z"/><path d="M22 6h-6a4 4 0 0 0-4 4v10a3 3 0 0 1 3-3h7z"/><path d="m15 10 2 2 4-4"/></svg>
                 국어 기출 열람 (2017~2027학년도)
               </h2>
-              <p class="text-xs sm:text-sm text-slate-500 mt-0.5">2017~2027학년도와 시험 구분(6월 학력평가 · 9월 학력평가 · 수능)을 선택하면 문제지 PDF 미리보기와 1~45번 정답을 바로 확인할 수 있습니다.</p>
+              <p class="text-xs sm:text-sm text-slate-500 mt-0.5">2017~2027학년도와 시험 구분(6월 모의평가 · 9월 모의평가 · 수능)을 선택하면 문제지 PDF 미리보기와 1~45번 정답을 바로 확인할 수 있습니다.</p>
             </div>
             <div class="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-700 shrink-0">
               <i data-lucide="file-check-2" class="w-4 h-4"></i>
@@ -2669,8 +2674,8 @@
             <div class="sm:col-span-5">
               <label for="korExamTypeSelect" class="block text-xs font-semibold text-slate-700 mb-1">2. 시험 선택</label>
               <select id="korExamTypeSelect" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-semibold text-slate-800 focus:ring-2 focus:ring-emerald-500 outline-none">
-                <option value="6월">6월 학력평가</option>
-                <option value="9월">9월 학력평가</option>
+                <option value="6월">6월 모의평가</option>
+                <option value="9월">9월 모의평가</option>
                 <option value="수능" selected>수능</option>
               </select>
             </div>
@@ -12856,7 +12861,7 @@
             out.innerHTML = `
               <div class="rounded-2xl border border-emerald-200 bg-emerald-50/30 p-4 space-y-3">
                 <div class="flex flex-wrap items-center justify-between gap-2">
-                  <h4 class="text-sm font-bold text-slate-900">2027학년도 ${escapeHtml(type === '수능' ? '대학수학능력시험(수능)' : type + ' 학력평가')} 국어 문제지</h4>
+                  <h4 class="text-sm font-bold text-slate-900">2027학년도 ${escapeHtml(type === '수능' ? '대학수학능력시험(수능)' : type + ' 모의평가')} 국어 문제지</h4>
                   <a href="${escapeHtml(qUrl)}" target="_blank" rel="noopener" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold">PDF 열기 · 받기</a>
                 </div>
                 <div id="${vid}" class="pdfjs-inline-viewer rounded-xl border border-slate-200 bg-slate-100 overflow-hidden" data-proxy-url="/api/pdf-proxy?url=${encodeURIComponent(qUrl)}">
@@ -13918,7 +13923,7 @@
         openKorBtn.addEventListener('click', async () => {
           const year = document.getElementById('korExamYearSelect').value;
           const type = document.getElementById('korExamTypeSelect').value;
-          const typeLabel = type === '수능' ? '대학수학능력시험(수능)' : `${type} 학력평가`;
+          const typeLabel = type === '수능' ? '대학수학능력시험(수능)' : `${type} 모의평가`;
           const card = document.getElementById('korExamResultCard');
           const titleEl = document.getElementById('korExamResultTitle');
           const actionsEl = document.getElementById('korExamActionLinks');
