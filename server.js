@@ -47,6 +47,15 @@ const SESSION_SECRET = (process.env.SESSION_SECRET || '').trim() ||
     .digest('hex');
 
 const LOGOUT_EPOCH_CACHE = new Map();
+// 관리자 판정(v215, 사용자 요청 2026-12-23 "권리자 권한 아무나 얻었다는데 그거 해결하고 나 제외하고 박탈시켜"):
+// 예전에는 아이디를 소문자로 바꿔 'jace48'과 비교해서, 'JACE48'·'Jace48' 같은 대소문자만 다른 새 계정을 만들면 관리자로 통했음.
+// 이제는 저장된 아이디와 글자(대소문자)까지 정확히 같은 계정 하나만 관리자. 대소문자만 다른 흉내 계정은 로그인·토큰 모두 거절.
+const ADMIN_UID = String(process.env.ADMIN_UID || 'jace48').trim();
+function isAdminUid(uid) { return String(uid || '').trim() === ADMIN_UID; }
+function isAdminImpostorUid(uid) {
+  const v = String(uid || '').trim();
+  return v.toLowerCase() === ADMIN_UID.toLowerCase() && v !== ADMIN_UID;
+}
 const RATE_LIMIT_MAP = new Map();
 
 function checkRateLimit(key, maxCount, windowMs) {
@@ -108,6 +117,7 @@ function verifySessionToken(token) {
     if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
     const data = JSON.parse(b64urlDecode(payloadB64));
     if (!data || !data.uid || !data.exp || Date.now() > Number(data.exp)) return null;
+    if (isAdminImpostorUid(data.uid)) return null; // 관리자 흉내 계정의 예전 로그인도 끊음
     const loAt = LOGOUT_EPOCH_CACHE.get(String(data.uid).toLowerCase()) || 0;
     if (loAt > 0 && Number(data.iat || 0) <= loAt) return null;
     return data;
@@ -163,13 +173,14 @@ function requireAuth(req, res) {
 function requireOwnerOrAdmin(req, res, targetUserId) {
   const u = requireAuth(req, res);
   if (!u) return null;
-  const target = String(targetUserId || '').trim().toLowerCase();
-  if (!target || target.startsWith('__sys_')) {
+  const target = String(targetUserId || '').trim();
+  if (!target || target.toLowerCase().startsWith('__sys_')) {
     res.status(403).json({ ok: false, error: '접근이 허용되지 않은 대상입니다.' });
     return null;
   }
-  const actor = String(u.uid || '').trim().toLowerCase();
-  if (actor !== target && actor !== 'jace48') {
+  const actor = String(u.uid || '').trim();
+  // 대소문자까지 정확히 같은 본인만(예전엔 'ABC'로 가입하면 'abc' 계정 데이터를 볼 수 있었음)
+  if (actor !== target && !isAdminUid(actor)) {
     res.status(403).json({ ok: false, error: '본인 계정의 데이터만 접근할 수 있습니다.' });
     return null;
   }
@@ -182,7 +193,7 @@ function aiQuotaOk(req, res, user) {
   const u = user || getAuthUser(req);
   const uid = String((u && u.uid) || '').trim().toLowerCase();
   if (!uid) { res.status(401).json({ ok: false, error: '로그인이 필요합니다.' }); return false; }
-  if (uid === 'jace48') return true;
+  if (isAdminUid(u && u.uid)) return true;
   if (checkRateLimit(`aiday::${uid}`, AI_USER_DAILY_LIMIT, 24 * 60 * 60 * 1000) && checkRateLimit(`aimin::${uid}`, 30, 10 * 60 * 1000)) return true;
   res.status(429).json({ ok: false, error: '오늘 AI 기능을 너무 많이 썼어요. 잠시 후(늦어도 내일) 다시 써 주세요.' });
   return false;
@@ -190,7 +201,7 @@ function aiQuotaOk(req, res, user) {
 function requireAdmin(req, res) {
   const u = requireAuth(req, res);
   if (!u) return null;
-  if (String(u.uid || '').trim().toLowerCase() !== 'jace48') {
+  if (!isAdminUid(u.uid)) {
     res.status(403).json({ ok: false, error: '관리자 권한이 필요합니다.' });
     return null;
   }
@@ -631,7 +642,7 @@ app.get('/sw.js', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'sw.js'));
 });
 // 배포 버전 한 곳에서 관리: /api/health, /api/version, index.html의 CLIENT_APP_VERSION이 모두 이 값을 씀
-const APP_VERSION = 'v214';
+const APP_VERSION = 'v215';
 let CACHED_INDEX_RAW = null;
 let CACHED_INDEX_BR = null;
 let CACHED_INDEX_GZ = null;
@@ -787,6 +798,26 @@ function accountCachePut(userId, acc, stateJson) {
 }
 const cloneAccount = (acc) => (acc ? (typeof structuredClone === 'function' ? structuredClone(acc) : JSON.parse(JSON.stringify(acc))) : acc);
 
+// 대소문자를 무시하고 같은 아이디가 이미 있는지(가입할 때만 씀). 확인이 안 되면 막지 않음(가입 자체가 멈추지 않게).
+async function dbIdTakenIgnoringCase(userId) {
+  const id = String(userId || '').trim();
+  if (!id) return false;
+  const sb = getSupabaseCfg();
+  if (sb) {
+    try {
+      const pat = id.replace(/[\\%_*]/g, ch => '\\' + ch);
+      const r = await fetch(`${sb.url}/rest/v1/tutor_accounts?user_id=ilike.${encodeURIComponent(pat)}&select=user_id&limit=1`, {
+        headers: getSupabaseHeaders(sb.key), signal: AbortSignal.timeout(DB_FETCH_TIMEOUT_MS)
+      });
+      if (r.ok) { const rows = await r.json(); return Array.isArray(rows) && rows.length > 0; }
+    } catch (e) { console.error('[Supabase ilike]', e.message); }
+    return false;
+  }
+  const lower = id.toLowerCase();
+  const db = readDb();
+  return Object.keys(db.accounts || {}).some(k => k.toLowerCase() === lower);
+}
+
 async function dbGetAccount(userId) {
   const hit = accountCacheGet(userId);
   if (hit) return cloneAccount(hit.acc);
@@ -939,6 +970,10 @@ app.post('/api/signup', async (req, res) => {
   }
   const existing = await dbGetAccount(cleanId);
   if (existing) return res.status(409).json({ error: '이미 있는 아이디입니다. 다른 아이디를 사용하거나 로그인해 주세요.' });
+  // 관리자 아이디와 대소문자만 다른 아이디, 다른 계정과 대소문자만 다른 아이디는 가입 불가(흉내·혼동 방지)
+  if (isAdminImpostorUid(cleanId) || (await dbIdTakenIgnoringCase(cleanId))) {
+    return res.status(409).json({ error: '이미 있는 아이디입니다. 다른 아이디를 사용하거나 로그인해 주세요.' });
+  }
   const hashedPw = hashPasswordScrypt(pw);
   await dbSaveAccount(cleanId, { name: String(name || cleanId).slice(0, 40), pw: hashedPw, state: state || {} });
   if (signupEmail) {
@@ -1054,6 +1089,10 @@ app.post('/api/login', async (req, res) => {
   const cleanId = String(userId || '').trim();
   if (!cleanId || /^__sys_/i.test(cleanId)) {
     return res.status(400).json({ error: '유효한 아이디를 입력해 주세요.' });
+  }
+  if (isAdminImpostorUid(cleanId)) {
+    // 관리자 아이디와 대소문자만 다른 계정은 로그인 불가(v215)
+    return res.status(404).json({ error: '등록되지 않은 아이디입니다.' });
   }
   const ip = getClientIp(req);
   const rateKey = `${ip}::${cleanId.toLowerCase()}`;
@@ -2875,7 +2914,7 @@ app.post('/api/korean-cache-answers', (req, res) => {
   const prevDone = prevAns && prevAns.schema === 'v2_odd_verified' && (Number(year) >= 2022
     ? (Object.keys(prevAns.commonMap || {}).length >= 34 && Object.keys(prevAns.hwajakMap || {}).length >= 11 && Object.keys(prevAns.eonmaeMap || {}).length >= 11)
     : (Object.keys(prevAns.commonMap || {}).length >= 45));
-  if (prevDone && String(authUser.uid || '').toLowerCase() !== 'jace48') return res.json({ ok: true, kept: true });
+  if (prevDone && !isAdminUid(authUser.uid)) return res.json({ ok: true, kept: true });
   const yN = Number(year || 2026);
   const cLen = commonMap ? Object.keys(commonMap).length : 0;
   const hLen = hwajakMap ? Object.keys(hwajakMap).length : 0;
@@ -5881,7 +5920,7 @@ app.get('/api/pdf-proxy', async (req, res) => {
   const authUser = requireAuth(req, res);
   if (!authUser) return;
   const proxyUid = String(authUser.uid || '').toLowerCase();
-  if (proxyUid !== 'jace48' && !checkRateLimit(`pdfproxy::${proxyUid}`, 120, 10 * 60 * 1000)) {
+  if (!isAdminUid(authUser.uid) && !checkRateLimit(`pdfproxy::${proxyUid}`, 120, 10 * 60 * 1000)) {
     res.setHeader('Retry-After', '600');
     return res.status(429).send('PDF 요청이 너무 많습니다. 10분 후 다시 시도해 주세요.');
   }
@@ -5943,7 +5982,7 @@ app.get('/api/health', async (req, res) => {
   const hasOpenRouter = Boolean((process.env.OPENROUTER_API_KEY || '').trim());
   const hasGitHubModels = process.env.GITHUB_MODELS_ENABLE === '1' && Boolean((process.env.GITHUB_MODELS_TOKEN || process.env.GITHUB_TOKEN || '').trim());
   const hlUser = getAuthUser(req);
-  if (!(hlUser && String(hlUser.uid || '').toLowerCase() === 'jace48')) {
+  if (!(hlUser && isAdminUid(hlUser.uid))) {
     // 어떤 AI 서비스·모델을 쓰는지는 관리자만(공격자가 노릴 곳을 알려 주지 않게)
     return res.json({ ok: true, appVersion: APP_VERSION, hasSupabase: Boolean(sb), supabaseOk, supabaseError: supabaseError ? '연결 오류' : '' });
   }
@@ -7471,7 +7510,7 @@ app.get('/api/system-status', async (req, res) => {
     startAt,
     endedAt,
     maintenance: isActive,
-    blocked: isActive && Boolean(userId) && userId !== 'jace48', // 로그인 전 화면은 막지 않음(관리자가 로그인해서 해제할 수 있게)
+    blocked: isActive && Boolean(userId) && !isAdminUid(rawUserId), // 로그인 전 화면은 막지 않음(관리자가 로그인해서 해제할 수 있게)
     forceLogout,
     clientVersion: CLIENT_BUILD_VERSION
   });
@@ -7496,7 +7535,7 @@ app.post('/api/report-error', async (req, res) => {
   const source = String(_erBody.source || '').slice(0, 80);
   const detail = String(_erBody.detail || '');
   const time = String(_erBody.time || '').slice(0, 40);
-  if (userId.toLowerCase() === 'jace48') return res.json({ ok: true });
+  if (isAdminUid(userId)) return res.json({ ok: true });
   const rec = await dbGetAccount('__sys_errors__');
   const errors = (rec && rec.state && Array.isArray(rec.state.errors)) ? rec.state.errors : [];
   errors.unshift({ userId, source, detail: String(detail || '').slice(0, 400), time: time || new Date().toISOString(), at: Date.now() }); // at: 서버가 받은 시각(날짜까지)
@@ -7513,7 +7552,7 @@ app.get('/api/admin/accounts', async (req, res) => {
   const persistedHb = (hbRec && hbRec.state && typeof hbRec.state === 'object') ? hbRec.state : {};
   const now = Date.now();
   const accounts = rows
-    .filter(r => !String(r.user_id || '').startsWith('__sys_') && String(r.user_id || '').toLowerCase() !== 'jace48')
+    .filter(r => !String(r.user_id || '').startsWith('__sys_') && !isAdminUid(r.user_id))
     .map(r => {
       const memSeen = Math.max(ONLINE_HEARTBEATS[r.user_id] || 0, ONLINE_HEARTBEATS[String(r.user_id || '').toLowerCase()] || 0);
       const dbSeen = Math.max(Number(persistedHb[r.user_id] || 0), Number(persistedHb[String(r.user_id || '').toLowerCase()] || 0));
@@ -7756,23 +7795,25 @@ app.get('/api/push/key', (req, res) => {
   if (!PUSH_VAPID) return res.json({ ok: false, error: '알림을 준비하지 못했습니다.' });
   res.json({ ok: true, publicKey: PUSH_VAPID.pubB64 });
 });
+// 알림 저장 키는 아이디 그대로(v215): 대소문자만 다른 계정이 남의 수업 알림을 받지 못하게
+const pushUid = (u) => String((u && u.uid) || '').trim();
 app.get('/api/push/status', async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   const u = requireAuth(req, res); if (!u) return;
   await pushLoad();
-  const uid = String(u.uid).toLowerCase();
+  const uid = pushUid(u);
   const ep = String(req.query.endpoint || '');
   const subs = PUSH_DB.subs[uid] || [];
   res.json({ ok: true, devices: subs.length, thisDevice: Boolean(ep && subs.some(s => s.endpoint === ep)) });
 });
 app.post('/api/push/subscribe', async (req, res) => {
   const u = requireAuth(req, res); if (!u) return;
-  if (!checkRateLimit(`pushsub::${String(u.uid).toLowerCase()}`, 20, 10 * 60 * 1000)) return res.status(429).json({ ok: false, error: '잠시 후 다시 해 주세요.' });
+  if (!checkRateLimit(`pushsub::${pushUid(u)}`, 20, 10 * 60 * 1000)) return res.status(429).json({ ok: false, error: '잠시 후 다시 해 주세요.' });
   await pushLoad();
   if (!_pushLoaded) return res.status(503).json({ ok: false, error: '잠시 후 다시 해 주세요.' });
   const sub = pushCleanSub((req.body || {}).subscription);
   if (!sub) return res.status(400).json({ ok: false, error: '이 기기에서는 알림을 켤 수 없습니다.' });
-  const uid = String(u.uid).toLowerCase();
+  const uid = pushUid(u);
   // 같은 기기가 다른 계정에 묶여 있었다면 떼어 냄(한 기기에는 마지막으로 켠 계정의 알림만)
   Object.keys(PUSH_DB.subs).forEach(k => { if (k !== uid) PUSH_DB.subs[k] = PUSH_DB.subs[k].filter(s => s.endpoint !== sub.endpoint); if (!PUSH_DB.subs[k].length) { delete PUSH_DB.subs[k]; delete PUSH_DB.plans[k]; } });
   const list = (PUSH_DB.subs[uid] || []).filter(s => s.endpoint !== sub.endpoint);
@@ -7784,7 +7825,7 @@ app.post('/api/push/subscribe', async (req, res) => {
 app.post('/api/push/unsubscribe', async (req, res) => {
   const u = requireAuth(req, res); if (!u) return;
   await pushLoad();
-  const uid = String(u.uid).toLowerCase();
+  const uid = pushUid(u);
   const ep = String((req.body || {}).endpoint || '');
   PUSH_DB.subs[uid] = (PUSH_DB.subs[uid] || []).filter(s => s.endpoint !== ep);
   if (!PUSH_DB.subs[uid].length) { delete PUSH_DB.subs[uid]; delete PUSH_DB.plans[uid]; }
@@ -7793,9 +7834,9 @@ app.post('/api/push/unsubscribe', async (req, res) => {
 });
 app.post('/api/push/plan', async (req, res) => {
   const u = requireAuth(req, res); if (!u) return;
-  if (!checkRateLimit(`pushplan::${String(u.uid).toLowerCase()}`, 60, 10 * 60 * 1000)) return res.status(429).json({ ok: false });
+  if (!checkRateLimit(`pushplan::${pushUid(u)}`, 60, 10 * 60 * 1000)) return res.status(429).json({ ok: false });
   await pushLoad();
-  const uid = String(u.uid).toLowerCase();
+  const uid = pushUid(u);
   if (!(PUSH_DB.subs[uid] || []).length) return res.json({ ok: true, saved: 0 });
   const now = Date.now();
   const items = (Array.isArray((req.body || {}).items) ? req.body.items : []).slice(0, 400)
@@ -7808,9 +7849,9 @@ app.post('/api/push/plan', async (req, res) => {
 });
 app.post('/api/push/test', async (req, res) => {
   const u = requireAuth(req, res); if (!u) return;
-  if (!checkRateLimit(`pushtest::${String(u.uid).toLowerCase()}`, 5, 10 * 60 * 1000)) return res.status(429).json({ ok: false, error: '시험 알림은 10분에 5번까지예요.' });
+  if (!checkRateLimit(`pushtest::${pushUid(u)}`, 5, 10 * 60 * 1000)) return res.status(429).json({ ok: false, error: '시험 알림은 10분에 5번까지예요.' });
   await pushLoad();
-  const ok = await pushSendUser(String(u.uid).toLowerCase(), { title: '알림이 켜졌어요', body: '수업 30분 전, 수업료, 보강, 시험 D-day를 이렇게 알려 드릴게요.', tag: 'sm-test' });
+  const ok = await pushSendUser(pushUid(u), { title: '알림이 켜졌어요', body: '수업 30분 전, 수업료, 보강, 시험 D-day를 이렇게 알려 드릴게요.', tag: 'sm-test' });
   res.json({ ok: ok > 0, sent: ok });
 });
 async function pushTick() {

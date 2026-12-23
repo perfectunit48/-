@@ -3884,7 +3884,7 @@
       if (level === 'ERROR' && typeof USE_LOCAL_NODE_SERVER !== 'undefined' && USE_LOCAL_NODE_SERVER) {
         try {
           const uid = typeof currentUserId !== 'undefined' && currentUserId ? currentUserId : 'guest';
-          if (String(uid).toLowerCase() !== 'jace48') {
+          if (String(uid).trim() !== 'jace48') {
             fetch('/api/report-error', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
@@ -6902,7 +6902,7 @@
     function switchTab(tabName) {
       const _stu = (typeof getActiveStudent === 'function') ? getActiveStudent() : null;
       const _isKor = Boolean(_stu && String(_stu.subject || '').includes('국어'));
-      const _isJace = (typeof currentUserId !== 'undefined' && String(currentUserId || '').trim().toLowerCase() === 'jace48');
+      const _isJace = (typeof currentUserId !== 'undefined' && String(currentUserId || '').trim() === 'jace48');
       if (tabName === 'studio' && window.innerWidth < 768) {
         if (typeof showToast === 'function') showToast('자료 제작 기능은 PC 또는 태블릿에서 이용해 주세요.', 'warning');
         tabName = _isKor ? 'history' : 'essay';
@@ -6932,7 +6932,7 @@
     function updateSubjectExamMode() {
       const stu = (typeof getActiveStudent === 'function') ? getActiveStudent() : null;
       const isKor = Boolean(stu && String(stu.subject || '').includes('국어'));
-      const isJace = (typeof currentUserId !== 'undefined' && String(currentUserId || '').trim().toLowerCase() === 'jace48');
+      const isJace = (typeof currentUserId !== 'undefined' && String(currentUserId || '').trim() === 'jace48');
       const dEssBtn = document.getElementById('desktopEssayTabBtn');
       const mEssBtn = document.getElementById('mobileEssayTabBtn');
       if (dEssBtn) {
@@ -9596,7 +9596,7 @@
       }
 
       function isJace48() {
-        return String(currentUserId || '').trim().toLowerCase() === 'jace48';
+        return String(currentUserId || '').trim() === 'jace48';
       }
 
       function updateStudioVisibility() {
@@ -12046,7 +12046,7 @@
       const korGenBtn = document.getElementById('korGenSubmitBtn');
       if (korGenBtn) {
         korGenBtn.addEventListener('click', async () => {
-          if (typeof currentUserId === 'undefined' || String(currentUserId || '').trim().toLowerCase() !== 'jace48') {
+          if (typeof currentUserId === 'undefined' || String(currentUserId || '').trim() !== 'jace48') {
             showToast('AI 모의고사 제작은 jace48 전용 기능입니다.', 'error');
             return;
           }
@@ -14485,7 +14485,7 @@
   </script>
 <script>
 (function(){
-  var CLIENT_APP_VERSION = 'v214'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
+  var CLIENT_APP_VERSION = 'v215'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
   try { window.__SM_APP_VERSION = CLIENT_APP_VERSION; } catch (e) {}
   var reloaded = false;
   // 새 버전은 버튼 없이 저절로 바꿈 (사용자 요청 2026-12-13). 단, 작성 중에는 절대 새로고침하지 않음 (사용자 요청 2026-12-12).
