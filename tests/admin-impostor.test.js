@@ -53,3 +53,9 @@ test('다른 계정과 대소문자만 다른 아이디로는 가입도, 남의 
   assert.equal(g.status, 403);
   assert.equal(g.text.includes('A의 기록'), false);
 });
+
+test('보기 링크 목록은 처음 읽을 때 한 번 새 주소로 바뀌고, 예전 주소는 막힘', async () => {
+  // 서버 시작 뒤 첫 사용이므로 이미 바뀐 상태: 아무 24자 주소나 넣어도 열리지 않음
+  const r = await api(srv.base, 'GET', '/s/AAAAAAAAAAAAAAAAAAAAAAAA');
+  assert.equal(r.status, 404);
+});

@@ -41,10 +41,15 @@ for (const m of ['get', 'post', 'put', 'patch', 'delete']) {
 }
 app.set('trust proxy', 1);
 
+// 비밀 값이 하나도 없을 때 예전에는 서버 폴더 이름(누구나 짐작 가능)으로 서명 키를 만들어, 깃허브 코드를 보면 로그인 토큰을 위조할 수 있었음(v215에서 막음).
+// 이제는 비밀 환경 변수가 없으면 서버가 켜질 때마다 새 무작위 키를 씀(그때는 재시작하면 다시 로그인).
+const _sessionSeed = String(process.env.SUPABASE_KEY || process.env.GEMINI_API_KEY || '').trim();
 const SESSION_SECRET = (process.env.SESSION_SECRET || '').trim() ||
-  crypto.createHmac('sha256', 'student_mgr_session_v156_salt')
-    .update(String(process.env.SUPABASE_KEY || process.env.GEMINI_API_KEY || __dirname))
-    .digest('hex');
+  (_sessionSeed
+    ? crypto.createHmac('sha256', 'student_mgr_session_v156_salt').update(_sessionSeed).digest('hex')
+    : crypto.randomBytes(32).toString('hex'));
+// v215 보안 사고 대응: 이 시각 전에 만든 로그인은 모두 끊음(흉내 관리자 등이 갖고 있던 로그인 무효화). 모두 한 번 다시 로그인.
+const SESSIONS_VALID_AFTER = process.env.SESSIONS_VALID_AFTER_MS != null ? Number(process.env.SESSIONS_VALID_AFTER_MS) || 0 : Date.parse('2026-12-23T15:46:30Z');
 
 const LOGOUT_EPOCH_CACHE = new Map();
 // 관리자 판정(v215, 사용자 요청 2026-12-23 "권리자 권한 아무나 얻었다는데 그거 해결하고 나 제외하고 박탈시켜"):
@@ -117,7 +122,8 @@ function verifySessionToken(token) {
     if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
     const data = JSON.parse(b64urlDecode(payloadB64));
     if (!data || !data.uid || !data.exp || Date.now() > Number(data.exp)) return null;
-    if (isAdminImpostorUid(data.uid)) return null; // 관리자 흉내 계정의 예전 로그인도 끊음
+    if (isAdminImpostorUid(data.uid)) return null;
+    if (!(Number(data.iat || 0) > SESSIONS_VALID_AFTER)) return null; // 관리자 흉내 계정의 예전 로그인도 끊음
     const loAt = LOGOUT_EPOCH_CACHE.get(String(data.uid).toLowerCase()) || 0;
     if (loAt > 0 && Number(data.iat || 0) <= loAt) return null;
     return data;
@@ -1431,10 +1437,19 @@ async function shareLinksLoad() {
   const rec = await dbGetAccount(SHARE_LINKS_ID);
   const st = (rec && rec.state && typeof rec.state === 'object') ? rec.state : {};
   SHARE_LINKS = { byToken: (st.byToken && typeof st.byToken === 'object') ? { ...st.byToken } : {} };
+  // v215 보안 사고 대응: 흉내 관리자가 백업 등으로 보기 링크 목록을 봤을 수 있어 모든 보기 링크 주소를 한 번 새로 바꿈.
+  // 선생님 앱에는 새 주소가 보이고, 예전 주소는 바로 막힘.
+  if (Number(st.rotatedV || 0) < 215) {
+    const next = {};
+    Object.values(SHARE_LINKS.byToken).forEach(r => { if (r && typeof r.uid === 'string') next[b64urlEncode(crypto.randomBytes(18))] = r; });
+    SHARE_LINKS.byToken = next;
+    SHARE_LINKS.rotatedV = 215;
+    try { await shareLinksSave(); } catch (e) { SHARE_LINKS = null; throw e; }
+  } else SHARE_LINKS.rotatedV = Number(st.rotatedV);
   return SHARE_LINKS;
 }
 async function shareLinksSave() {
-  await dbSaveAccount(SHARE_LINKS_ID, { name: 'SYSTEM_SHARE_LINKS', pw: '', state: { byToken: SHARE_LINKS.byToken } });
+  await dbSaveAccount(SHARE_LINKS_ID, { name: 'SYSTEM_SHARE_LINKS', pw: '', state: { byToken: SHARE_LINKS.byToken, rotatedV: SHARE_LINKS.rotatedV || 215 } });
 }
 function shareFindToken(uid, sid) {
   if (!SHARE_LINKS) return '';

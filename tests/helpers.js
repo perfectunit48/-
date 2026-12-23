@@ -21,7 +21,7 @@ async function startServer(extraEnv = {}) {
   fs.copyFileSync(path.join(ROOT, 'server.js'), path.join(dir, 'server.js'));
   fs.cpSync(path.join(ROOT, 'public'), path.join(dir, 'public'), { recursive: true });
   const port = await freePort();
-  const env = { ...process.env, PORT: String(port), SESSION_SECRET: 'test-secret-only-for-tests', GEMINI_API_KEY: '', OPENROUTER_API_KEY: '', SUPABASE_URL: '', SUPABASE_KEY: '', ...extraEnv };
+  const env = { ...process.env, PORT: String(port), SESSION_SECRET: 'test-secret-only-for-tests', GEMINI_API_KEY: '', OPENROUTER_API_KEY: '', SUPABASE_URL: '', SUPABASE_KEY: '', SESSIONS_VALID_AFTER_MS: '0', ...extraEnv };
   // node_modules는 저장소의 것을 씀
   env.NODE_PATH = [path.join(ROOT, 'node_modules'), process.env.NODE_PATH || ''].filter(Boolean).join(path.delimiter);
   const child = spawn(process.execPath, ['server.js'], { cwd: dir, env, stdio: ['ignore', 'pipe', 'pipe'] });
