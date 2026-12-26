@@ -73,3 +73,15 @@ test('업데이트 소식(개발 현황)이 읽히고, 맨 위 버전이 지금 
   assert.ok(Array.isArray(r.json.versions) && r.json.versions.length > 0);
   assert.equal(r.json.versions[0].v, v, 'changelog.json 맨 위에 새 버전을 적어야 함');
 });
+
+test('논술 기출 PDF 찾기: 잘못된 대학·학년도는 거절, 정상 요청은 답함', async () => {
+  const { startServer: st, api: a } = require('./helpers');
+  const s2 = await st();
+  try {
+    assert.equal((await a(s2.base, 'GET', '/api/essay-pdf-find?univ=nope&year=2020')).status, 400);
+    assert.equal((await a(s2.base, 'GET', '/api/essay-pdf-find?univ=hanyang&year=1999')).status, 400);
+    const r = await a(s2.base, 'GET', '/api/essay-pdf-find?univ=hanyang&year=2020');
+    assert.equal(r.status, 200);
+    assert.equal(typeof r.json.ok, 'boolean');
+  } finally { await s2.stop(); }
+});

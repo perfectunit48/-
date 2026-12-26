@@ -648,7 +648,7 @@ app.get('/sw.js', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'sw.js'));
 });
 // 배포 버전 한 곳에서 관리: /api/health, /api/version, index.html의 CLIENT_APP_VERSION이 모두 이 값을 씀
-const APP_VERSION = 'v215';
+const APP_VERSION = 'v216';
 let CACHED_INDEX_RAW = null;
 let CACHED_INDEX_BR = null;
 let CACHED_INDEX_GZ = null;
@@ -1663,7 +1663,7 @@ app.get('/llms.txt', (req, res) => {
 - 대학별 출제 경향 및 대비 포인트: 연세대, 고려대, 서강대, 성균관대, 한양대, 중앙대, 경희대, 한국외대, 건국대, 동국대, 홍익대, 숙명여대
 
 ## 선생님 전용 기능 (로그인 후 이용 가능)
-- 2021~2026학년도 전체 논술 기출 및 선행학습 영향평가 보고서 열람
+- 2019~2026학년도 전체 논술 기출 및 선행학습 영향평가 보고서 열람
 - 과외 학생별 논술 글 첨삭·약점 분석(제시문·해설 스크린샷 요약 반영)
 - 회차별 누적 글 데이터, 진도·출결 관리, 학부모 문자 자동 작성
 `);
@@ -1783,7 +1783,7 @@ app.get('/guide/:univId', (req, res) => {
       <p>${u.desc}</p>
       <div class="rounded-xl bg-indigo-50 border border-indigo-200 p-4 space-y-2">
         <div class="font-bold text-indigo-900">2026학년도 선행학습 영향평가 보고서 PDF 미리보기</div>
-        <p class="text-xs text-indigo-800">메인 화면에서 로그인 없이 ${u.name} 2026 기출 보고서 PDF 전체 페이지를 바로 열람할 수 있으며, 선생님 로그인 시 2021~2026 전체 연도 조회와 학생 첨삭 관리가 가능합니다.</p>
+        <p class="text-xs text-indigo-800">메인 화면에서 로그인 없이 ${u.name} 2026 기출 보고서 PDF 전체 페이지를 바로 열람할 수 있으며, 선생님 로그인 시 2019~2026 전체 연도 조회와 학생 첨삭 관리가 가능합니다.</p>
         <a href="/?univ=${uid}#pubSearch" class="inline-block mt-1 px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-bold">${u.name} 2026 보고서 바로 열기</a>
       </div>`,
     relatedLinks: related
@@ -1972,6 +1972,90 @@ app.get('/api/horaeng-pdfs', async (req, res) => {
   } catch (err) {
     res.json({ ok: false, searchUrl });
   }
+});
+
+// 2-1. 논술 기출 PDF 주소 찾기(v216, 사용자 요청 2026-12-27 "입학처 자료실이든 어떻게든 다운 받아서 보여주는 형식으로라도 해서 보여주게해"):
+// 미리 넣어 둔 주소가 없는 대학·학년도는 서버가 알려진 공개 자료 주소 몇 곳을 직접 열어 보고(앞 1KB만, 진짜 PDF인지 확인),
+// 찾은 주소를 돌려줌. 화면은 그 주소를 /api/pdf-proxy로 사이트 안에서 바로 보여 줌. 결과는 메모리에 기억(찾음 7일, 못 찾음 6시간).
+const ESSAY_UNIV_NAMES = {
+  yonsei: { full: ['연세대학교'], short: '연세대' },
+  korea: { full: ['고려대학교'], short: '고려대' },
+  sogang: { full: ['서강대학교'], short: '서강대' },
+  skku: { full: ['성균관대학교'], short: '성균관대' },
+  hanyang: { full: ['한양대학교'], short: '한양대' },
+  cau: { full: ['중앙대학교'], short: '중앙대' },
+  khu: { full: ['경희대학교'], short: '경희대' },
+  hufs: { full: ['한국외국어대학교'], short: '한국외대' },
+  konkuk: { full: ['건국대학교'], short: '건국대' },
+  dongguk: { full: ['동국대학교'], short: '동국대' },
+  hongik: { full: ['홍익대학교', '홍익대학교(서울)'], short: '홍익대' },
+  sookmyung: { full: ['숙명여자대학교'], short: '숙명여대' }
+};
+const ESSAY_PDF_FIND_CACHE = new Map();
+function probePdfUrl(urlStr, redirectsLeft = 3) {
+  return new Promise((resolve) => {
+    let parsed;
+    try { parsed = new URL(urlStr); } catch (e) { return resolve(''); }
+    if (!isSafePublicPdfUrl(parsed.href)) return resolve('');
+    const mod = parsed.protocol === 'https:' ? httpsMod : httpMod;
+    let done = false;
+    const finish = (v) => { if (!done) { done = true; resolve(v); } };
+    const r = mod.request(parsed, {
+      method: 'GET',
+      headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36', 'Accept': 'application/pdf,*/*;q=0.8', 'Range': 'bytes=0-1023', 'Referer': `${parsed.origin}/` },
+      rejectUnauthorized: false,
+      lookup: safePublicLookup,
+      timeout: 7000
+    }, (resp) => {
+      if ([301, 302, 303, 307, 308].includes(resp.statusCode) && resp.headers.location && redirectsLeft > 0) {
+        resp.resume();
+        let next = '';
+        try { next = new URL(resp.headers.location, parsed).href; } catch (e) {}
+        return next ? probePdfUrl(next, redirectsLeft - 1).then(v => finish(v ? urlStr : '')) : finish('');
+      }
+      if (resp.statusCode !== 200 && resp.statusCode !== 206) { resp.resume(); return finish(''); }
+      let head = Buffer.alloc(0);
+      resp.on('data', c => {
+        head = Buffer.concat([head, c]);
+        if (head.length >= 8) { finish(head.slice(0, 1024).includes('%PDF-') ? urlStr : ''); resp.destroy(); r.destroy(); }
+      });
+      resp.on('end', () => finish(head.includes('%PDF-') ? urlStr : ''));
+      resp.on('error', () => finish(''));
+    });
+    r.on('timeout', () => { r.destroy(); finish(''); });
+    r.on('error', () => finish(''));
+    r.end();
+  });
+}
+function essayPdfCandidates(univId, year) {
+  const n = ESSAY_UNIV_NAMES[univId];
+  if (!n) return [];
+  const Y = String(year), YY = Y.slice(2);
+  const enc = encodeURIComponent;
+  const out = [];
+  // 대학 보고서 모음(어디가 대입정보포털 자료 저장소): 학년도마다 폴더 이름이 univ_info연도 또는 univ_info2
+  n.full.forEach(full => ['univ_info' + Y, 'univ_info2'].forEach(dir => out.push({ kind: 'report', url: `https://cdn013.negagea.net/dgsmidc/omr/seoul/web/${dir}/${enc(full)}/${enc(`${full}_${Y}학년도_선행학습영향평가`)}.pdf` })));
+  if (!(univId === 'cau' && YY === '22')) // 이 주소에는 중앙대가 아니라 경희대 보고서가 올라가 있음
+    out.push({ kind: 'report', url: `https://www.myingang.com/upload/board/${enc(`${YY}_${n.short}_기출`)}.pdf` });
+  out.push({ kind: 'mock', url: `https://www.myingang.com/upload/board/${enc(`${YY}_${n.short}_모의`)}.pdf` });
+  return out;
+}
+app.get('/api/essay-pdf-find', async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  // 정해 둔 공개 주소 몇 곳만 확인하고 주소 글자만 돌려주므로 로그인 없이도 됨(IP당 횟수 제한)
+  const univ = String(req.query.univ || '');
+  const year = Number(req.query.year || 0);
+  if (!ESSAY_UNIV_NAMES[univ] || !(year >= 2017 && year <= 2027)) return res.status(400).json({ ok: false });
+  const key = `${univ}_${year}`;
+  const hit = ESSAY_PDF_FIND_CACHE.get(key);
+  if (hit && Date.now() - hit.at < (hit.url ? 7 * 86400000 : 6 * 3600000)) return res.json({ ok: Boolean(hit.url), url: hit.url || '', kind: hit.kind || '' });
+  if (!checkRateLimit(`essayfind::${getClientIp(req)}`, 40, 10 * 60 * 1000)) return res.status(429).json({ ok: false });
+  const cands = essayPdfCandidates(univ, year);
+  const results = await Promise.all(cands.map(c => probePdfUrl(c.url).catch(() => '')));
+  const idx = results.findIndex(Boolean);
+  const found = idx >= 0 ? { url: cands[idx].url, kind: cands[idx].kind } : { url: '', kind: '' };
+  ESSAY_PDF_FIND_CACHE.set(key, { ...found, at: Date.now() });
+  res.json({ ok: Boolean(found.url), url: found.url, kind: found.kind });
 });
 
 // 3. PDF 프록시 & 즉시 다운로드 (?download=1 이면 사이트 이동 없이 바로 .pdf 파일 다운로드)
