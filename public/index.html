@@ -9462,7 +9462,9 @@
             const tickE = /[■☑✔✓◼▣☒●◉]논술/.test(x.tt), tickI = /[■☑✔✓◼▣☒●◉]면접/.test(x.tt);
             const interview = (tickI && !tickE) || (/면접/.test(x.tt) && !/논술/.test(x.tt));
             const otherTrack = (/계열적합|학교추천|학업우수|활동우수|면접형|추천형|기회균형|학생부종합|특기자|재외국민/.test(x.tt) && !/논술전형|논술우수/.test(x.tt)) || (/전형/.test(x.tt) && !/논술/.test(x.tt));
-            const why = isNatural(x.tt) ? 'N' : mathy(x.tt, x.start) ? 'M' : interview ? 'I' : otherTrack ? 'O' : '';
+            // 계열 판단은 카드 머리(과목명 표)에서만: 제시문 속 '자연(' 같은 말에 속지 않게
+            const hdr0 = x.start > 30 ? x.tt.slice(0, x.start) : x.tt;
+            const why = isNatural(hdr0) ? 'N' : mathy(x.tt, x.start) ? 'M' : interview ? 'I' : otherTrack ? 'O' : '';
             skipCard = !!why;
             if (why) skipWhy.push(x.p + why);
           }
@@ -14703,7 +14705,7 @@
   </script>
 <script>
 (function(){
-  var CLIENT_APP_VERSION = 'v228'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
+  var CLIENT_APP_VERSION = 'v229'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
   try { window.__SM_APP_VERSION = CLIENT_APP_VERSION; } catch (e) {}
   var reloaded = false;
   // 새 버전은 버튼 없이 저절로 바꿈 (사용자 요청 2026-12-13). 단, 작성 중에는 절대 새로고침하지 않음 (사용자 요청 2026-12-12).
