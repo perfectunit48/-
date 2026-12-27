@@ -9406,7 +9406,7 @@
         };
         box._qsess = null;
         for (const k in FIXED_QPAGES) if (decUrl.includes(k)) { box._qsess = FIXED_QSESS[k] || null; return FIXED_QPAGES[k].filter(n => n <= pdf.numPages); }
-        const ck = 'sm_qpages_v5::' + proxyUrl.replace(/[?&]retry=\d+/, '');
+        const ck = 'sm_qpages_v6::' + proxyUrl.replace(/[?&]retry=\d+/, '');
         if (box._qmemo && box._qmemo.k === ck && box._qmemo.n === pdf.numPages) { box._qsess = box._qmemo.s; return box._qmemo.p; } // 회차 버튼을 바꿀 때 다시 찾지 않게
         const dbg = /[?&]qdebug=[12]/.test(location.search), dbg2 = /[?&]qdebug=2/.test(location.search);
         if (!dbg) { try { const c = JSON.parse(localStorage.getItem(ck) || 'null'); if (c && c.n === pdf.numPages && Array.isArray(c.p)) { box._qsess = Array.isArray(c.s) ? c.s : null; return c.p; } } catch (e) {} }
@@ -9419,7 +9419,7 @@
         const PASS = /\[[가-하]\]|\([가-하]\)|<[가-하]>|〈[가-하]〉|［[가-하]］|제시문|지문[A-Z가-하]|\[지문|<지문|〈지문|\[자료|<자료|〈자료/;
         const SCI = /물리학|화학|생명과학|지구과학|미적분|기하|확률과통계|수학Ⅰ|수학Ⅱ/;
         const HUM = /국어|문학|독서|화법|언어와매체|사회|윤리|도덕|역사|정치|경제|지리|철학|인문/;
-        const NAT = /자연계열|의과대학|의학계열|의예|의학부|자연\(|수리논술/;
+        const NAT = /자연계열|자연계[1-4]교시|의과대학|의학계열|의예|의학부|자연\(|수리논술/;
         // 수학·과학 낱말이 많은 쪽(수리형 문항카드는 계열 칸이 글자로 안 잡히는 일이 많아 내용으로 판단)
         const MATHG = /함수|좌표|곡선|접선|미분|적분|수열|극한|방정식|부등식|넓이|부피|벡터|행렬|이차|삼각형|직선|원의|점P|점Q|f\(x\)|log|sin|cos|lim|∫|√|질량|이온|반응식|효소|유전자|에너지|중력|타원|포물선|평균변화율|자연수|확률|기댓값|분산|표준편차|≤|≥/g;
         // 카드 안에서 뺄 수리 쪽: 수식 낱말만 셈(제시문 속 '에너지·넓이' 같은 말로 인문 제시문 쪽이 빠지지 않게, 경희 2023)
@@ -9500,7 +9500,9 @@
             // 계열 판단은 카드 머리(과목명 표)에서만: 제시문 속 '자연(' 같은 말에 속지 않게
             let hdr0 = x.start > 30 ? x.tt.slice(0, x.start) : x.tt;
             // '문항 및 제시문'이 카드 맨 앞에 오고 계열 표가 뒤에 있는 쪽(중앙대 등): 계열 칸부터 읽음
-            const kx = x.tt.indexOf('해당대학의계열');
+            let kx = x.tt.indexOf('해당대학의계열');
+            // 성균관 2021 자연계 카드처럼 표의 '계열(과목)' 칸이 '문항 및 제시문' 뒤에 글자로 잡히는 경우도 그 칸부터 읽음
+            if (!(kx > x.start)) { const k2 = x.tt.indexOf('계열(과목)', Math.max(0, x.start)); if (k2 > x.start) kx = k2; }
             if (x.start >= 0 && kx > x.start) hdr0 = x.tt.slice(kx, kx + 200);
             const kc = hdr0.indexOf('핵심개념'); if (kc > 30) hdr0 = hdr0.slice(0, kc); // 핵심 개념 낱말(예: 자연)은 계열 판단에서 뺌
             const why = isNatural(hdr0) ? 'N' : mathy(x.tt, hdr0) ? 'M' : interview ? 'I' : otherTrack ? 'O' : '';
@@ -14837,7 +14839,7 @@
   </script>
 <script>
 (function(){
-  var CLIENT_APP_VERSION = 'v241'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
+  var CLIENT_APP_VERSION = 'v242'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
   try { window.__SM_APP_VERSION = CLIENT_APP_VERSION; } catch (e) {}
   var reloaded = false;
   // 새 버전은 버튼 없이 저절로 바꿈 (사용자 요청 2026-12-13). 단, 작성 중에는 절대 새로고침하지 않음 (사용자 요청 2026-12-12).
