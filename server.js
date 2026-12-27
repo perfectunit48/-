@@ -648,7 +648,7 @@ app.get('/sw.js', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'sw.js'));
 });
 // 배포 버전 한 곳에서 관리: /api/health, /api/version, index.html의 CLIENT_APP_VERSION이 모두 이 값을 씀
-const APP_VERSION = 'v216';
+const APP_VERSION = 'v217';
 let CACHED_INDEX_RAW = null;
 let CACHED_INDEX_BR = null;
 let CACHED_INDEX_GZ = null;
@@ -1985,9 +1985,9 @@ const ESSAY_UNIV_NAMES = {
   hanyang: { full: ['한양대학교'], short: '한양대' },
   cau: { full: ['중앙대학교'], short: '중앙대' },
   khu: { full: ['경희대학교'], short: '경희대' },
-  hufs: { full: ['한국외국어대학교'], short: '한국외대' },
+  hufs: { full: ['한국외국어대학교'], short: ['한국외대', '외대', '한국외국어대'] },
   konkuk: { full: ['건국대학교'], short: '건국대' },
-  dongguk: { full: ['동국대학교'], short: '동국대' },
+  dongguk: { full: ['동국대학교', '동국대학교(서울)'], short: '동국대' },
   hongik: { full: ['홍익대학교', '홍익대학교(서울)'], short: '홍익대' },
   sookmyung: { full: ['숙명여자대학교'], short: '숙명여대' }
 };
@@ -2035,9 +2035,12 @@ function essayPdfCandidates(univId, year) {
   const out = [];
   // 대학 보고서 모음(어디가 대입정보포털 자료 저장소): 학년도마다 폴더 이름이 univ_info연도 또는 univ_info2
   n.full.forEach(full => ['univ_info' + Y, 'univ_info2'].forEach(dir => out.push({ kind: 'report', url: `https://cdn013.negagea.net/dgsmidc/omr/seoul/web/${dir}/${enc(full)}/${enc(`${full}_${Y}학년도_선행학습영향평가`)}.pdf` })));
+  const shorts = Array.isArray(n.short) ? n.short : [n.short];
   if (!(univId === 'cau' && YY === '22')) // 이 주소에는 중앙대가 아니라 경희대 보고서가 올라가 있음
-    out.push({ kind: 'report', url: `https://www.myingang.com/upload/board/${enc(`${YY}_${n.short}_기출`)}.pdf` });
-  out.push({ kind: 'mock', url: `https://www.myingang.com/upload/board/${enc(`${YY}_${n.short}_모의`)}.pdf` });
+    shorts.forEach(sh => out.push({ kind: 'report', url: `https://www.myingang.com/upload/board/${enc(`${YY}_${sh}_기출`)}.pdf` }));
+  // 다음 학년도 논술 가이드북(그해 기출 문제를 싣는 경우가 많음): univ_info연도/학교_(연도+1)학년도_논술가이드북.pdf
+  n.full.forEach(full => out.push({ kind: 'guide', url: `https://cdn013.negagea.net/dgsmidc/omr/seoul/web/univ_info${Y}/${enc(full)}/${enc(`${full}_${Number(Y) + 1}학년도_논술가이드북`)}.pdf` }));
+  shorts.forEach(sh => out.push({ kind: 'mock', url: `https://www.myingang.com/upload/board/${enc(`${YY}_${sh}_모의`)}.pdf` }));
   return out;
 }
 app.get('/api/essay-pdf-find', async (req, res) => {
