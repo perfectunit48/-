@@ -9547,7 +9547,7 @@
         if (dbg) {
           box._qdebug = `회차:${(box._qsess || []).map(x => x.label + '=' + x.pages.join('.')).join(';') || '-'} 시험지:${fromPaper.join(',') || '-'} 카드:${fromCard.join(',') || '-'} 추정:${fromGuess.join(',') || '-'} 뺀카드:${skipWhy.join(',') || '-'} | ` +
             info.filter(x => x.paper || x.q || x.start >= 0 || x.cardInfo).map(x => `${x.p}${x.paper ? 'H' : ''}${x.q ? 'Q' : ''}${x.pass ? 'P' : ''}${x.start >= 0 ? 'S' : ''}${x.end >= 0 ? 'E' : ''}${x.cardInfo ? 'C' : ''}`).join(' ').slice(0, 400);
-          if (dbg2) box._qdebug += ' || ' + info.filter(x => x.cardInfo || x.start >= 0 || out.includes(x.p)).map(x => { const i = x.tt.search(/일반정보/); return `#${x.p}:` + (i >= 0 ? x.tt.slice(i, i + 110) : x.tt.slice(0, 50)); }).join(' ').slice(0, 12000);
+          if (dbg2) box._qdebug += ' || ' + info.filter(x => x.cardInfo || x.start >= 0 || out.includes(x.p)).map(x => { const i = x.tt.search(/일반정보/); const kx = x.tt.indexOf('해당대학의계열'); return `#${x.p}${x.cardInfo ? 'C' : ''}s${x.start}:` + (i >= 0 ? x.tt.slice(i, i + 110) : x.tt.slice(0, 50)) + (kx >= 0 ? ' [계열]' + x.tt.slice(kx, kx + 120) : ''); }).join(' ').slice(0, 14000);
         } else if (res.length || !anyText) {
           try { localStorage.setItem(ck, JSON.stringify({ n: pdf.numPages, p: res, s: box._qsess })); } catch (e) {}
         }
@@ -14799,7 +14799,7 @@
   </script>
 <script>
 (function(){
-  var CLIENT_APP_VERSION = 'v232'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
+  var CLIENT_APP_VERSION = 'v233'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
   try { window.__SM_APP_VERSION = CLIENT_APP_VERSION; } catch (e) {}
   var reloaded = false;
   // 새 버전은 버튼 없이 저절로 바꿈 (사용자 요청 2026-12-13). 단, 작성 중에는 절대 새로고침하지 않음 (사용자 요청 2026-12-12).
