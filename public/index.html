@@ -8833,7 +8833,7 @@
         'sookmyung_2024': { type: 'report', url: 'https://www.myingang.com/upload/board/24_%EC%88%99%EB%AA%85%EC%97%AC%EB%8C%80_%EA%B8%B0%EC%B6%9C.pdf' },
         'sookmyung_2022': { type: 'report', url: 'https://school.busanedu.net/upload/bbs/files/2022/hgschl/gaya-h/ntt/1019168/04/455d1b09d0e75e8c5fa71ab83bfb614a.pdf' },
         // v217: 서버 PDF 찾기로 실제 열리는 것을 확인한 주소(2026-12-27)
-        'sogang_2019': { type: 'report', url: 'https://www.myingang.com/upload/board/19_%EC%84%9C%EA%B0%95%EB%8C%80_%EB%AA%A8%EC%9D%98.pdf', note: '2019학년도는 실제 기출 대신 대학이 공개한 모의논술 자료입니다.' },
+        'sogang_2019': { type: 'multi', src: 'kicegg', note: '2019학년도 실제 기출은 공개된 곳이 없어, 대학이 낸 인문계 모의논술 문제지(기출해체분석기 공개 자료)입니다.', parts: [{ label: '1차 인문사회', url: 'https://kicegg.com/files/essay-v24/ls_1558_1.pdf?name=2019%ED%95%99%EB%85%84%EB%8F%84%20%EC%84%9C%EA%B0%95%EB%8C%80%ED%95%99%EA%B5%90%20%EB%AA%A8%EC%9D%98%EB%85%BC%EC%88%A0%201%EC%B0%A8%20%EC%9D%B8%EB%AC%B8%EC%82%AC%ED%9A%8C%20%EB%AC%B8%EC%A0%9C%C2%B7%ED%95%B4%EC%84%A4.pdf' }, { label: '1차 경제경영', url: 'https://kicegg.com/files/essay-v24/ls_1558_0.pdf?name=2019%ED%95%99%EB%85%84%EB%8F%84%20%EC%84%9C%EA%B0%95%EB%8C%80%ED%95%99%EA%B5%90%20%EB%AA%A8%EC%9D%98%EB%85%BC%EC%88%A0%201%EC%B0%A8%20%EA%B2%BD%EC%A0%9C%EA%B2%BD%EC%98%81%20%EB%AC%B8%EC%A0%9C%C2%B7%ED%95%B4%EC%84%A4.pdf' }, { label: '2차 인문사회', url: 'https://kicegg.com/files/essay-v24/ls_1558_4.pdf?name=2019%ED%95%99%EB%85%84%EB%8F%84%20%EC%84%9C%EA%B0%95%EB%8C%80%ED%95%99%EA%B5%90%20%EB%AA%A8%EC%9D%98%EB%85%BC%EC%88%A0%202%EC%B0%A8%20%EC%9D%B8%EB%AC%B8%EC%82%AC%ED%9A%8C%20%EB%AC%B8%EC%A0%9C%C2%B7%ED%95%B4%EC%84%A4.pdf' }, { label: '2차 경제경영', url: 'https://kicegg.com/files/essay-v24/ls_1558_3.pdf?name=2019%ED%95%99%EB%85%84%EB%8F%84%20%EC%84%9C%EA%B0%95%EB%8C%80%ED%95%99%EA%B5%90%20%EB%AA%A8%EC%9D%98%EB%85%BC%EC%88%A0%202%EC%B0%A8%20%EA%B2%BD%EC%A0%9C%EA%B2%BD%EC%98%81%20%EB%AC%B8%EC%A0%9C%C2%B7%ED%95%B4%EC%84%A4.pdf' }] },
         'sogang_2020': { type: 'report', url: 'https://www.myingang.com/upload/board/20_%EC%84%9C%EA%B0%95%EB%8C%80_%EA%B8%B0%EC%B6%9C.pdf' },
         'sogang_2021': { type: 'report', url: 'https://www.myingang.com/upload/board/21_%EC%84%9C%EA%B0%95%EB%8C%80_%EA%B8%B0%EC%B6%9C.pdf' },
         'skku_2021': { type: 'report', url: 'https://www.myingang.com/upload/board/21_%EC%84%B1%EA%B7%A0%EA%B4%80%EB%8C%80_%EA%B8%B0%EC%B6%9C.pdf' },
@@ -9726,7 +9726,7 @@
           </div>`;
         } else if (item && item.type === 'multi') {
           // 시험 회차·계열별로 따로 공개된 문제지: 회차 버튼으로 하나씩 골라 봄(사용자 요청 2026-12-27 회차별 버튼 "어 그렇게 해줘")
-          const srcNote = item.src === 'kicegg' ? ' 공개 기출 모음(기출해체분석기)에 올라온 실제 시험 문제지입니다.' : '';
+          const srcNote = item.note ? ' ' + item.note : item.src === 'kicegg' ? ' 공개 기출 모음(기출해체분석기)에 올라온 실제 시험 문제지입니다.' : '';
           const partCard = (i) => buildPdfCardHtml(
             `${year}학년도 ${univ.name} 논술 ${item.parts[i].label} 문제·제시문`,
             (item.parts[i].whole ? '시험 문제지 전체예요.' : '문제와 제시문 쪽만 골라 보여 드려요. [전체 보기]를 누르면 해설까지 볼 수 있어요.') + srcNote,
@@ -14837,7 +14837,7 @@
   </script>
 <script>
 (function(){
-  var CLIENT_APP_VERSION = 'v240'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
+  var CLIENT_APP_VERSION = 'v241'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
   try { window.__SM_APP_VERSION = CLIENT_APP_VERSION; } catch (e) {}
   var reloaded = false;
   // 새 버전은 버튼 없이 저절로 바꿈 (사용자 요청 2026-12-13). 단, 작성 중에는 절대 새로고침하지 않음 (사용자 요청 2026-12-12).
