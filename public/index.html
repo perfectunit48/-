@@ -9496,7 +9496,7 @@
             let hdr0 = x.start > 30 ? x.tt.slice(0, x.start) : x.tt;
             // '문항 및 제시문'이 카드 맨 앞에 오고 계열 표가 뒤에 있는 쪽(중앙대 등): 계열 칸부터 읽음
             const kx = x.tt.indexOf('해당대학의계열');
-            if (x.start >= 0 && x.start <= 30 && kx > x.start) hdr0 = x.tt.slice(kx, kx + 200);
+            if (x.start >= 0 && kx > x.start) hdr0 = x.tt.slice(kx, kx + 200);
             const kc = hdr0.indexOf('핵심개념'); if (kc > 30) hdr0 = hdr0.slice(0, kc); // 핵심 개념 낱말(예: 자연)은 계열 판단에서 뺌
             const why = isNatural(hdr0) ? 'N' : mathy(x.tt, hdr0) ? 'M' : interview ? 'I' : otherTrack ? 'O' : '';
             skipCard = !!why;
@@ -14799,7 +14799,7 @@
   </script>
 <script>
 (function(){
-  var CLIENT_APP_VERSION = 'v233'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
+  var CLIENT_APP_VERSION = 'v234'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
   try { window.__SM_APP_VERSION = CLIENT_APP_VERSION; } catch (e) {}
   var reloaded = false;
   // 새 버전은 버튼 없이 저절로 바꿈 (사용자 요청 2026-12-13). 단, 작성 중에는 절대 새로고침하지 않음 (사용자 요청 2026-12-12).
