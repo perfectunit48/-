@@ -9406,7 +9406,7 @@
         };
         box._qsess = null;
         for (const k in FIXED_QPAGES) if (decUrl.includes(k)) { box._qsess = FIXED_QSESS[k] || null; return FIXED_QPAGES[k].filter(n => n <= pdf.numPages); }
-        const ck = 'sm_qpages_v11::' + proxyUrl.replace(/[?&]retry=\d+/, '');
+        const ck = 'sm_qpages_v12::' + proxyUrl.replace(/[?&]retry=\d+/, '');
         if (box._qmemo && box._qmemo.k === ck && box._qmemo.n === pdf.numPages) { box._qsess = box._qmemo.s; return box._qmemo.p; } // 회차 버튼을 바꿀 때 다시 찾지 않게
         const dbg = /[?&]qdebug=[12]/.test(location.search), dbg2 = /[?&]qdebug=2/.test(location.search);
         if (!dbg) { try { const c = JSON.parse(localStorage.getItem(ck) || 'null'); if (c && c.n === pdf.numPages && Array.isArray(c.p)) { box._qsess = Array.isArray(c.s) ? c.s : null; return c.p; } } catch (e) {} }
@@ -9452,7 +9452,7 @@
           if (statusEl && (p === 1 || p % 5 === 0)) statusEl.textContent = `문제·제시문 쪽 찾는 중 (${p}/${pdf.numPages})...`;
           let t = '';
           try { const tc = await (await pdf.getPage(p)).getTextContent(); t = tc.items.map(it => it.str).join(''); } catch (e) {}
-          const tt = t.replace(/\s+/g, '');
+          const tt = t.replace(/[\s\u0000]+/g, ''); // 띄어쓰기가 NUL 글자로 잡히는 보고서도 있음(홍익 2019)
           if (tt.length > 30) anyText = true;
           info.push({ p, tt, len: tt.length, start: tt.search(START), end: tt.search(END), paper: PAPER.test(tt), q: QWORD.test(tt), pass: PASS.test(tt), cardInfo: /일반정보/.test(tt) && !/일반정보중출제범위/.test(tt) && /전형명|문항번호|출제범위/.test(tt) }); // '일반정보 중 출제범위 항목과 일치' 같은 작성 안내 문구는 카드가 아님(건국 2022)
         }
@@ -14856,7 +14856,7 @@
   </script>
 <script>
 (function(){
-  var CLIENT_APP_VERSION = 'v247'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
+  var CLIENT_APP_VERSION = 'v248'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
   try { window.__SM_APP_VERSION = CLIENT_APP_VERSION; } catch (e) {}
   var reloaded = false;
   // 새 버전은 버튼 없이 저절로 바꿈 (사용자 요청 2026-12-13). 단, 작성 중에는 절대 새로고침하지 않음 (사용자 요청 2026-12-12).
