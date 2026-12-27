@@ -9424,7 +9424,14 @@
           if (pages.some(k => info[k - 1].end >= 0 && info[k - 1].end < 40)) return;
           // 한 시험지 안에 수리(수학) 문제 쪽이 섞여 있으면 그 쪽만 뺌: 제시문 표시는 없고 수학 낱말이 있는 쪽
           const MATH = /함수|좌표|곡선|접선|미분|적분|수열|극한|방정식|부등식|그래프|넓이|부피|확률|실수|자연수|정수|벡터|행렬|이차|삼각형|원의|점P|점Q|f\(x\)|log|sin|cos|lim|∫|√|≤|≥/;
-          fromPaper.push(...pages.filter(k => { const y = info[k - 1]; return y.pass || !MATH.test(y.tt); }));
+          // 시험지 첫 쪽에 머리말이 글자로 안 잡혀도, 바로 앞에 이어지는 제시문 쪽은 넣음(최대 3쪽)
+          const before = [];
+          for (let k = pages[0] - 1, n = 0; k >= 1 && n < 3; k--, n++) {
+            const y = info[k - 1];
+            if (!y.pass || y.end >= 0 || y.cardInfo || y.len < 200 || fromPaper.includes(k)) break;
+            before.unshift(k);
+          }
+          fromPaper.push(...before, ...pages.filter(k => { const y = info[k - 1]; return y.pass || !MATH.test(y.tt); }));
         });
         // 2) 문항카드의 '문항 및 제시문' 부분
         const fromCard = [];
@@ -14669,7 +14676,7 @@
   </script>
 <script>
 (function(){
-  var CLIENT_APP_VERSION = 'v221'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
+  var CLIENT_APP_VERSION = 'v222'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
   try { window.__SM_APP_VERSION = CLIENT_APP_VERSION; } catch (e) {}
   var reloaded = false;
   // 새 버전은 버튼 없이 저절로 바꿈 (사용자 요청 2026-12-13). 단, 작성 중에는 절대 새로고침하지 않음 (사용자 요청 2026-12-12).
