@@ -8841,7 +8841,7 @@
         'hanyang_2024': { type: 'report', url: 'https://www.myingang.com/upload/board/24_%ED%95%9C%EC%96%91%EB%8C%80_%EA%B8%B0%EC%B6%9C.pdf' },
         'cau_2024': { type: 'report', url: 'https://www.myingang.com/upload/board/24_%EC%A4%91%EC%95%99%EB%8C%80_%EA%B8%B0%EC%B6%9C.pdf' },
         'khu_2024': { type: 'report', url: 'https://www.myingang.com/upload/board/24_%EA%B2%BD%ED%9D%AC%EB%8C%80_%EA%B8%B0%EC%B6%9C.pdf' },
-        'konkuk_2019': { type: 'report', url: 'https://www.myingang.com/upload/board/19_%EA%B1%B4%EA%B5%AD%EB%8C%80_%EA%B8%B0%EC%B6%9C.pdf' },
+        'konkuk_2019': { type: 'multi', src: 'kicegg', note: '2019학년도 실제 인문 기출은 공개된 곳이 없어, 대학이 낸 모의논술 문제지(기출해체분석기 공개 자료)입니다.', parts: [{ label: '인문사회계Ⅰ', url: 'https://kicegg.com/files/essay-v3/es7_konkuk_023.pdf?name=2019%ED%95%99%EB%85%84%EB%8F%84%20%EA%B1%B4%EA%B5%AD%EB%8C%80%ED%95%99%EA%B5%90%20%EB%AA%A8%EC%9D%98%EB%85%BC%EC%88%A0%20%EC%82%AC%ED%9A%8C%EA%B3%84%EC%97%B4%201%EB%B2%88%20%EB%AC%B8%EC%A0%9C.pdf', whole: true }, { label: '인문사회계Ⅱ', url: 'https://kicegg.com/files/essay-v3/es7_konkuk_025.pdf?name=2019%ED%95%99%EB%85%84%EB%8F%84%20%EA%B1%B4%EA%B5%AD%EB%8C%80%ED%95%99%EA%B5%90%20%EB%AA%A8%EC%9D%98%EB%85%BC%EC%88%A0%20%EC%82%AC%ED%9A%8C%EA%B3%84%EC%97%B4%202%EB%B2%88%20%EB%AC%B8%EC%A0%9C.pdf', whole: true }] },
         'konkuk_2020': { type: 'report', url: 'https://www.myingang.com/upload/board/20_%EA%B1%B4%EA%B5%AD%EB%8C%80_%EA%B8%B0%EC%B6%9C.pdf' },
         'konkuk_2022': { type: 'report', url: 'https://www.myingang.com/upload/board/22_%EA%B1%B4%EA%B5%AD%EB%8C%80_%EA%B8%B0%EC%B6%9C.pdf' },
         'konkuk_2024': { type: 'report', url: 'https://www.myingang.com/upload/board/24_%EA%B1%B4%EA%B5%AD%EB%8C%80_%EA%B8%B0%EC%B6%9C.pdf' },
@@ -9406,7 +9406,7 @@
         };
         box._qsess = null;
         for (const k in FIXED_QPAGES) if (decUrl.includes(k)) { box._qsess = FIXED_QSESS[k] || null; return FIXED_QPAGES[k].filter(n => n <= pdf.numPages); }
-        const ck = 'sm_qpages_v7::' + proxyUrl.replace(/[?&]retry=\d+/, '');
+        const ck = 'sm_qpages_v8::' + proxyUrl.replace(/[?&]retry=\d+/, '');
         if (box._qmemo && box._qmemo.k === ck && box._qmemo.n === pdf.numPages) { box._qsess = box._qmemo.s; return box._qmemo.p; } // 회차 버튼을 바꿀 때 다시 찾지 않게
         const dbg = /[?&]qdebug=[12]/.test(location.search), dbg2 = /[?&]qdebug=2/.test(location.search);
         if (!dbg) { try { const c = JSON.parse(localStorage.getItem(ck) || 'null'); if (c && c.n === pdf.numPages && Array.isArray(c.p)) { box._qsess = Array.isArray(c.s) ? c.s : null; return c.p; } } catch (e) {} }
@@ -9489,7 +9489,7 @@
         });
         // 2) 문항카드의 '문항 및 제시문' 부분
         const fromCard = [];
-        let inQ = false, skipCard = false, lastCard = -9, curSess = ''; const skipWhy = []; const cardSess = {}; const cardRuns = []; let curRun = null; const addedCont = [];
+        let inQ = false, skipCard = false, lastCard = -9, curSess = ''; const skipWhy = []; const cardSess = {}; const cardRuns = []; let curRun = null; const addedCont = []; const skipPg = new Set();
         info.forEach(x => {
           if (x.cardInfo) {
             lastCard = x.p;
@@ -9510,6 +9510,7 @@
             if (why) skipWhy.push(x.p + why);
             curSess = sessLabel(hdr0);
           }
+          if (skipCard && lastCard > 0) skipPg.add(x.p); // 뺀 카드(자연계 등)에 속한 쪽: 추정 모드에서도 쓰지 않음
           // '문항 및 제시문' 제목은 문항카드 첫 쪽 바로 뒤(2쪽 안)에 있을 때만 믿음(보고서 본문에 같은 말이 나와도 무시)
           if (x.start >= 0 && x.p - lastCard <= 2) { if (!skipCard) { fromCard.push(x.p); cardSess[x.p] = curSess; cardRuns.push(curRun = [x.p]); } else curRun = null; inQ = x.end < 0 || x.end < x.start; return; }
           if (inQ) {
@@ -9560,17 +9561,17 @@
         const fromGuess = [];
         if (!fromPaper.length && !fromCard.length) {
           info.forEach(x => {
-            if (!(x.q && x.pass && x.end < 0) || isNatural(x.tt.slice(0, 200))) return; // 계열 판단은 쪽 머리만(제시문 속 '의학' 같은 말에 속지 않게)
+            if (!(x.q && x.pass && x.end < 0) || skipPg.has(x.p) || isNatural(x.tt.slice(0, 200))) return; // 계열 판단은 쪽 머리만(제시문 속 '의학' 같은 말에 속지 않게)
             for (let k = x.p - 1, n = 0; k >= 1 && n < 4; k--, n++) {
               const y = info[k - 1];
-              if (y.end >= 0 || y.cardInfo || !y.pass || fromGuess.includes(k)) break;
+              if (y.end >= 0 || y.cardInfo || !y.pass || fromGuess.includes(k) || skipPg.has(k)) break;
               fromGuess.push(k);
             }
             fromGuess.push(x.p);
             // 바로 뒤에 이어지는 문제 쪽(해설 전까지, 최대 2쪽)
             for (let k = x.p + 1, n = 0; k <= info.length && n < 2; k++, n++) {
               const y = info[k - 1];
-              if (y.end >= 0 || y.cardInfo || !(y.q || y.pass) || fromGuess.includes(k)) break;
+              if (y.end >= 0 || y.cardInfo || !(y.q || y.pass) || fromGuess.includes(k) || skipPg.has(k)) break;
               fromGuess.push(k);
             }
           });
@@ -14849,7 +14850,7 @@
   </script>
 <script>
 (function(){
-  var CLIENT_APP_VERSION = 'v243'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
+  var CLIENT_APP_VERSION = 'v244'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
   try { window.__SM_APP_VERSION = CLIENT_APP_VERSION; } catch (e) {}
   var reloaded = false;
   // 새 버전은 버튼 없이 저절로 바꿈 (사용자 요청 2026-12-13). 단, 작성 중에는 절대 새로고침하지 않음 (사용자 요청 2026-12-12).
