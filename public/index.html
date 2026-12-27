@@ -9386,6 +9386,7 @@
         // 글자가 없는(스캔한) 보고서는 직접 보고 고른 쪽 번호를 씀
         const FIXED_QPAGES = {
           '홍익대학교(서울)_2025학년도_선행학습영향평가.pdf': [56, 57, 58, 67, 68, 69],
+          '2026학년도 경희대학교 논술고사 기출문제집': [6, 7, 8, 9, 16, 17, 18, 19], // 인문·체육계, 사회계 문제지(표지 빼고)
         };
         let decUrl = proxyUrl;
         try { decUrl = decodeURIComponent(proxyUrl); decUrl = decodeURIComponent(decUrl); } catch (e) {}
@@ -14693,7 +14694,7 @@
   </script>
 <script>
 (function(){
-  var CLIENT_APP_VERSION = 'v226'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
+  var CLIENT_APP_VERSION = 'v227'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
   try { window.__SM_APP_VERSION = CLIENT_APP_VERSION; } catch (e) {}
   var reloaded = false;
   // 새 버전은 버튼 없이 저절로 바꿈 (사용자 요청 2026-12-13). 단, 작성 중에는 절대 새로고침하지 않음 (사용자 요청 2026-12-12).
