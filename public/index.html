@@ -9426,7 +9426,7 @@
           if (tt.length > 30) anyText = true;
           info.push({ p, tt, len: tt.length, start: tt.search(START), end: tt.search(END), paper: PAPER.test(tt), q: QWORD.test(tt), pass: PASS.test(tt), cardInfo: /일반정보/.test(tt) && /전형명|문항번호|출제범위/.test(tt) });
         }
-        const isNatural = (tt) => (NAT.test(tt) && !/인문계열|인문사회|사회계열|인문\(|상경/.test(tt)) || (SCI.test(tt) && !HUM.test(tt));
+        const isNatural = (tt) => (NAT.test(tt) && !/인문계|인문사회|사회계열|인문\(|상경|언어형/.test(tt)) || (SCI.test(tt) && !HUM.test(tt));
         // 1) 시험지 쪽(시험지 머리말·수험번호 등이 있고 문제나 제시문이 있는 쪽): 가장 정확하므로 먼저
         let paper = info.filter(x => x.paper && (x.q || x.pass) && x.end < 0);
         // 시험지 쪽 사이에 낀 제시문 쪽도 넣고, 자연계열 시험지 묶음은 뺌
@@ -9463,7 +9463,8 @@
             const interview = (tickI && !tickE) || (/면접/.test(x.tt) && !/논술/.test(x.tt));
             const otherTrack = (/계열적합|학교추천|학업우수|활동우수|면접형|추천형|기회균형|학생부종합|특기자|재외국민/.test(x.tt) && !/논술전형|논술우수/.test(x.tt)) || (/전형/.test(x.tt) && !/논술/.test(x.tt));
             // 계열 판단은 카드 머리(과목명 표)에서만: 제시문 속 '자연(' 같은 말에 속지 않게
-            const hdr0 = x.start > 30 ? x.tt.slice(0, x.start) : x.tt;
+            let hdr0 = x.start > 30 ? x.tt.slice(0, x.start) : x.tt;
+            const kc = hdr0.indexOf('핵심개념'); if (kc > 30) hdr0 = hdr0.slice(0, kc); // 핵심 개념 낱말(예: 자연)은 계열 판단에서 뺌
             const why = isNatural(hdr0) ? 'N' : mathy(x.tt, x.start) ? 'M' : interview ? 'I' : otherTrack ? 'O' : '';
             skipCard = !!why;
             if (why) skipWhy.push(x.p + why);
@@ -14705,7 +14706,7 @@
   </script>
 <script>
 (function(){
-  var CLIENT_APP_VERSION = 'v229'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
+  var CLIENT_APP_VERSION = 'v230'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
   try { window.__SM_APP_VERSION = CLIENT_APP_VERSION; } catch (e) {}
   var reloaded = false;
   // 새 버전은 버튼 없이 저절로 바꿈 (사용자 요청 2026-12-13). 단, 작성 중에는 절대 새로고침하지 않음 (사용자 요청 2026-12-12).
