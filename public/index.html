@@ -9406,7 +9406,7 @@
         };
         box._qsess = null;
         for (const k in FIXED_QPAGES) if (decUrl.includes(k)) { box._qsess = FIXED_QSESS[k] || null; return FIXED_QPAGES[k].filter(n => n <= pdf.numPages); }
-        const ck = 'sm_qpages_v12::' + proxyUrl.replace(/[?&]retry=\d+/, '');
+        const ck = 'sm_qpages_v13::' + proxyUrl.replace(/[?&]retry=\d+/, '');
         if (box._qmemo && box._qmemo.k === ck && box._qmemo.n === pdf.numPages) { box._qsess = box._qmemo.s; return box._qmemo.p; } // 회차 버튼을 바꿀 때 다시 찾지 않게
         const dbg = /[?&]qdebug=[12]/.test(location.search), dbg2 = /[?&]qdebug=2/.test(location.search);
         if (!dbg) { try { const c = JSON.parse(localStorage.getItem(ck) || 'null'); if (c && c.n === pdf.numPages && Array.isArray(c.p)) { box._qsess = Array.isArray(c.s) ? c.s : null; return c.p; } } catch (e) {} }
@@ -9454,7 +9454,7 @@
           try { const tc = await (await pdf.getPage(p)).getTextContent(); t = tc.items.map(it => it.str).join(''); } catch (e) {}
           const tt = t.replace(/[\s\u0000]+/g, ''); // 띄어쓰기가 NUL 글자로 잡히는 보고서도 있음(홍익 2019)
           if (tt.length > 30) anyText = true;
-          info.push({ p, tt, len: tt.length, start: tt.search(START), end: tt.search(END), paper: PAPER.test(tt), q: QWORD.test(tt), pass: PASS.test(tt), cardInfo: /일반정보/.test(tt) && !/일반정보중출제범위/.test(tt) && /전형명|문항번호|출제범위/.test(tt) }); // '일반정보 중 출제범위 항목과 일치' 같은 작성 안내 문구는 카드가 아님(건국 2022)
+          info.push({ p, tt, len: tt.length, start: tt.search(START), end: tt.search(END), paper: PAPER.test(tt), q: QWORD.test(tt), pass: PASS.test(tt), cardInfo: /일반정보/.test(tt) && !/일반정보중출제범위|일반정보[,·ㆍ]/.test(tt) && /전형명|문항번호|출제범위/.test(tt) }); // '일반정보 중 출제범위 항목과 일치' 같은 작성 안내 문구는 카드가 아님(건국 2022)
         }
         // 해설·채점 쪽이 하나도 없는 짧은 PDF는 시험 문제지 자체: 고르지 않고 전부 보여 줌(건국 2023 등 2쪽 문제지)
         if (anyText && pdf.numPages <= 12 && !info.some(x => x.end >= 0)) { box._qsess = null; if (dbg) box._qdebug = '문제지 전체(해설 쪽 없음)'; return []; }
@@ -9472,6 +9472,7 @@
           const txt = pages.map(k => info[k - 1].tt).join('');
           if (isNatural(txt)) return;
           if (/면접|지원자의|지원자가|구술/.test(txt) && !/논술고사|논술시험/.test(txt)) return; // 면접 문제지는 뺌
+          if (/모집인원|논술고사개요|전형일정/.test(txt)) return; // 보고서 앞쪽의 전형 안내(숙명 2022: '수험번호' 같은 말 때문에 시험지로 잘못 잡힘)
           if (pages.some(k => info[k - 1].end >= 0 && info[k - 1].end < 40)) return;
           // 한 시험지 안에 수리(수학) 문제 쪽이 섞여 있으면 그 쪽만 뺌: 제시문 표시는 없고 수학 낱말이 있는 쪽
           const MATH = /함수|좌표|곡선|접선|미분|적분|수열|극한|방정식|부등식|그래프|넓이|부피|확률|실수|자연수|정수|벡터|행렬|이차|삼각형|원의|점P|점Q|f\(x\)|log|sin|cos|lim|∫|√|≤|≥/;
@@ -9527,8 +9528,8 @@
         // 문제에서 부른 제시문 기호([가]~[바])가 고른 쪽에 제시문으로 다 나오지 않으면, 빠진 기호가 있는 바로 다음 쪽을 붙임(최대 2쪽)
         {
           const LET = '가나다라마바사아자차카타파하';
-          const MK = /\[([가나다라마바사아자차카타파하])\]|\(([가나다라마바사아자차카타파하])\)|<([가나다라마바사아자차카타파하])>|〈([가나다라마바사아자차카타파하])〉|［([가나다라마바사아자차카타파하])］|([가나다라마바사아자차카타파하])\(\)/g; // 마지막은 글자 층에서 '(다)'가 '다()'로 잡히는 보고서(홍익 2022)
-          const marks = (t) => { const r = []; let m; MK.lastIndex = 0; while ((m = MK.exec(t))) r.push(m[1] || m[2] || m[3] || m[4] || m[5] || m[6]); return r; };
+          const MK = /\[([가나다라마바사아자차카타파하])\]|\(([가나다라마바사아자차카타파하])\)|<([가나다라마바사아자차카타파하])>|〈([가나다라마바사아자차카타파하])〉|［([가나다라마바사아자차카타파하])］|([가나다라마바사아자차카타파하])\(\)|【([가나다라마바사아자차카타파하])】/g; // 마지막은 글자 층에서 '(다)'가 '다()'로 잡히는 보고서(홍익 2022)
+          const marks = (t) => { const r = []; let m; MK.lastIndex = 0; while ((m = MK.exec(t))) r.push(m[1] || m[2] || m[3] || m[4] || m[5] || m[6] || m[7]); return r; };
           const count = (arr) => arr.reduce((o, L) => (o[L] = (o[L] || 0) + 1, o), {});
           cardRuns.forEach(run => {
             const first = info[run[0] - 1];
@@ -14856,7 +14857,7 @@
   </script>
 <script>
 (function(){
-  var CLIENT_APP_VERSION = 'v248'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
+  var CLIENT_APP_VERSION = 'v249'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
   try { window.__SM_APP_VERSION = CLIENT_APP_VERSION; } catch (e) {}
   var reloaded = false;
   // 새 버전은 버튼 없이 저절로 바꿈 (사용자 요청 2026-12-13). 단, 작성 중에는 절대 새로고침하지 않음 (사용자 요청 2026-12-12).
