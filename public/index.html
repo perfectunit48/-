@@ -9383,6 +9383,13 @@
       // 보고서 안의 문항카드에서 '문항 및 제시문' 부분이 있는 쪽만 찾음. 자연계열(과학·수학만)·면접 문항은 뺌.
       // 글자가 없는(스캔) PDF이거나 찾은 쪽이 없으면 빈 목록 → 전체를 보여 줌. 찾은 결과는 이 기기에 기억(다시 찾지 않게).
       async function pdfFindQuestionPages(box, pdf, proxyUrl, cancelled) {
+        // 글자가 없는(스캔한) 보고서는 직접 보고 고른 쪽 번호를 씀
+        const FIXED_QPAGES = {
+          '홍익대학교(서울)_2025학년도_선행학습영향평가.pdf': [56, 57, 58, 67, 68, 69],
+        };
+        let decUrl = proxyUrl;
+        try { decUrl = decodeURIComponent(proxyUrl); decUrl = decodeURIComponent(decUrl); } catch (e) {}
+        for (const k in FIXED_QPAGES) if (decUrl.includes(k)) return FIXED_QPAGES[k].filter(n => n <= pdf.numPages);
         const ck = 'sm_qpages_v3::' + proxyUrl.replace(/[?&]retry=\d+/, '');
         const dbg = /[?&]qdebug=[12]/.test(location.search), dbg2 = /[?&]qdebug=2/.test(location.search);
         if (!dbg) { try { const c = JSON.parse(localStorage.getItem(ck) || 'null'); if (c && c.n === pdf.numPages && Array.isArray(c.p)) return c.p; } catch (e) {} }
@@ -14684,7 +14691,7 @@
   </script>
 <script>
 (function(){
-  var CLIENT_APP_VERSION = 'v224'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
+  var CLIENT_APP_VERSION = 'v225'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
   try { window.__SM_APP_VERSION = CLIENT_APP_VERSION; } catch (e) {}
   var reloaded = false;
   // 새 버전은 버튼 없이 저절로 바꿈 (사용자 요청 2026-12-13). 단, 작성 중에는 절대 새로고침하지 않음 (사용자 요청 2026-12-12).
