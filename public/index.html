@@ -9456,6 +9456,8 @@
           if (tt.length > 30) anyText = true;
           info.push({ p, tt, len: tt.length, start: tt.search(START), end: tt.search(END), paper: PAPER.test(tt), q: QWORD.test(tt), pass: PASS.test(tt), cardInfo: /일반정보/.test(tt) && /전형명|문항번호|출제범위/.test(tt) });
         }
+        // 해설·채점 쪽이 하나도 없는 짧은 PDF는 시험 문제지 자체: 고르지 않고 전부 보여 줌(건국 2023 등 2쪽 문제지)
+        if (anyText && pdf.numPages <= 12 && !info.some(x => x.end >= 0)) { box._qsess = null; if (dbg) box._qdebug = '문제지 전체(해설 쪽 없음)'; return []; }
         const isNatural = (tt) => (NAT.test(tt) && !/인문계|인문사회|사회계열|인문\(|상경|언어형/.test(tt)) || (SCI.test(tt) && !HUM.test(tt));
         // 1) 시험지 쪽(시험지 머리말·수험번호 등이 있고 문제나 제시문이 있는 쪽): 가장 정확하므로 먼저
         let paper = info.filter(x => x.paper && (x.q || x.pass) && x.end < 0);
@@ -9520,13 +9522,19 @@
         const fromGuess = [];
         if (!fromPaper.length && !fromCard.length) {
           info.forEach(x => {
-            if (!(x.q && x.pass && x.end < 0) || isNatural(x.tt)) return;
+            if (!(x.q && x.pass && x.end < 0) || isNatural(x.tt.slice(0, 200))) return; // 계열 판단은 쪽 머리만(제시문 속 '의학' 같은 말에 속지 않게)
             for (let k = x.p - 1, n = 0; k >= 1 && n < 4; k--, n++) {
               const y = info[k - 1];
               if (y.end >= 0 || y.cardInfo || !y.pass || fromGuess.includes(k)) break;
               fromGuess.push(k);
             }
             fromGuess.push(x.p);
+            // 바로 뒤에 이어지는 문제 쪽(해설 전까지, 최대 2쪽)
+            for (let k = x.p + 1, n = 0; k <= info.length && n < 2; k++, n++) {
+              const y = info[k - 1];
+              if (y.end >= 0 || y.cardInfo || !(y.q || y.pass) || fromGuess.includes(k)) break;
+              fromGuess.push(k);
+            }
           });
         }
         // 시험지가 2쪽 이상 잡히면 시험지만(가장 적은 쪽수), 아니면 문항카드, 그것도 없으면 추정
@@ -9551,6 +9559,7 @@
           box._qdebug = `회차:${(box._qsess || []).map(x => x.label + '=' + x.pages.join('.')).join(';') || '-'} 시험지:${fromPaper.join(',') || '-'} 카드:${fromCard.join(',') || '-'} 추정:${fromGuess.join(',') || '-'} 뺀카드:${skipWhy.join(',') || '-'} | ` +
             info.filter(x => x.paper || x.q || x.start >= 0 || x.cardInfo).map(x => `${x.p}${x.paper ? 'H' : ''}${x.q ? 'Q' : ''}${x.pass ? 'P' : ''}${x.start >= 0 ? 'S' : ''}${x.end >= 0 ? 'E' : ''}${x.cardInfo ? 'C' : ''}`).join(' ').slice(0, 400);
           if (dbg2) box._qdebug += ' || ' + info.filter(x => x.cardInfo || x.start >= 0 || out.includes(x.p)).map(x => { const i = x.tt.search(/일반정보/); const kx = x.tt.indexOf('해당대학의계열'); return `#${x.p}${x.cardInfo ? 'C' : ''}s${x.start}:` + (i >= 0 ? x.tt.slice(i, i + 110) : x.tt.slice(0, 50)) + (kx >= 0 ? ' [계열]' + x.tt.slice(kx, kx + 120) : ''); }).join(' ').slice(0, 14000);
+          if (dbg2) box._qdebug += ' || 뒤쪽: ' + info.filter(x => out.includes(x.p - 1) && !out.includes(x.p)).map(x => `#${x.p} e${x.end} m${new Set(x.tt.match(MATHS) || []).size} L${x.len}:` + x.tt.slice(0, 70)).join(' ').slice(0, 4000);
         } else if (res.length || !anyText) {
           try { localStorage.setItem(ck, JSON.stringify({ n: pdf.numPages, p: res, s: box._qsess })); } catch (e) {}
         }
@@ -14802,7 +14811,7 @@
   </script>
 <script>
 (function(){
-  var CLIENT_APP_VERSION = 'v237'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
+  var CLIENT_APP_VERSION = 'v238'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
   try { window.__SM_APP_VERSION = CLIENT_APP_VERSION; } catch (e) {}
   var reloaded = false;
   // 새 버전은 버튼 없이 저절로 바꿈 (사용자 요청 2026-12-13). 단, 작성 중에는 절대 새로고침하지 않음 (사용자 요청 2026-12-12).
