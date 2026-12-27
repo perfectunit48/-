@@ -9183,7 +9183,7 @@
             }
             const url = attempt ? proxyUrl + (proxyUrl.includes('?') ? '&' : '?') + 'retry=' + attempt : proxyUrl;
             try {
-              const loadingTask = window.pdfjsLib.getDocument({ url, disableRange: true, disableAutoFetch: true });
+              const loadingTask = window.pdfjsLib.getDocument({ url, disableRange: true, disableAutoFetch: true, cMapUrl: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/cmaps/', cMapPacked: true }); // 한글 글자 읽기(문제 쪽 찾기)에 필요
               box._pdfTask = loadingTask; // 대체 주소로 바꿀 때 이전 다운로드를 끊어 같은 PDF를 두 번 받지 않게 (Render 대역폭)
               // 받는 도중 멈추면(8초 동안 한 바이트도 안 오면) 끊고 다시 받음. 느리게라도 오고 있으면 끊지 않음.
               let lastTick = Date.now();
@@ -9376,13 +9376,13 @@
           if (!(await drawPage(pageList[i], dpr * SHARP * pinch, imgs[i]))) return;
         }
         canvas.width = canvas.height = 0; // 캔버스 메모리 비움
-        statusEl.textContent = (onlyQ && total < pdf.numPages) ? `문제·제시문 ${total}쪽 · 고해상도로 표시됨` : `총 ${total}페이지 · 고해상도로 표시됨`;
+        statusEl.textContent = ((onlyQ && total < pdf.numPages) ? `문제·제시문 ${total}쪽 · 고해상도로 표시됨` : `총 ${total}페이지 · 고해상도로 표시됨`) + (box._qdebug ? ' | ' + box._qdebug : '');
       }
 
       // 보고서 안의 문항카드에서 '문항 및 제시문' 부분이 있는 쪽만 찾음. 자연계열(과학·수학만)·면접 문항은 뺌.
       // 글자가 없는(스캔) PDF이거나 찾은 쪽이 없으면 빈 목록 → 전체를 보여 줌. 찾은 결과는 이 기기에 기억(다시 찾지 않게).
       async function pdfFindQuestionPages(box, pdf, proxyUrl, cancelled) {
-        const ck = 'sm_qpages_v1::' + proxyUrl.replace(/[?&]retry=\d+/, '');
+        const ck = 'sm_qpages_v2::' + proxyUrl.replace(/[?&]retry=\d+/, '');
         try { const c = JSON.parse(localStorage.getItem(ck) || 'null'); if (c && c.n === pdf.numPages && Array.isArray(c.p)) return c.p; } catch (e) {}
         const statusEl = box.querySelector('.pdfjs-status');
         const START = /문항\s*및\s*제시문|문항\s*및\s*자료|문제\s*및\s*제시문|논술\s*문제지|제시문\s*및\s*문항/;
@@ -9396,6 +9396,7 @@
           if (statusEl && (p === 1 || p % 5 === 0)) statusEl.textContent = `문제·제시문 쪽 찾는 중 (${p}/${pdf.numPages})...`;
           let t = '';
           try { const tc = await (await pdf.getPage(p)).getTextContent(); t = tc.items.map(it => it.str).join(' '); } catch (e) {}
+          if (p === Math.min(pdf.numPages, 17)) box._qsample = t.replace(/\s+/g, ' ');
           if (t.replace(/\s+/g, '').length > 30) anyText = true;
           if (/일반\s*정보|문항\s*카드/.test(t)) {
             cardInfo = t;
@@ -9418,7 +9419,11 @@
           }
         }
         const res = (anyText && out.length) ? out : [];
-        try { localStorage.setItem(ck, JSON.stringify({ n: pdf.numPages, p: res })); } catch (e) {}
+        if (/[?&]qdebug=1/.test(location.search)) { // 점검용: 주소에 ?qdebug=1 을 붙이면 찾은 결과를 상태 줄에 보여 줌
+          box._qdebug = `글자 있음:${anyText} 찾은 쪽:${out.join(',') || '없음'} 샘플:${(box._qsample || '').slice(0, 160)}`;
+        } else if (res.length || !anyText) {
+          try { localStorage.setItem(ck, JSON.stringify({ n: pdf.numPages, p: res })); } catch (e) {}
+        }
         return res;
       }
       // '문제·제시문만 / 전체 보기' 바꾸기 버튼
@@ -14622,7 +14627,7 @@
   </script>
 <script>
 (function(){
-  var CLIENT_APP_VERSION = 'v217'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
+  var CLIENT_APP_VERSION = 'v218'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
   try { window.__SM_APP_VERSION = CLIENT_APP_VERSION; } catch (e) {}
   var reloaded = false;
   // 새 버전은 버튼 없이 저절로 바꿈 (사용자 요청 2026-12-13). 단, 작성 중에는 절대 새로고침하지 않음 (사용자 요청 2026-12-12).
