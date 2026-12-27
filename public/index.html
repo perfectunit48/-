@@ -9407,7 +9407,14 @@
         // 수학·과학 낱말이 많은 쪽(수리형 문항카드는 계열 칸이 글자로 안 잡히는 일이 많아 내용으로 판단)
         const MATHG = /함수|좌표|곡선|접선|미분|적분|수열|극한|방정식|부등식|넓이|부피|벡터|행렬|이차|삼각형|직선|원의|점P|점Q|f\(x\)|log|sin|cos|lim|∫|√|질량|이온|반응식|효소|유전자|에너지|중력|타원|포물선|평균변화율|자연수|확률|기댓값|분산|표준편차|≤|≥/g;
         const mathPage = (t) => new Set(t.match(MATHG) || []).size >= 3; // 한 쪽에 수학·과학 낱말이 3가지 이상
-        const mathy = (t) => /수리형|수리논술|자연계/.test(t) && !/언어형|인문계/.test(t) || ((t.match(MATHG) || []).length >= 4 && !/언어형|인문계열/.test(t));
+        // 문항카드 머리(일반정보~문항 및 제시문 앞)의 과목명으로 먼저 판단, 없으면 본문의 수학·과학 낱말 가짓수로
+        const HUMH = /국어|사회|윤리|도덕|문학|독서|화법|언어형|인문/;
+        const mathy = (t, st) => {
+          const hdr = st > 0 ? t.slice(0, st) : t.slice(0, 400);
+          if (/수리형|수리논술|수학|미적분|확률과통계|기하|물리|화학|생명과학|지구과학/.test(hdr) && !HUMH.test(hdr)) return true;
+          if (HUMH.test(hdr)) return false;
+          return new Set(t.match(MATHG) || []).size >= 4 && !/언어형|인문계열/.test(t);
+        };
         const info = [];
         let anyText = false;
         for (let p = 1; p <= pdf.numPages; p++) {
@@ -9447,7 +9454,7 @@
         });
         // 2) 문항카드의 '문항 및 제시문' 부분
         const fromCard = [];
-        let inQ = false, skipCard = false, lastCard = -9;
+        let inQ = false, skipCard = false, lastCard = -9; const skipWhy = [];
         info.forEach(x => {
           if (x.cardInfo) {
             lastCard = x.p;
@@ -9455,14 +9462,16 @@
             const tickE = /[■☑✔✓◼▣☒●◉]논술/.test(x.tt), tickI = /[■☑✔✓◼▣☒●◉]면접/.test(x.tt);
             const interview = (tickI && !tickE) || (/면접/.test(x.tt) && !/논술/.test(x.tt));
             const otherTrack = (/계열적합|학교추천|학업우수|활동우수|면접형|추천형|기회균형|학생부종합|특기자|재외국민/.test(x.tt) && !/논술전형|논술우수/.test(x.tt)) || (/전형/.test(x.tt) && !/논술/.test(x.tt));
-            skipCard = isNatural(x.tt) || mathy(x.tt) || interview || otherTrack;
+            const why = isNatural(x.tt) ? 'N' : mathy(x.tt, x.start) ? 'M' : interview ? 'I' : otherTrack ? 'O' : '';
+            skipCard = !!why;
+            if (why) skipWhy.push(x.p + why);
           }
           // '문항 및 제시문' 제목은 문항카드 첫 쪽 바로 뒤(2쪽 안)에 있을 때만 믿음(보고서 본문에 같은 말이 나와도 무시)
           if (x.start >= 0 && x.p - lastCard <= 2) { if (!skipCard) fromCard.push(x.p); inQ = x.end < 0 || x.end < x.start; return; }
           if (inQ) {
             // 한 문항카드에 언어·수리 문제가 같이 있으면 수리 쪽은 뺌
             // (가)(나) 같은 제시문 표시가 있는 쪽은 과학 낱말이 있어도 인문 제시문으로 봄
-            const hangulMark = /\([가-하]\)|\[[가-하]\]|<[가-하]>|〈[가-하]〉|［[가-하]］/.test(x.tt);
+            const hangulMark = /\([가-하]\)|\[[가-하]\]|<[가-하]>|〈[가-하]〉|［[가-하]］|<제시문\d|〈제시문\d|\[제시문\d/.test(x.tt) && !/f\(x\)|lim|∫|미분|적분|접선/.test(x.tt);
             if (!skipCard && !(x.end >= 0 && x.end < 40) && (hangulMark || !mathPage(x.tt))) fromCard.push(x.p);
             if (x.end >= 0) inQ = false;
           }
@@ -9485,7 +9494,7 @@
         const out = Array.from(new Set(pick)).sort((a, b) => a - b);
         const res = (anyText && out.length) ? out : [];
         if (dbg) {
-          box._qdebug = `시험지:${fromPaper.join(',') || '-'} 카드:${fromCard.join(',') || '-'} 추정:${fromGuess.join(',') || '-'} | ` +
+          box._qdebug = `시험지:${fromPaper.join(',') || '-'} 카드:${fromCard.join(',') || '-'} 추정:${fromGuess.join(',') || '-'} 뺀카드:${skipWhy.join(',') || '-'} | ` +
             info.filter(x => x.paper || x.q || x.start >= 0 || x.cardInfo).map(x => `${x.p}${x.paper ? 'H' : ''}${x.q ? 'Q' : ''}${x.pass ? 'P' : ''}${x.start >= 0 ? 'S' : ''}${x.end >= 0 ? 'E' : ''}${x.cardInfo ? 'C' : ''}`).join(' ').slice(0, 400);
           if (dbg2) box._qdebug += ' || ' + info.filter(x => x.cardInfo || x.start >= 0 || out.includes(x.p)).map(x => { const i = x.tt.search(/일반정보/); return `#${x.p}:` + (i >= 0 ? x.tt.slice(i, i + 110) : x.tt.slice(0, 50)); }).join(' ').slice(0, 12000);
         } else if (res.length || !anyText) {
@@ -14694,7 +14703,7 @@
   </script>
 <script>
 (function(){
-  var CLIENT_APP_VERSION = 'v227'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
+  var CLIENT_APP_VERSION = 'v228'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
   try { window.__SM_APP_VERSION = CLIENT_APP_VERSION; } catch (e) {}
   var reloaded = false;
   // 새 버전은 버튼 없이 저절로 바꿈 (사용자 요청 2026-12-13). 단, 작성 중에는 절대 새로고침하지 않음 (사용자 요청 2026-12-12).
