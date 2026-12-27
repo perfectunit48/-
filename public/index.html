@@ -9422,7 +9422,9 @@
           if (isNatural(txt)) return;
           if (/면접|지원자의|지원자가|구술/.test(txt) && !/논술고사|논술시험/.test(txt)) return; // 면접 문제지는 뺌
           if (pages.some(k => info[k - 1].end >= 0 && info[k - 1].end < 40)) return;
-          fromPaper.push(...pages);
+          // 한 시험지 안에 수리(수학) 문제 쪽이 섞여 있으면 그 쪽만 뺌: 제시문 표시는 없고 수학 낱말이 있는 쪽
+          const MATH = /함수|좌표|곡선|접선|미분|적분|수열|극한|방정식|부등식|그래프|넓이|부피|확률|실수|자연수|정수|벡터|행렬|이차|삼각형|원의|점P|점Q|f\(x\)|log|sin|cos|lim|∫|√|≤|≥/;
+          fromPaper.push(...pages.filter(k => { const y = info[k - 1]; return y.pass || !MATH.test(y.tt); }));
         });
         // 2) 문항카드의 '문항 및 제시문' 부분
         const fromCard = [];
@@ -14667,7 +14669,7 @@
   </script>
 <script>
 (function(){
-  var CLIENT_APP_VERSION = 'v220'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
+  var CLIENT_APP_VERSION = 'v221'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
   try { window.__SM_APP_VERSION = CLIENT_APP_VERSION; } catch (e) {}
   var reloaded = false;
   // 새 버전은 버튼 없이 저절로 바꿈 (사용자 요청 2026-12-13). 단, 작성 중에는 절대 새로고침하지 않음 (사용자 요청 2026-12-12).
