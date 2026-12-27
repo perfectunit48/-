@@ -9460,7 +9460,9 @@
           if (x.start >= 0 && x.p - lastCard <= 2) { if (!skipCard) fromCard.push(x.p); inQ = x.end < 0 || x.end < x.start; return; }
           if (inQ) {
             // 한 문항카드에 언어·수리 문제가 같이 있으면 수리 쪽은 뺌
-            if (!skipCard && !(x.end >= 0 && x.end < 40) && !mathPage(x.tt)) fromCard.push(x.p);
+            // (가)(나) 같은 제시문 표시가 있는 쪽은 과학 낱말이 있어도 인문 제시문으로 봄
+            const hangulMark = /\([가-하]\)|\[[가-하]\]|<[가-하]>|〈[가-하]〉|［[가-하]］/.test(x.tt);
+            if (!skipCard && !(x.end >= 0 && x.end < 40) && (hangulMark || !mathPage(x.tt))) fromCard.push(x.p);
             if (x.end >= 0) inQ = false;
           }
         });
@@ -14691,7 +14693,7 @@
   </script>
 <script>
 (function(){
-  var CLIENT_APP_VERSION = 'v225'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
+  var CLIENT_APP_VERSION = 'v226'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
   try { window.__SM_APP_VERSION = CLIENT_APP_VERSION; } catch (e) {}
   var reloaded = false;
   // 새 버전은 버튼 없이 저절로 바꿈 (사용자 요청 2026-12-13). 단, 작성 중에는 절대 새로고침하지 않음 (사용자 요청 2026-12-12).
