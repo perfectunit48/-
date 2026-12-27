@@ -9407,6 +9407,7 @@
         box._qsess = null;
         for (const k in FIXED_QPAGES) if (decUrl.includes(k)) { box._qsess = FIXED_QSESS[k] || null; return FIXED_QPAGES[k].filter(n => n <= pdf.numPages); }
         const ck = 'sm_qpages_v4::' + proxyUrl.replace(/[?&]retry=\d+/, '');
+        if (box._qmemo && box._qmemo.k === ck && box._qmemo.n === pdf.numPages) { box._qsess = box._qmemo.s; return box._qmemo.p; } // 회차 버튼을 바꿀 때 다시 찾지 않게
         const dbg = /[?&]qdebug=[12]/.test(location.search), dbg2 = /[?&]qdebug=2/.test(location.search);
         if (!dbg) { try { const c = JSON.parse(localStorage.getItem(ck) || 'null'); if (c && c.n === pdf.numPages && Array.isArray(c.p)) { box._qsess = Array.isArray(c.s) ? c.s : null; return c.p; } } catch (e) {} }
         const statusEl = box.querySelector('.pdfjs-status');
@@ -9424,8 +9425,7 @@
         const mathPage = (t) => new Set(t.match(MATHG) || []).size >= 3; // 한 쪽에 수학·과학 낱말이 3가지 이상
         // 문항카드 머리(일반정보~문항 및 제시문 앞)의 과목명으로 먼저 판단, 없으면 본문의 수학·과학 낱말 가짓수로
         const HUMH = /국어|사회|윤리|도덕|문학|독서|화법|언어형|인문/;
-        const mathy = (t, st) => {
-          const hdr = st > 0 ? t.slice(0, st) : t.slice(0, 400);
+        const mathy = (t, hdr) => {
           if (/수리형|수리논술|수학|미적분|확률과통계|기하|물리|화학|생명과학|지구과학/.test(hdr) && !HUMH.test(hdr)) return true;
           if (HUMH.test(hdr)) return false;
           return new Set(t.match(MATHG) || []).size >= 4 && !/언어형|인문계열/.test(t);
@@ -9438,6 +9438,7 @@
           if ((m = h.match(/([1-4])교시/))) return `${m[1]}교시`;
           if ((m = h.match(/([1-4])회차/))) return `${m[1]}회차`;
           if ((m = h.match(/(오전|오후)/))) return m[1];
+          if ((m = h.match(/(인문사회|경영경제|인문|사회|상경|경상|어문)계열/))) return `${m[1]}계열`;
           return '';
         };
         const sessOf = {};
@@ -9493,8 +9494,11 @@
             const otherTrack = (/계열적합|학교추천|학업우수|활동우수|면접형|추천형|기회균형|학생부종합|특기자|재외국민/.test(x.tt) && !/논술전형|논술우수/.test(x.tt)) || (/전형/.test(x.tt) && !/논술/.test(x.tt));
             // 계열 판단은 카드 머리(과목명 표)에서만: 제시문 속 '자연(' 같은 말에 속지 않게
             let hdr0 = x.start > 30 ? x.tt.slice(0, x.start) : x.tt;
+            // '문항 및 제시문'이 카드 맨 앞에 오고 계열 표가 뒤에 있는 쪽(중앙대 등): 계열 칸부터 읽음
+            const kx = x.tt.indexOf('해당대학의계열');
+            if (x.start >= 0 && x.start <= 30 && kx > x.start) hdr0 = x.tt.slice(kx, kx + 200);
             const kc = hdr0.indexOf('핵심개념'); if (kc > 30) hdr0 = hdr0.slice(0, kc); // 핵심 개념 낱말(예: 자연)은 계열 판단에서 뺌
-            const why = isNatural(hdr0) ? 'N' : mathy(x.tt, x.start) ? 'M' : interview ? 'I' : otherTrack ? 'O' : '';
+            const why = isNatural(hdr0) ? 'N' : mathy(x.tt, hdr0) ? 'M' : interview ? 'I' : otherTrack ? 'O' : '';
             skipCard = !!why;
             if (why) skipWhy.push(x.p + why);
             curSess = sessLabel(hdr0);
@@ -9539,6 +9543,7 @@
           g.pages.push(n);
         });
         box._qsess = (sess.length >= 2 && sess.length <= 8) ? sess : null;
+        box._qmemo = { k: ck, n: pdf.numPages, p: res, s: box._qsess };
         if (dbg) {
           box._qdebug = `회차:${(box._qsess || []).map(x => x.label + '=' + x.pages.join('.')).join(';') || '-'} 시험지:${fromPaper.join(',') || '-'} 카드:${fromCard.join(',') || '-'} 추정:${fromGuess.join(',') || '-'} 뺀카드:${skipWhy.join(',') || '-'} | ` +
             info.filter(x => x.paper || x.q || x.start >= 0 || x.cardInfo).map(x => `${x.p}${x.paper ? 'H' : ''}${x.q ? 'Q' : ''}${x.pass ? 'P' : ''}${x.start >= 0 ? 'S' : ''}${x.end >= 0 ? 'E' : ''}${x.cardInfo ? 'C' : ''}`).join(' ').slice(0, 400);
@@ -14794,7 +14799,7 @@
   </script>
 <script>
 (function(){
-  var CLIENT_APP_VERSION = 'v231'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
+  var CLIENT_APP_VERSION = 'v232'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
   try { window.__SM_APP_VERSION = CLIENT_APP_VERSION; } catch (e) {}
   var reloaded = false;
   // 새 버전은 버튼 없이 저절로 바꿈 (사용자 요청 2026-12-13). 단, 작성 중에는 절대 새로고침하지 않음 (사용자 요청 2026-12-12).
