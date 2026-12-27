@@ -9406,7 +9406,7 @@
         };
         box._qsess = null;
         for (const k in FIXED_QPAGES) if (decUrl.includes(k)) { box._qsess = FIXED_QSESS[k] || null; return FIXED_QPAGES[k].filter(n => n <= pdf.numPages); }
-        const ck = 'sm_qpages_v8::' + proxyUrl.replace(/[?&]retry=\d+/, '');
+        const ck = 'sm_qpages_v9::' + proxyUrl.replace(/[?&]retry=\d+/, '');
         if (box._qmemo && box._qmemo.k === ck && box._qmemo.n === pdf.numPages) { box._qsess = box._qmemo.s; return box._qmemo.p; } // 회차 버튼을 바꿀 때 다시 찾지 않게
         const dbg = /[?&]qdebug=[12]/.test(location.search), dbg2 = /[?&]qdebug=2/.test(location.search);
         if (!dbg) { try { const c = JSON.parse(localStorage.getItem(ck) || 'null'); if (c && c.n === pdf.numPages && Array.isArray(c.p)) { box._qsess = Array.isArray(c.s) ? c.s : null; return c.p; } } catch (e) {} }
@@ -9525,8 +9525,8 @@
         // 문제에서 부른 제시문 기호([가]~[바])가 고른 쪽에 제시문으로 다 나오지 않으면, 빠진 기호가 있는 바로 다음 쪽을 붙임(최대 2쪽)
         {
           const LET = '가나다라마바사아자차카타파하';
-          const MK = /\[([가나다라마바사아자차카타파하])\]|\(([가나다라마바사아자차카타파하])\)|<([가나다라마바사아자차카타파하])>|〈([가나다라마바사아자차카타파하])〉|［([가나다라마바사아자차카타파하])］/g;
-          const marks = (t) => { const r = []; let m; MK.lastIndex = 0; while ((m = MK.exec(t))) r.push(m[1] || m[2] || m[3] || m[4] || m[5]); return r; };
+          const MK = /\[([가나다라마바사아자차카타파하])\]|\(([가나다라마바사아자차카타파하])\)|<([가나다라마바사아자차카타파하])>|〈([가나다라마바사아자차카타파하])〉|［([가나다라마바사아자차카타파하])］|([가나다라마바사아자차카타파하])\(\)/g; // 마지막은 글자 층에서 '(다)'가 '다()'로 잡히는 보고서(홍익 2022)
+          const marks = (t) => { const r = []; let m; MK.lastIndex = 0; while ((m = MK.exec(t))) r.push(m[1] || m[2] || m[3] || m[4] || m[5] || m[6]); return r; };
           const count = (arr) => arr.reduce((o, L) => (o[L] = (o[L] || 0) + 1, o), {});
           cardRuns.forEach(run => {
             const first = info[run[0] - 1];
@@ -14850,7 +14850,7 @@
   </script>
 <script>
 (function(){
-  var CLIENT_APP_VERSION = 'v244'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
+  var CLIENT_APP_VERSION = 'v245'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
   try { window.__SM_APP_VERSION = CLIENT_APP_VERSION; } catch (e) {}
   var reloaded = false;
   // 새 버전은 버튼 없이 저절로 바꿈 (사용자 요청 2026-12-13). 단, 작성 중에는 절대 새로고침하지 않음 (사용자 요청 2026-12-12).
