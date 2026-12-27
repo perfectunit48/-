@@ -9406,7 +9406,7 @@
         };
         box._qsess = null;
         for (const k in FIXED_QPAGES) if (decUrl.includes(k)) { box._qsess = FIXED_QSESS[k] || null; return FIXED_QPAGES[k].filter(n => n <= pdf.numPages); }
-        const ck = 'sm_qpages_v4::' + proxyUrl.replace(/[?&]retry=\d+/, '');
+        const ck = 'sm_qpages_v5::' + proxyUrl.replace(/[?&]retry=\d+/, '');
         if (box._qmemo && box._qmemo.k === ck && box._qmemo.n === pdf.numPages) { box._qsess = box._qmemo.s; return box._qmemo.p; } // 회차 버튼을 바꿀 때 다시 찾지 않게
         const dbg = /[?&]qdebug=[12]/.test(location.search), dbg2 = /[?&]qdebug=2/.test(location.search);
         if (!dbg) { try { const c = JSON.parse(localStorage.getItem(ck) || 'null'); if (c && c.n === pdf.numPages && Array.isArray(c.p)) { box._qsess = Array.isArray(c.s) ? c.s : null; return c.p; } } catch (e) {} }
@@ -9489,7 +9489,7 @@
         });
         // 2) 문항카드의 '문항 및 제시문' 부분
         const fromCard = [];
-        let inQ = false, skipCard = false, lastCard = -9, curSess = ''; const skipWhy = []; const cardSess = {};
+        let inQ = false, skipCard = false, lastCard = -9, curSess = ''; const skipWhy = []; const cardSess = {}; const cardRuns = []; let curRun = null; const addedCont = [];
         info.forEach(x => {
           if (x.cardInfo) {
             lastCard = x.p;
@@ -9509,15 +9509,41 @@
             curSess = sessLabel(hdr0);
           }
           // '문항 및 제시문' 제목은 문항카드 첫 쪽 바로 뒤(2쪽 안)에 있을 때만 믿음(보고서 본문에 같은 말이 나와도 무시)
-          if (x.start >= 0 && x.p - lastCard <= 2) { if (!skipCard) { fromCard.push(x.p); cardSess[x.p] = curSess; } inQ = x.end < 0 || x.end < x.start; return; }
+          if (x.start >= 0 && x.p - lastCard <= 2) { if (!skipCard) { fromCard.push(x.p); cardSess[x.p] = curSess; cardRuns.push(curRun = [x.p]); } else curRun = null; inQ = x.end < 0 || x.end < x.start; return; }
           if (inQ) {
             // 한 문항카드에 언어·수리 문제가 같이 있으면 수리 쪽은 뺌
             // (가)(나) 같은 제시문 표시가 있는 쪽은 과학 낱말이 있어도 인문 제시문으로 봄
             const hangulMark = /\([가-하]\)|\[[가-하]\]|<[가-하]>|〈[가-하]〉|［[가-하]］|<제시문\d|〈제시문\d|\[제시문\d/.test(x.tt) && !/f\(x\)|lim|∫|미분|적분|접선/.test(x.tt);
-            if (!skipCard && !(x.end >= 0 && x.end < 40) && (hangulMark || !mathPage(x.tt))) { fromCard.push(x.p); cardSess[x.p] = curSess; }
+            if (!skipCard && !(x.end >= 0 && x.end < 40) && (hangulMark || !mathPage(x.tt))) { fromCard.push(x.p); cardSess[x.p] = curSess; if (curRun) curRun.push(x.p); }
             if (x.end >= 0) inQ = false;
           }
         });
+        // 2-1) 제시문이 다음 쪽으로 넘어갔는데 그 쪽 글자 순서상 '출제의도'가 앞에 잡혀 빠지는 경우(서강 2023 인문 1차 2번: [라]~[바]가 다음 쪽)
+        // 문제에서 부른 제시문 기호([가]~[바])가 고른 쪽에 제시문으로 다 나오지 않으면, 빠진 기호가 있는 바로 다음 쪽을 붙임(최대 2쪽)
+        {
+          const LET = '가나다라마바사아자차카타파하';
+          const MK = /\[([가나다라마바사아자차카타파하])\]|\(([가나다라마바사아자차카타파하])\)|<([가나다라마바사아자차카타파하])>|〈([가나다라마바사아자차카타파하])〉|［([가나다라마바사아자차카타파하])］/g;
+          const marks = (t) => { const r = []; let m; MK.lastIndex = 0; while ((m = MK.exec(t))) r.push(m[1] || m[2] || m[3] || m[4] || m[5]); return r; };
+          const count = (arr) => arr.reduce((o, L) => (o[L] = (o[L] || 0) + 1, o), {});
+          cardRuns.forEach(run => {
+            const first = info[run[0] - 1];
+            const after = marks(first.tt.slice(Math.max(0, first.start)));
+            // 문제 부분: 기호가 처음 되풀이되기 전까지(되풀이가 없으면 문제가 기호를 안 부른 것으로 보고 건너뜀)
+            const seen = new Set(); let qEnd = -1;
+            for (let i = 0; i < after.length; i++) { if (seen.has(after[i])) { qEnd = i; break; } seen.add(after[i]); }
+            if (qEnd < 1) return;
+            const qc = count(after.slice(0, qEnd));
+            const maxL = Math.max(...Object.keys(qc).map(L => LET.indexOf(L)));
+            for (let n = 0; n < 2; n++) {
+              const rc = count(marks(run.map(k => info[k - 1].tt).join('')));
+              const missing = [...LET.slice(0, maxL + 1)].filter(L => (rc[L] || 0) <= (qc[L] || 0));
+              if (!missing.length) break;
+              const nx = run[run.length - 1] + 1, y = info[nx - 1];
+              if (!y || y.cardInfo || fromCard.includes(nx) || !marks(y.tt).includes(missing[0])) break;
+              fromCard.push(nx); cardSess[nx] = cardSess[run[0]]; run.push(nx); addedCont.push(nx);
+            }
+          });
+        }
         // 3) 위 둘 다 없으면: 문제(…하시오, 점수)와 제시문이 함께 있고 해설이 아닌 쪽 + 그 앞의 제시문 쪽
         const fromGuess = [];
         if (!fromPaper.length && !fromCard.length) {
@@ -9556,7 +9582,7 @@
         box._qsess = (sess.length >= 2 && sess.length <= 8) ? sess : null;
         box._qmemo = { k: ck, n: pdf.numPages, p: res, s: box._qsess };
         if (dbg) {
-          box._qdebug = `회차:${(box._qsess || []).map(x => x.label + '=' + x.pages.join('.')).join(';') || '-'} 시험지:${fromPaper.join(',') || '-'} 카드:${fromCard.join(',') || '-'} 추정:${fromGuess.join(',') || '-'} 뺀카드:${skipWhy.join(',') || '-'} | ` +
+          box._qdebug = `회차:${(box._qsess || []).map(x => x.label + '=' + x.pages.join('.')).join(';') || '-'} 시험지:${fromPaper.join(',') || '-'} 카드:${fromCard.join(',') || '-'} 추정:${fromGuess.join(',') || '-'} 이어붙임:${addedCont.join(',') || '-'} 뺀카드:${skipWhy.join(',') || '-'} | ` +
             info.filter(x => x.paper || x.q || x.start >= 0 || x.cardInfo).map(x => `${x.p}${x.paper ? 'H' : ''}${x.q ? 'Q' : ''}${x.pass ? 'P' : ''}${x.start >= 0 ? 'S' : ''}${x.end >= 0 ? 'E' : ''}${x.cardInfo ? 'C' : ''}`).join(' ').slice(0, 400);
           if (dbg2) box._qdebug += ' || ' + info.filter(x => x.cardInfo || x.start >= 0 || out.includes(x.p)).map(x => { const i = x.tt.search(/일반정보/); const kx = x.tt.indexOf('해당대학의계열'); return `#${x.p}${x.cardInfo ? 'C' : ''}s${x.start}:` + (i >= 0 ? x.tt.slice(i, i + 110) : x.tt.slice(0, 50)) + (kx >= 0 ? ' [계열]' + x.tt.slice(kx, kx + 120) : ''); }).join(' ').slice(0, 14000);
           if (dbg2) box._qdebug += ' || 뒤쪽: ' + info.filter(x => out.includes(x.p - 1) && !out.includes(x.p)).map(x => `#${x.p} e${x.end} m${new Set(x.tt.match(MATHS) || []).size} L${x.len}:` + x.tt.slice(0, 70)).join(' ').slice(0, 4000);
@@ -14811,7 +14837,7 @@
   </script>
 <script>
 (function(){
-  var CLIENT_APP_VERSION = 'v239'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
+  var CLIENT_APP_VERSION = 'v240'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
   try { window.__SM_APP_VERSION = CLIENT_APP_VERSION; } catch (e) {}
   var reloaded = false;
   // 새 버전은 버튼 없이 저절로 바꿈 (사용자 요청 2026-12-13). 단, 작성 중에는 절대 새로고침하지 않음 (사용자 요청 2026-12-12).
