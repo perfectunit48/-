@@ -9406,7 +9406,7 @@
         };
         box._qsess = null;
         for (const k in FIXED_QPAGES) if (decUrl.includes(k)) { box._qsess = FIXED_QSESS[k] || null; return FIXED_QPAGES[k].filter(n => n <= pdf.numPages); }
-        const ck = 'sm_qpages_v6::' + proxyUrl.replace(/[?&]retry=\d+/, '');
+        const ck = 'sm_qpages_v7::' + proxyUrl.replace(/[?&]retry=\d+/, '');
         if (box._qmemo && box._qmemo.k === ck && box._qmemo.n === pdf.numPages) { box._qsess = box._qmemo.s; return box._qmemo.p; } // 회차 버튼을 바꿀 때 다시 찾지 않게
         const dbg = /[?&]qdebug=[12]/.test(location.search), dbg2 = /[?&]qdebug=2/.test(location.search);
         if (!dbg) { try { const c = JSON.parse(localStorage.getItem(ck) || 'null'); if (c && c.n === pdf.numPages && Array.isArray(c.p)) { box._qsess = Array.isArray(c.s) ? c.s : null; return c.p; } } catch (e) {} }
@@ -9454,7 +9454,7 @@
           try { const tc = await (await pdf.getPage(p)).getTextContent(); t = tc.items.map(it => it.str).join(''); } catch (e) {}
           const tt = t.replace(/\s+/g, '');
           if (tt.length > 30) anyText = true;
-          info.push({ p, tt, len: tt.length, start: tt.search(START), end: tt.search(END), paper: PAPER.test(tt), q: QWORD.test(tt), pass: PASS.test(tt), cardInfo: /일반정보/.test(tt) && /전형명|문항번호|출제범위/.test(tt) });
+          info.push({ p, tt, len: tt.length, start: tt.search(START), end: tt.search(END), paper: PAPER.test(tt), q: QWORD.test(tt), pass: PASS.test(tt), cardInfo: /일반정보/.test(tt) && !/일반정보중출제범위/.test(tt) && /전형명|문항번호|출제범위/.test(tt) }); // '일반정보 중 출제범위 항목과 일치' 같은 작성 안내 문구는 카드가 아님(건국 2022)
         }
         // 해설·채점 쪽이 하나도 없는 짧은 PDF는 시험 문제지 자체: 고르지 않고 전부 보여 줌(건국 2023 등 2쪽 문제지)
         if (anyText && pdf.numPages <= 12 && !info.some(x => x.end >= 0)) { box._qsess = null; if (dbg) box._qdebug = '문제지 전체(해설 쪽 없음)'; return []; }
@@ -9546,6 +9546,16 @@
             }
           });
         }
+        // 2-2) 한 문항카드 안에서 앞뒤 쪽은 골랐는데 가운데 한 쪽만 빠진 경우(수식이 섞인 제시문 끝 쪽 등, 건국 2022 인문사회Ⅱ) 그 쪽도 넣음
+        cardRuns.forEach(run => {
+          run.sort((a, b) => a - b);
+          for (let i = 0; i + 1 < run.length; i++) {
+            if (run[i + 1] - run[i] !== 2) continue;
+            const g = run[i] + 1, y = info[g - 1];
+            if (!y || y.cardInfo || fromCard.includes(g) || (y.end >= 0 && y.end < 40)) continue;
+            fromCard.push(g); cardSess[g] = cardSess[run[i]]; addedCont.push(g);
+          }
+        });
         // 3) 위 둘 다 없으면: 문제(…하시오, 점수)와 제시문이 함께 있고 해설이 아닌 쪽 + 그 앞의 제시문 쪽
         const fromGuess = [];
         if (!fromPaper.length && !fromCard.length) {
@@ -14839,7 +14849,7 @@
   </script>
 <script>
 (function(){
-  var CLIENT_APP_VERSION = 'v242'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
+  var CLIENT_APP_VERSION = 'v243'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
   try { window.__SM_APP_VERSION = CLIENT_APP_VERSION; } catch (e) {}
   var reloaded = false;
   // 새 버전은 버튼 없이 저절로 바꿈 (사용자 요청 2026-12-13). 단, 작성 중에는 절대 새로고침하지 않음 (사용자 요청 2026-12-12).
