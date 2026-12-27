@@ -9376,51 +9376,85 @@
           if (!(await drawPage(pageList[i], dpr * SHARP * pinch, imgs[i]))) return;
         }
         canvas.width = canvas.height = 0; // 캔버스 메모리 비움
-        statusEl.textContent = ((onlyQ && total < pdf.numPages) ? `문제·제시문 ${total}쪽 · 고해상도로 표시됨` : `총 ${total}페이지 · 고해상도로 표시됨`) + (box._qdebug ? ' | ' + box._qdebug : '');
+        statusEl.textContent = (onlyQ && total < pdf.numPages) ? `문제·제시문 ${total}쪽 · 고해상도로 표시됨` : `총 ${total}페이지 · 고해상도로 표시됨`;
+        if (box._qdebug) { const d = document.createElement('span'); d.style.cssText = 'position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap'; d.textContent = ' 점검 ' + box._qdebug; statusEl.appendChild(d); } // 점검용 글은 화면에 안 보이게
       }
 
       // 보고서 안의 문항카드에서 '문항 및 제시문' 부분이 있는 쪽만 찾음. 자연계열(과학·수학만)·면접 문항은 뺌.
       // 글자가 없는(스캔) PDF이거나 찾은 쪽이 없으면 빈 목록 → 전체를 보여 줌. 찾은 결과는 이 기기에 기억(다시 찾지 않게).
       async function pdfFindQuestionPages(box, pdf, proxyUrl, cancelled) {
-        const ck = 'sm_qpages_v2::' + proxyUrl.replace(/[?&]retry=\d+/, '');
-        try { const c = JSON.parse(localStorage.getItem(ck) || 'null'); if (c && c.n === pdf.numPages && Array.isArray(c.p)) return c.p; } catch (e) {}
+        const ck = 'sm_qpages_v3::' + proxyUrl.replace(/[?&]retry=\d+/, '');
+        const dbg = /[?&]qdebug=1/.test(location.search);
+        if (!dbg) { try { const c = JSON.parse(localStorage.getItem(ck) || 'null'); if (c && c.n === pdf.numPages && Array.isArray(c.p)) return c.p; } catch (e) {} }
         const statusEl = box.querySelector('.pdfjs-status');
-        const START = /문항\s*및\s*제시문|문항\s*및\s*자료|문제\s*및\s*제시문|논술\s*문제지|제시문\s*및\s*문항/;
-        const END = /출제\s*의도|출제\s*근거|문항\s*해설|채점\s*기준|예시\s*답안|평가\s*기준/;
-        const SCI = /물리학|화학|생명\s*과학|지구\s*과학|미적분|기하|확률과\s*통계|수학\s*Ⅰ|수학\s*Ⅱ/;
-        const HUM = /국어|문학|독서|화법|언어와\s*매체|사회|윤리|도덕|역사|정치|경제|지리|철학|사회\s*문화|인문/;
-        const out = [];
-        let inQ = false, skipCard = false, cardInfo = '', anyText = false;
+        // 글자 사이 띄어쓰기가 제각각이라 공백을 모두 지우고 비교
+        const START = /문항및제시문|문항및자료|문제및제시문|제시문및문항|논술문제지/;
+        const END = /출제의도|출제근거|문항해설|채점기준|예시답안|평가기준|모범답안|답안사례|우수답안|채점요소/;
+        const PAPER = /전체\d+쪽중\d+쪽|\d+쪽중\d+쪽|수험번호|문제지|답안작성|답안지에|유의사항|감독관/;
+        const QWORD = /하시오|하라\.|논술하시오|서술하시오|설명하시오|\(\d+점\)|\[\d+점\]|\d+점\)|【문제\d|\[문제\d|논제\d|문제\d/;
+        const PASS = /\[[가-하]\]|\([가-하]\)|<[가-하]>|〈[가-하]〉|［[가-하]］|제시문/;
+        const SCI = /물리학|화학|생명과학|지구과학|미적분|기하|확률과통계|수학Ⅰ|수학Ⅱ/;
+        const HUM = /국어|문학|독서|화법|언어와매체|사회|윤리|도덕|역사|정치|경제|지리|철학|인문/;
+        const NAT = /자연계열|의과대학|의학계열|의예|의학부|자연\(|수리논술/;
+        const info = [];
+        let anyText = false;
         for (let p = 1; p <= pdf.numPages; p++) {
           if (cancelled()) return [];
           if (statusEl && (p === 1 || p % 5 === 0)) statusEl.textContent = `문제·제시문 쪽 찾는 중 (${p}/${pdf.numPages})...`;
           let t = '';
-          try { const tc = await (await pdf.getPage(p)).getTextContent(); t = tc.items.map(it => it.str).join(' '); } catch (e) {}
-          if (p === Math.min(pdf.numPages, 17)) box._qsample = t.replace(/\s+/g, ' ');
-          if (t.replace(/\s+/g, '').length > 30) anyText = true;
-          if (/일반\s*정보|문항\s*카드/.test(t)) {
-            cardInfo = t;
-            // 자연계열·의학 카드, 논술이 아닌 전형(면접·계열적합 등) 카드는 뺌
-            const sci = (SCI.test(t) && !HUM.test(t)) || (/자연\s*계열|의과\s*대학|의학\s*계열|의예/.test(t) && !/인문|사회\s*계열|상경/.test(t));
-            const interview = /면접/.test(t) && !/논술/.test(t);
-            const otherTrack = /전형/.test(t) && !/논술/.test(t);
-            skipCard = sci || interview || otherTrack;
-          }
-          const sm = t.search(START), em = t.search(END);
-          if (sm >= 0) {
-            if (!skipCard) out.push(p);
-            inQ = em < 0 || em < sm; // 같은 쪽에서 문항이 끝나지 않았으면 다음 쪽도
-            continue;
-          }
-          if (inQ) {
-            // 쪽 맨 앞부터 출제 의도가 시작하면(제시문이 앞쪽에서 끝남) 그 쪽은 뺌
-            if (!skipCard && !(em >= 0 && t.slice(0, em).replace(/\s+/g, '').length < 40)) out.push(p);
-            if (em >= 0) inQ = false;
-          }
+          try { const tc = await (await pdf.getPage(p)).getTextContent(); t = tc.items.map(it => it.str).join(''); } catch (e) {}
+          const tt = t.replace(/\s+/g, '');
+          if (tt.length > 30) anyText = true;
+          info.push({ p, tt, len: tt.length, start: tt.search(START), end: tt.search(END), paper: PAPER.test(tt), q: QWORD.test(tt), pass: PASS.test(tt), cardInfo: /일반정보|문항카드/.test(tt) });
         }
+        const isNatural = (tt) => (NAT.test(tt) && !/인문계열|인문사회|사회계열|인문\(|상경/.test(tt)) || (SCI.test(tt) && !HUM.test(tt));
+        // 1) 시험지 쪽(시험지 머리말·수험번호 등이 있고 문제나 제시문이 있는 쪽): 가장 정확하므로 먼저
+        let paper = info.filter(x => x.paper && (x.q || x.pass) && x.end < 0);
+        // 시험지 쪽 사이에 낀 제시문 쪽도 넣고, 자연계열 시험지 묶음은 뺌
+        const groups = [];
+        paper.forEach(x => { const g = groups[groups.length - 1]; if (g && x.p - g[g.length - 1] <= 2) g.push(x.p); else groups.push([x.p]); });
+        let fromPaper = [];
+        groups.forEach(g => {
+          const pages = []; for (let k = g[0]; k <= g[g.length - 1]; k++) pages.push(k);
+          const txt = pages.map(k => info[k - 1].tt).join('');
+          if (isNatural(txt)) return;
+          if (pages.some(k => info[k - 1].end >= 0 && info[k - 1].end < 40)) return;
+          fromPaper.push(...pages);
+        });
+        // 2) 문항카드의 '문항 및 제시문' 부분
+        const fromCard = [];
+        let inQ = false, skipCard = false;
+        info.forEach(x => {
+          if (x.cardInfo) {
+            const interview = /면접/.test(x.tt) && !/논술/.test(x.tt);
+            const otherTrack = /전형/.test(x.tt) && !/논술/.test(x.tt);
+            skipCard = isNatural(x.tt) || interview || otherTrack;
+          }
+          if (x.start >= 0) { if (!skipCard) fromCard.push(x.p); inQ = x.end < 0 || x.end < x.start; return; }
+          if (inQ) {
+            if (!skipCard && !(x.end >= 0 && x.end < 40)) fromCard.push(x.p);
+            if (x.end >= 0) inQ = false;
+          }
+        });
+        // 3) 위 둘 다 없으면: 문제(…하시오, 점수)와 제시문이 함께 있고 해설이 아닌 쪽 + 그 앞의 제시문 쪽
+        const fromGuess = [];
+        if (!fromPaper.length && !fromCard.length) {
+          info.forEach(x => {
+            if (!(x.q && x.pass && x.end < 0) || isNatural(x.tt)) return;
+            for (let k = x.p - 1, n = 0; k >= 1 && n < 4; k--, n++) {
+              const y = info[k - 1];
+              if (y.end >= 0 || y.cardInfo || !y.pass || fromGuess.includes(k)) break;
+              fromGuess.push(k);
+            }
+            fromGuess.push(x.p);
+          });
+        }
+        const pick = fromPaper.length ? fromPaper : (fromCard.length ? fromCard : fromGuess);
+        const out = Array.from(new Set(pick)).sort((a, b) => a - b);
         const res = (anyText && out.length) ? out : [];
-        if (/[?&]qdebug=1/.test(location.search)) { // 점검용: 주소에 ?qdebug=1 을 붙이면 찾은 결과를 상태 줄에 보여 줌
-          box._qdebug = `글자 있음:${anyText} 찾은 쪽:${out.join(',') || '없음'} 샘플:${(box._qsample || '').slice(0, 160)}`;
+        if (dbg) {
+          box._qdebug = `시험지:${fromPaper.join(',') || '-'} 카드:${fromCard.join(',') || '-'} 추정:${fromGuess.join(',') || '-'} | ` +
+            info.filter(x => x.paper || x.q || x.start >= 0 || x.cardInfo).map(x => `${x.p}${x.paper ? 'H' : ''}${x.q ? 'Q' : ''}${x.pass ? 'P' : ''}${x.start >= 0 ? 'S' : ''}${x.end >= 0 ? 'E' : ''}${x.cardInfo ? 'C' : ''}`).join(' ').slice(0, 400);
         } else if (res.length || !anyText) {
           try { localStorage.setItem(ck, JSON.stringify({ n: pdf.numPages, p: res })); } catch (e) {}
         }
@@ -14627,7 +14661,7 @@
   </script>
 <script>
 (function(){
-  var CLIENT_APP_VERSION = 'v218'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
+  var CLIENT_APP_VERSION = 'v219'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
   try { window.__SM_APP_VERSION = CLIENT_APP_VERSION; } catch (e) {}
   var reloaded = false;
   // 새 버전은 버튼 없이 저절로 바꿈 (사용자 요청 2026-12-13). 단, 작성 중에는 절대 새로고침하지 않음 (사용자 요청 2026-12-12).
