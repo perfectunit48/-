@@ -9396,6 +9396,9 @@
         const SCI = /물리학|화학|생명과학|지구과학|미적분|기하|확률과통계|수학Ⅰ|수학Ⅱ/;
         const HUM = /국어|문학|독서|화법|언어와매체|사회|윤리|도덕|역사|정치|경제|지리|철학|인문/;
         const NAT = /자연계열|의과대학|의학계열|의예|의학부|자연\(|수리논술/;
+        // 수학·과학 낱말이 많은 쪽(수리형 문항카드는 계열 칸이 글자로 안 잡히는 일이 많아 내용으로 판단)
+        const MATHG = /함수|좌표|곡선|접선|미분|적분|수열|극한|방정식|부등식|넓이|부피|벡터|행렬|이차|삼각형|직선|원의|점P|점Q|f\(x\)|log|sin|cos|lim|∫|√|질량|이온|반응식|효소|유전자|에너지|중력|타원|포물선|평균변화율|실수|자연수/g;
+        const mathy = (t) => /수리형|수리논술|자연계/.test(t) && !/언어형|인문계/.test(t) || ((t.match(MATHG) || []).length >= 4 && !/언어형|인문계열/.test(t));
         const info = [];
         let anyText = false;
         for (let p = 1; p <= pdf.numPages; p++) {
@@ -9443,7 +9446,7 @@
             const tickE = /[■☑✔✓◼▣☒●◉]논술/.test(x.tt), tickI = /[■☑✔✓◼▣☒●◉]면접/.test(x.tt);
             const interview = (tickI && !tickE) || (/면접/.test(x.tt) && !/논술/.test(x.tt));
             const otherTrack = (/계열적합|학교추천|학업우수|활동우수|면접형|추천형|기회균형|학생부종합|특기자|재외국민/.test(x.tt) && !/논술전형|논술우수/.test(x.tt)) || (/전형/.test(x.tt) && !/논술/.test(x.tt));
-            skipCard = isNatural(x.tt) || interview || otherTrack;
+            skipCard = isNatural(x.tt) || mathy(x.tt) || interview || otherTrack;
           }
           // '문항 및 제시문' 제목은 문항카드 첫 쪽 바로 뒤(2쪽 안)에 있을 때만 믿음(보고서 본문에 같은 말이 나와도 무시)
           if (x.start >= 0 && x.p - lastCard <= 2) { if (!skipCard) fromCard.push(x.p); inQ = x.end < 0 || x.end < x.start; return; }
@@ -14679,7 +14682,7 @@
   </script>
 <script>
 (function(){
-  var CLIENT_APP_VERSION = 'v222'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
+  var CLIENT_APP_VERSION = 'v223'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
   try { window.__SM_APP_VERSION = CLIENT_APP_VERSION; } catch (e) {}
   var reloaded = false;
   // 새 버전은 버튼 없이 저절로 바꿈 (사용자 요청 2026-12-13). 단, 작성 중에는 절대 새로고침하지 않음 (사용자 요청 2026-12-12).
