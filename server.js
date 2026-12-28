@@ -648,7 +648,7 @@ app.get('/sw.js', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'sw.js'));
 });
 // 배포 버전 한 곳에서 관리: /api/health, /api/version, index.html의 CLIENT_APP_VERSION이 모두 이 값을 씀
-const APP_VERSION = 'v267';
+const APP_VERSION = 'v268';
 let CACHED_INDEX_RAW = null;
 let CACHED_INDEX_BR = null;
 let CACHED_INDEX_GZ = null;
@@ -7229,7 +7229,7 @@ app.post('/api/analyze-essay', async (req, res) => {
   const { studentText = '', feedbackText = '', promptSummary = '' } = req.body || {};
   if (!apiKey) return res.json({ ok: false, reason: 'NO_API_KEY' });
   // v264: 같은 글·첨삭은 저장해 둔 결과를 바로 돌려줌(API 0회, 사용자 요청 12-29 "api 사용량은 적되, 빠르게")
-  const essayKey = crypto.createHash('sha1').update(JSON.stringify(['essay-v267', String(studentText), String(feedbackText), String(promptSummary)])).digest('hex');
+  const essayKey = crypto.createHash('sha1').update(JSON.stringify(['essay-v268', String(studentText), String(feedbackText), String(promptSummary)])).digest('hex');
   const cachedEssay = ESSAY_ANALYSIS_CACHE.get(essayKey);
   if (cachedEssay && Date.now() - cachedEssay.at < 24 * 3600 * 1000) return res.json({ ok: true, result: cachedEssay.result, cached: true });
   try {
@@ -7244,7 +7244,7 @@ app.post('/api/analyze-essay', async (req, res) => {
      예시: '어휘력 미흡', '사례 누락', '근거 불충분', '인과 비약', '문장 호응 오류', '구어체·비문', '논제 조건 누락', '비교 기준 불명확', '제시문 요약 편향', '주장·근거 불일치', '개념어 오용', '반론 고려 미흡', '맞춤법·시제 오류', '결론 단정적 서술', '분량 조절 실패'
 3. 선생님 첨삭을 요약하는 데서 그치지 말고, 당신이 직접 [학생의 글]을 문장 단위로 끝까지 읽고 논술 채점자처럼 스스로 판단하세요.
    - strengths·weaknesses에는 첨삭에서 나온 내용을 먼저 쓰세요. [선생님 첨삭]이 비어 있으면 둘 다 당신의 판단으로 채우세요(각 3~4개).
-   - ownStrengths·ownWeaknesses(각 2~3개)에는 첨삭에 없는, 당신이 글을 읽고 새로 찾은 강점·약점만 쓰세요. 첨삭과 같은 말을 되풀이하지 마세요. [선생님 첨삭]이 비어 있으면 두 배열은 비워 두세요.
+   - [선생님 첨삭]이 있으면 ownStrengths·ownWeaknesses를 반드시 각 2개 이상(최대 3개) 채우세요. 첨삭에 없는, 당신이 글을 읽고 새로 찾은 강점·약점을 쓰고, 첨삭과 같은 말을 되풀이하지 마세요. 짧은 글이라도 문장 연결, 개념어 사용, 근거와 결론의 거리, 논제 조건처럼 첨삭이 다루지 않은 부분을 찾으면 됩니다. [선생님 첨삭]이 비어 있을 때만 두 배열을 비워 두세요.
    - 당신이 직접 판단한 항목(첨삭이 없을 때의 strengths·weaknesses, ownStrengths·ownWeaknesses)은 하나하나 반드시 다음 형식으로 1~2문장에 쓰세요:
      "학생 글의 구절을 큰따옴표로 그대로 인용" → 무엇이 좋은지/문제인지(논제 충족, 제시문 이해의 정확성, 주장·근거 연결, 비교 기준, 문단 구조, 문장 호응, 어휘 중 해당하는 것) → (약점이면) 어떻게 고치면 좋은지 한 구절.
      예: "왜냐하면 욕구는 끝이 없어서"라는 근거가 한 문장뿐이라 (나)를 지지하는 이유가 약함, (나)의 '꾸준한 활동' 개념과 연결해 한 문장 더 보강하면 좋음.
