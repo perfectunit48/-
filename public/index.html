@@ -7581,7 +7581,13 @@
         }
       ];
       // 예시 사진: 화면에서 시험지를 그린 뒤 '대충 찍은 사진'처럼 기울이기·어둡게·흐리게 해서 만듦(서버·외부 파일 없음)
+      const EXAMPLE_PHOTO_CACHE = new Map(); // 같은 화면에서는 같은 예시 = 같은 사진 → 다시 돌리면 저장된 결과(API 0회)
       function makeExamplePhoto(ex, part) {
+        const ck = ex.title + '|' + part;
+        if (!EXAMPLE_PHOTO_CACHE.has(ck)) EXAMPLE_PHOTO_CACHE.set(ck, drawExamplePhoto(ex, part));
+        return EXAMPLE_PHOTO_CACHE.get(ck);
+      }
+      function drawExamplePhoto(ex, part) {
         const W = 900, PAD = 56, LH = 34;
         const paper = document.createElement('canvas');
         const pctx = paper.getContext('2d');
@@ -15502,7 +15508,7 @@
   </script>
 <script>
 (function(){
-  var CLIENT_APP_VERSION = 'v272'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
+  var CLIENT_APP_VERSION = 'v273'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
   try { window.__SM_APP_VERSION = CLIENT_APP_VERSION; } catch (e) {}
   var reloaded = false;
   // 새 버전은 버튼 없이 저절로 바꿈 (사용자 요청 2026-12-13). 단, 작성 중에는 절대 새로고침하지 않음 (사용자 요청 2026-12-12).
