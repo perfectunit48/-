@@ -648,7 +648,7 @@ app.get('/sw.js', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'sw.js'));
 });
 // 배포 버전 한 곳에서 관리: /api/health, /api/version, index.html의 CLIENT_APP_VERSION이 모두 이 값을 씀
-const APP_VERSION = 'v269';
+const APP_VERSION = 'v270';
 let CACHED_INDEX_RAW = null;
 let CACHED_INDEX_BR = null;
 let CACHED_INDEX_GZ = null;
@@ -1735,7 +1735,7 @@ function renderSeoSubPage({ title, description, canonicalUrl, badge, h1, bodyHtm
   <meta property="og:url" content="${esc(canonicalUrl)}" />
   <meta property="og:site_name" content="과외 학생 관리 · 학생관리" />
   <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-2857484634759539" crossorigin="anonymous"></script>
-  <link rel="stylesheet" href="/app.css?v=1d44b1ef31" />
+  <link rel="stylesheet" href="/app.css?v=950c2a83e1" />
 </head>
 <body class="bg-slate-50 text-slate-800 antialiased min-h-screen flex flex-col">
   <header class="bg-white border-b border-slate-200 sticky top-0 z-20">
@@ -7115,7 +7115,7 @@ async function callGeminiWithFallback(apiKey, bodyObj, mode = 'vision') {
 const REFLECT_CACHE = new Map();
 let REFLECT_CACHE_LOADED = false;
 const REFLECT_CACHE_MAX = 40;
-const REFLECT_PROMPT_VER = 'r2';
+const REFLECT_PROMPT_VER = 'r3';
 async function reflectCacheLoad() {
   if (REFLECT_CACHE_LOADED) return;
   REFLECT_CACHE_LOADED = true;
@@ -7173,7 +7173,8 @@ app.post('/api/reflect-photos', async (req, res) => {
 [판독 원문]
 - 이미지 속 글을 한 글자도 바꾸지 말고 그대로 옮겨 적습니다. 요약·의역 금지. (가)(나) 표시, 문제 번호, 각주, 표·그래프의 수치, 밑줄 표시를 빠짐없이 적습니다.
 - 줄바꿈 때문에 끊긴 단어는 이어 쓰고, 쪽 번호·머리말·워터마크처럼 내용과 무관한 글자는 뺍니다.
-- 흐리거나 잘려서 확실하지 않은 글자는 추측해서 채우지 말고 [?] 로 표시합니다.
+- 사진이 기울었거나 어둡거나 흐리거나 그림자·빛 반사가 있어도 글줄을 따라가며 끝까지 읽습니다. 종이 밖(책상, 손가락 등)은 무시합니다.
+- 글자 모양이 흐려도 앞뒤 문맥상 단어가 하나로 분명하면 그 단어로 적습니다. 두 가지 이상으로 읽힐 수 있거나 확실하지 않은 글자는 추측해서 채우지 말고 [?] 로 표시합니다(한 글자당 [?] 하나, 읽을 수 없는 줄은 [?줄]).
 - 이미지마다 맨 앞에 [제시문·논제 1], [해설·채점기준 1]처럼 이미지 표시를 붙입니다.
 
 [정리]
@@ -7181,7 +7182,7 @@ app.post('/api/reflect-photos', async (req, res) => {
 - 제시문과 논제를 관통하는 주요 개념어 8~12개 (쉼표로 구분)
 
 [제시문별 상세 요약]
-- (가), (나), (다) 등 각 제시문마다 중심 주장, 논거(사례·실험·이론·수치), 전제와 결론을 5~8문장으로 자세히 씁니다.
+- (가), (나), (다) 등 각 제시문마다 중심 주장, 논거(사례·실험·이론·수치), 전제와 결론을 3~5문장으로 씁니다.
 - 각 제시문에서 논제 풀이에 꼭 쓰이는 핵심 문장 1~2개를 원문 그대로 "따옴표"로 인용합니다.
 
 [제시문 간 관계 및 대립·연결 구도]
@@ -7205,7 +7206,9 @@ app.post('/api/reflect-photos', async (req, res) => {
     });
     const result = await callGeminiWithFallback(apiKey, {
       contents: [{ parts }],
-      generationConfig: { temperature: 0.1, maxOutputTokens: 12288 }
+      generationConfig: { temperature: 0.1, maxOutputTokens: 12288 },
+      // v270: 사진 인식도 빠르게(바쁜 모델에서 오래 기다리지 않게). 실패해도 2번까지만
+      _preferFast: true, _liteFirst: true, _fastThinking: true, _thinkBudget: 0, _reqTimeoutMs: 45000, _budgetMs: 70000, _maxTries: 2
     }, 'vision');
     if (result.text) {
       const summary = splitReflectOutput(result.text);
@@ -7229,11 +7232,16 @@ app.post('/api/analyze-essay', async (req, res) => {
   const { studentText = '', feedbackText = '', promptSummary = '' } = req.body || {};
   if (!apiKey) return res.json({ ok: false, reason: 'NO_API_KEY' });
   // v264: 같은 글·첨삭은 저장해 둔 결과를 바로 돌려줌(API 0회, 사용자 요청 12-29 "api 사용량은 적되, 빠르게")
-  const essayKey = crypto.createHash('sha1').update(JSON.stringify(['essay-v268', String(studentText), String(feedbackText), String(promptSummary)])).digest('hex');
+  const essayKey = crypto.createHash('sha1').update(JSON.stringify(['essay-v270', String(studentText), String(feedbackText), String(promptSummary)])).digest('hex');
   const cachedEssay = ESSAY_ANALYSIS_CACHE.get(essayKey);
   if (cachedEssay && Date.now() - cachedEssay.at < 24 * 3600 * 1000) return res.json({ ok: true, result: cachedEssay.result, cached: true });
+  // v270: 사진에서 읽은 원문(판독 원문)도 함께 보내 학생 글이 제시문·문제와 맞는지 확인(사용자 요청 12-29)
+  const psAll = String(promptSummary || '');
+  const ocrAt = psAll.indexOf('[판독한 원문');
+  const summaryPart = (ocrAt >= 0 ? psAll.slice(0, ocrAt) : psAll).trim();
+  const ocrText = ocrAt >= 0 ? psAll.slice(ocrAt).replace(/^\[판독한 원문[^\]\n]*\]?\s*/, '').trim().slice(0, 7000) : '';
   try {
-    const prompt = `당신은 대입 인문논술 과외 선생님 보조입니다. 아래 [반영된 제시문·논제 요약], [학생의 글], [선생님 첨삭]을 바탕으로 JSON만 반환하세요.
+    const prompt = `당신은 대입 인문논술 과외 선생님 보조입니다. 아래 [반영된 제시문·논제 요약], [사진에서 읽은 제시문·문제 원문], [학생의 글], [선생님 첨삭]을 바탕으로 JSON만 반환하세요.
 
 [분석 지침]
 1. [반영된 제시문·논제 요약]이 있을 경우, 그 안에 정리된 제시문 핵심 논지, 논제 요구사항(요약·비교·비판 등), 채점기준을 기준으로 학생 글이 어떤 포인트를 잘 짚었는지(strengths)와 어떤 조건/논점을 놓쳤거나 어긋났는지(weaknesses)를 반드시 직접 연결해 구체적으로 작성하세요.
@@ -7252,11 +7260,19 @@ app.post('/api/analyze-essay', async (req, res) => {
    - "근거가 부족함", "논리가 아쉬움"처럼 어느 글에나 쓸 수 있는 막연한 말은 금지입니다. 이 글에서만 나올 수 있는 지적을 쓰세요.
    - 학생 글이 비어 있으면 첨삭 내용만으로 작성하세요.
 4. actionPlan은 위 약점 가운데 가장 중요한 1~2개를 골라, 다음 수업에서 할 구체적인 연습 한두 문장으로 쓰세요.
+5. factChecks: ${ocrText ? '[사진에서 읽은 제시문·문제 원문]이 있습니다.' : '[반영된 제시문·논제 요약]이 있으면'} 학생 글에서 제시문·문제의 내용을 옮기거나 설명한 문장(예: "(가)는 ~로 본다", "두 제시문은 ~", "글쓴이는 ~라고 말한다")을 2~5개 골라, 원문과 맞는지 하나씩 확인하세요.
+   - quote: 학생 글의 해당 구절을 글자 그대로(15~50자). verdict: "맞음", "틀림", "확인 불가" 중 하나. reason: 원문의 어느 부분과 맞거나 어긋나는지 한 문장(틀림이면 원문이 실제로 무엇이라고 하는지).
+   - 원문에서 그 부분이 [?]로 표시되어 있거나 원문에 아예 없는 내용이면 "확인 불가"로 쓰고 추측하지 마세요.
+   - 일부만 맞고 일부가 원문과 어긋나면 "틀림"으로 쓰고 어긋난 부분을 reason에 밝히세요. 학생의 자기 의견·평가 문장은 고르지 마세요(단, 요약 문제에서 제시문에 없는 평가를 제시문 내용처럼 쓴 경우는 "틀림").
+   - 확인할 원문이나 요약이 없으면 빈 배열로 두세요.
 
-키: strengths(문자열 배열 2~4개), weaknesses(문자열 배열 2~4개), ownStrengths(문자열 배열 0~3개), ownWeaknesses(문자열 배열 0~3개), tags(문자열 배열 2~4개), actionPlan(다음 수업 처방 한두 문장).
+키: strengths(문자열 배열 2~4개), weaknesses(문자열 배열 2~4개), ownStrengths(문자열 배열 0~3개), ownWeaknesses(문자열 배열 0~3개), tags(문자열 배열 2~4개), actionPlan(다음 수업 처방 한두 문장), factChecks(객체 배열 0~5개: {quote, verdict, reason}).
 
 [반영된 제시문·논제 요약]
-${String(promptSummary || '').split('[판독한 원문')[0].trim().slice(0, 12000) || '(없음)'}
+${summaryPart.slice(0, 8000) || '(없음)'}
+
+[사진에서 읽은 제시문·문제 원문]
+${ocrText || '(없음)'}
 
 [학생의 글]
 ${studentText}
@@ -7288,7 +7304,12 @@ ${feedbackText}`;
         strengths: [...(hasFb ? clean(parsed.strengths, 4) : verified(parsed.strengths, 4)), ...own(parsed.ownStrengths)],
         weaknesses: [...(hasFb ? clean(parsed.weaknesses, 4) : verified(parsed.weaknesses, 4)), ...own(parsed.ownWeaknesses)],
         tags: clean(parsed.tags, 4),
-        actionPlan: String(parsed.actionPlan || '').trim()
+        actionPlan: String(parsed.actionPlan || '').trim(),
+        factChecks: (ocrText || summaryPart) ? (Array.isArray(parsed.factChecks) ? parsed.factChecks : []).map(f => ({
+          quote: String((f && f.quote) || '').replace(/^["“]|["”]$/g, '').replace(/\s+/g, ' ').trim().slice(0, 120),
+          verdict: /틀/.test(String(f && f.verdict)) ? '틀림' : /맞/.test(String(f && f.verdict)) ? '맞음' : '확인 불가',
+          reason: String((f && f.reason) || '').replace(/\s+/g, ' ').trim().slice(0, 300)
+        })).filter(f => f.quote.length >= 4 && essaySq.includes(squash(f.quote))).slice(0, 5) : []
       };
       if (ESSAY_ANALYSIS_CACHE.size > 300) ESSAY_ANALYSIS_CACHE.delete(ESSAY_ANALYSIS_CACHE.keys().next().value);
       ESSAY_ANALYSIS_CACHE.set(essayKey, { at: Date.now(), result: out });

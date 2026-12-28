@@ -767,7 +767,7 @@
   </style>
   <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-2857484634759539" crossorigin="anonymous"></script>
   <!-- 미리 만든 Tailwind CSS (tools/build-css.sh). 예전 CDN처럼 head 맨 끝에 둬서 기존 스타일 우선순위 유지 -->
-  <link rel="stylesheet" href="/app.css?v=1d44b1ef31" />
+  <link rel="stylesheet" href="/app.css?v=950c2a83e1" />
 </head>
 <body class="min-h-screen flex flex-col" style="word-break:keep-all;overflow-wrap:break-word;">
 <div id="iosInAppBanner" class="hidden fixed top-0 inset-x-0 z-[120] bg-amber-50 border-b border-amber-300 px-3 py-2 text-xs text-amber-950 flex items-center justify-between gap-2 shadow-sm">
@@ -1786,6 +1786,24 @@
 
     <!-- TAB 1: Essay & Feedback Analyzer -->
     <section id="tab-essay" class="tab-panel space-y-6 animate-fade-in">
+      <!-- v270: 맨 위 예시 보기(사용자 요청 12-29 "맨 위에다가 예시 보기 버튼 만들고 3개 선택지 … 하나 고르면 사진이랑 글이랑 다 뜨게") -->
+      <div class="bg-white rounded-2xl border border-slate-200 p-3 sm:p-4 shadow-sm">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="min-w-0">
+            <div class="text-sm font-bold text-slate-900">처음이면 예시로 써 보세요</div>
+            <p class="text-xs text-slate-500">예시를 고르면 제시문·문제 사진, 학생 글, 첨삭이 한 번에 채워져요.</p>
+          </div>
+          <button type="button" id="essayExampleTopBtn" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold"><i data-lucide="sparkles" class="w-3.5 h-3.5"></i><span>예시 보기</span></button>
+        </div>
+        <div id="essayExamplePanel" class="hidden mt-3 rounded-2xl border border-indigo-100 bg-indigo-50/40 p-3 sm:p-4">
+          <div class="flex items-center justify-between gap-2 mb-2">
+            <div class="text-sm font-bold text-slate-900">예시 고르기</div>
+            <button type="button" id="essayExampleCloseBtn" class="w-8 h-8 inline-flex items-center justify-center rounded-lg hover:bg-white text-slate-500" aria-label="예시 닫기"><i data-lucide="x" class="w-4 h-4"></i></button>
+          </div>
+          <p class="text-xs text-slate-500 mb-3">직접 만든 예시 글과 사진이에요. 사진은 일부러 기울이거나 어둡거나 흐리게 찍은 것처럼 만들었어요. 실제 학생 기록에는 저장되지 않아요(직접 저장을 누를 때만 저장).</p>
+          <div id="essayExampleList" class="grid grid-cols-1 md:grid-cols-3 gap-3"></div>
+        </div>
+      </div>
       <!-- Prompt & Guide Screenshot Summarizer -->
       <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm space-y-4">
         <div class="flex flex-wrap items-center justify-between gap-2">
@@ -1861,16 +1879,6 @@
               <span>입력 비우기</span>
             </button>
           </div>
-        </div>
-
-        <!-- v262: 예시 보기(사용자 요청 12-29 "학생 글이나 첨삭 글 예시 보여주고 그걸 통해 첨삭 돌리게") -->
-        <div id="essayExamplePanel" class="hidden mb-4 rounded-2xl border border-indigo-100 bg-indigo-50/40 p-3 sm:p-4">
-          <div class="flex items-center justify-between gap-2 mb-2">
-            <div class="text-sm font-bold text-slate-900">예시로 써 보기</div>
-            <button type="button" id="essayExampleCloseBtn" class="w-8 h-8 inline-flex items-center justify-center rounded-lg hover:bg-white text-slate-500" aria-label="예시 닫기"><i data-lucide="x" class="w-4 h-4"></i></button>
-          </div>
-          <p class="text-xs text-slate-500 mb-3">예시를 넣거나 바로 분석해 보세요. 만든 예시 글이라 실제 학생 기록에는 저장되지 않아요(직접 저장을 누를 때만 저장).</p>
-          <div id="essayExampleList" class="grid grid-cols-1 md:grid-cols-3 gap-3"></div>
         </div>
 
         <div class="mb-4">
@@ -1959,6 +1967,15 @@
             </div>
             <textarea id="resultWeaknessesText" rows="5" class="w-full rounded-lg bg-white/80 border border-rose-200 p-2.5 text-sm text-slate-800 leading-relaxed focus:ring-2 focus:ring-rose-500 outline-none"></textarea>
           </div>
+        </div>
+
+        <div id="factCheckBox" class="hidden mt-4 rounded-xl bg-sky-50 border border-sky-200 p-4">
+          <h4 class="text-sm font-bold text-sky-900 flex items-center gap-1.5 mb-1">
+            <i data-lucide="search-check" class="w-4 h-4 text-sky-700"></i>
+            제시문·문제와 맞는지 확인
+          </h4>
+          <p class="text-[11px] text-sky-800/80 mb-2">사진에서 읽은 제시문·문제와 학생 글을 맞춰 봤어요. 사진에서 못 읽은 부분은 '확인 불가'로 남겨요.</p>
+          <div id="factCheckList" class="space-y-1.5"></div>
         </div>
 
         <div class="mt-4 grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -4785,6 +4802,15 @@
       document.getElementById('resultStrengthsText').value = result.strengths.map(s => `• ${s}`).join('\n');
       document.getElementById('resultWeaknessesText').value = result.weaknesses.map(w => `• ${w}`).join('\n');
       document.getElementById('resultActionPlanText').value = result.actionPlan;
+      { // v270: 제시문과 맞는지 확인
+        const fb = document.getElementById('factCheckBox'), fl = document.getElementById('factCheckList');
+        const fcs = Array.isArray(result.factChecks) ? result.factChecks : [];
+        if (fb && fl) {
+          fb.classList.toggle('hidden', !fcs.length);
+          const cls = (v) => v === '맞음' ? 'bg-emerald-100 text-emerald-800' : v === '틀림' ? 'bg-rose-100 text-rose-800' : 'bg-slate-200 text-slate-700';
+          fl.innerHTML = fcs.map(f => `<div class="flex items-start gap-2 rounded-lg bg-white/80 p-2"><span class="shrink-0 px-2 py-0.5 rounded-md text-[11px] font-bold ${cls(f.verdict)}">${escapeHtml(f.verdict || '확인 불가')}</span><div class="min-w-0 text-xs text-slate-700 leading-relaxed"><div class="font-semibold text-slate-900">"${escapeHtml(f.quote || '')}"</div><div>${escapeHtml(f.reason || '')}</div></div></div>`).join('');
+        }
+      }
 
       renderDraftWeaknessTags();
 
@@ -7519,27 +7545,96 @@
       document.getElementById('studentEssayInput').addEventListener('input', updateEssayInputStats);
       document.getElementById('teacherFeedbackInput').addEventListener('input', updateEssayInputStats);
 
-      // v262: 예시 보기. 만든 글이고 실제 학생 글·이름은 없음
+      // v262/v270: 예시 보기. 직접 만든 글·제시문이고 실제 학생 글·이름·기출 지문은 없음
       const ESSAY_EXAMPLES = [
         {
-          kind: '학생 글 + 첨삭',
+          kind: '학생 글 + 첨삭', photo: '기울어진 사진',
           title: '3회차 - 플랫폼 노동자의 법적 보호 필요성',
+          passage: ['(가) 플랫폼 노동자는 앱을 켜고 끄는 시간을 스스로 정할 수 있어 겉으로는 자유로워 보인다. 그러나 배차 알고리즘은 수락률이 낮은 노동자에게 일감을 덜 주고, 정해진 시간 안에 배달을 마치지 못하면 평점을 깎는다. 이런 방식은 사실상 업무 지시와 다르지 않다.',
+            '(나) 현행법은 사용자와 근로계약을 맺은 사람만 근로자로 보아 산재보험과 최저임금을 보장한다. 계약서상 개인사업자인 플랫폼 노동자는 이 보호에서 빠진다. 일부 나라는 계약의 이름보다 일하는 방식에서 드러나는 실질적 종속성을 기준으로 노동자성을 판단한다.'],
+          question: '[문제] 제시문 (가)와 (나)를 바탕으로 플랫폼 노동자의 법적 보호 필요성에 대한 자신의 견해를 서술하시오. (400자 안팎)',
           student: '최근 배달 플랫폼 노동자가 크게 늘어나고 있다. 이들은 자유롭게 일하는 것처럼 보이지만 실제로는 알고리즘의 지시를 받는다. 그러나 현행법상 개인사업자로 분류되어 산재보험 같은 보호를 받기 어렵다. 따라서 실질적인 종속성을 기준으로 노동자성을 인정하는 법 개정이 필요하다.',
-          feedback: '[강점] 핵심 쟁점(형식적 자유 vs 실질적 알고리즘 통제)을 정확히 짚었고, 대립 구조가 명확함.\n[강점] 두괄식 및 결론의 정책 제언 연결이 자연스러움.\n[보완] "알고리즘의 지시"에 대한 구체적 사례(배차 불이익, 시간 제한 등)가 생략되어 설득력이 다소 약함.\n[수정] "크게 늘어나고 있다" -> 통계나 구체적 현상 어휘로 보강 필요.'
+          feedback: '[강점] 핵심 쟁점(형식적 자유 vs 실질적 알고리즘 통제)을 정확히 짚었고, 대립 구조가 명확함.\n[강점] 두괄식 및 결론의 정책 제언 연결이 자연스러움.\n[보완] "알고리즘의 지시"에 대한 구체적 사례(배차 불이익, 시간 제한 등)가 생략되어 설득력이 다소 약함.\n[수정] "크게 늘어나고 있다" -> 통계나 구체적 현상 어휘로 보강 필요.',
+          look: { rot: -4.5, dark: 0.12, blur: 0.4 }
         },
         {
-          kind: '학생 글만 (첨삭 없이)',
+          kind: '학생 글만 (첨삭 없이)', photo: '어두운 사진',
           title: '5회차 - 제시문 (가)·(나)의 행복관 비교',
+          passage: ['(가) 행복은 원하는 것을 얻었을 때 느끼는 만족이다. 배고픈 사람이 음식을 먹고, 갖고 싶던 물건을 손에 넣을 때 사람은 행복하다고 말한다. 욕구가 채워질수록 사람은 더 행복해진다.',
+            '(나) 행복은 한순간의 만족이 아니라 덕을 꾸준히 실천하는 삶 그 자체에 있다. 덕은 혼자 있을 때가 아니라 이웃과 공동체 안에서 함께 살아가며 길러진다. 그러므로 행복은 개인의 마음속에 홀로 있는 것이 아니라 다른 사람과의 관계 속에서 완성된다.'],
+          question: '[문제] 제시문 (가)와 (나)의 행복관을 비교하고, 어느 관점이 더 타당한지 자신의 견해를 밝히시오. (600자 안팎)',
           student: '제시문 (가)는 행복을 욕구의 충족으로 본다. 원하는 것을 얻을 때 사람은 만족을 느끼고 이것이 곧 행복이라는 것이다. 반면 제시문 (나)는 행복을 덕을 실천하는 삶의 과정으로 본다. 즉 (나)에서 행복은 결과가 아니라 꾸준한 활동 속에 있다. 두 제시문은 행복을 개인의 내면에서 찾는다는 점에서 비슷하지만, (가)는 순간의 만족에, (나)는 삶 전체의 방향에 초점을 둔다는 점에서 다르다. 나는 (나)의 관점이 더 타당하다고 생각한다. 왜냐하면 욕구는 끝이 없어서 충족해도 또 다른 욕구가 생기기 때문이다.',
-          feedback: ''
+          feedback: '',
+          look: { rot: 1.8, dark: 0.42, blur: 0.3 }
         },
         {
-          kind: '요약형 답안 + 짧은 첨삭',
+          kind: '요약형 답안 + 짧은 첨삭', photo: '흐린 사진',
           title: '7회차 - 제시문 (다) 요약 (400자)',
+          passage: ['(다) 기술 발전이 일자리를 없앤다는 걱정은 오래되었다. 19세기 직물 공장에 기계가 들어왔을 때 많은 직공이 일자리를 잃었지만, 기계를 만들고 고치는 일과 새로운 공장 일자리가 늘어났다. 다만 새 일자리로 옮겨 가는 과정은 저절로 이루어지지 않는다. 일자리를 잃은 사람이 새 기술을 배울 수 있는 재교육과 그동안의 생활을 받쳐 줄 사회 안전망이 함께 마련되어야 한다.'],
+          question: '[문제] 제시문 (다)를 400자 안팎으로 요약하시오. (자신의 의견은 쓰지 말 것)',
           student: '제시문 (다)는 기술 발전이 일자리를 없앤다는 주장을 비판한다. 글쓴이는 과거 산업혁명 때도 기계가 사람을 대체했지만 새로운 직업이 많이 생겼다고 말한다. 또한 기술은 사람의 일을 돕는 도구이므로 걱정할 필요가 없다고 본다. 결국 기술 발전은 좋은 것이고 우리는 이를 받아들여야 한다.',
-          feedback: '[보완] 마지막 문장은 제시문에 없는 학생 자신의 평가라 요약 조건에 어긋남.\n[보완] "새로운 직업이 생겼다"는 근거가 제시문에서 어떤 사례로 나오는지 빠짐.'
+          feedback: '[보완] 마지막 문장은 제시문에 없는 학생 자신의 평가라 요약 조건에 어긋남.\n[보완] "새로운 직업이 생겼다"는 근거가 제시문에서 어떤 사례로 나오는지 빠짐.',
+          look: { rot: 0.8, dark: 0.15, blur: 1.6 }
         }
       ];
+      // 예시 사진: 화면에서 시험지를 그린 뒤 '대충 찍은 사진'처럼 기울이기·어둡게·흐리게 해서 만듦(서버·외부 파일 없음)
+      function makeExamplePhoto(ex) {
+        const W = 900, PAD = 56, LH = 34;
+        const paper = document.createElement('canvas');
+        const pctx = paper.getContext('2d');
+        const font = '22px "Noto Serif KR", "Nanum Myeongjo", serif';
+        pctx.font = font;
+        const wrapLines = (text) => {
+          const out = []; let line = '';
+          for (const ch of String(text)) {
+            const t = line + ch;
+            if (pctx.measureText(t).width > W - PAD * 2 && line) { out.push(line); line = ch.trim() ? ch : ''; } else line = t;
+          }
+          if (line) out.push(line);
+          return out;
+        };
+        const blocks = [];
+        blocks.push({ t: '논술 예시 문제지 (직접 만든 예시)', f: 'bold 26px "Noto Sans KR", sans-serif', gap: 18 });
+        ex.passage.forEach(p => blocks.push({ lines: wrapLines(p), gap: 18 }));
+        blocks.push({ lines: wrapLines(ex.question), f: 'bold 22px "Noto Sans KR", sans-serif', gap: 0 });
+        let H = PAD;
+        blocks.forEach(b => { H += (b.t ? 40 : b.lines.length * LH) + b.gap; });
+        H += PAD;
+        paper.width = W; paper.height = H;
+        pctx.fillStyle = '#fbfaf6'; pctx.fillRect(0, 0, W, H);
+        pctx.fillStyle = '#1f2328'; pctx.textBaseline = 'top';
+        let y = PAD;
+        blocks.forEach(b => {
+          if (b.t) { pctx.font = b.f; pctx.fillText(b.t, PAD, y); y += 40 + b.gap; return; }
+          pctx.font = b.f || font;
+          b.lines.forEach(l => { pctx.fillText(l, PAD, y); y += LH; });
+          y += b.gap;
+        });
+        // '사진' 만들기
+        const lk = ex.look || {};
+        const photo = document.createElement('canvas');
+        photo.width = W + 160; photo.height = H + 160;
+        const c = photo.getContext('2d');
+        c.fillStyle = '#6b5a48'; c.fillRect(0, 0, photo.width, photo.height); // 책상
+        c.save();
+        c.translate(photo.width / 2, photo.height / 2);
+        c.rotate((lk.rot || 0) * Math.PI / 180);
+        c.filter = `blur(${lk.blur || 0}px)`;
+        c.shadowColor = 'rgba(0,0,0,.35)'; c.shadowBlur = 18;
+        c.drawImage(paper, -W / 2, -H / 2);
+        c.restore();
+        c.filter = 'none';
+        // 한쪽이 어두운 조명
+        const g = c.createLinearGradient(0, 0, photo.width, photo.height);
+        g.addColorStop(0, `rgba(0,0,0,${(lk.dark || 0) * 0.3})`);
+        g.addColorStop(1, `rgba(0,0,0,${lk.dark || 0})`);
+        c.fillStyle = g; c.fillRect(0, 0, photo.width, photo.height);
+        // 잡티
+        const id = c.getImageData(0, 0, photo.width, photo.height); const d = id.data;
+        for (let i = 0; i < d.length; i += 4) { const n = (Math.random() - 0.5) * 18; d[i] += n; d[i + 1] += n; d[i + 2] += n; }
+        c.putImageData(id, 0, 0);
+        return photo.toDataURL('image/jpeg', 0.72);
+      }
       function fillEssayExample(i) {
         const ex = ESSAY_EXAMPLES[i];
         if (!ex) return;
@@ -7547,39 +7642,55 @@
         document.getElementById('studentEssayInput').value = ex.student;
         document.getElementById('teacherFeedbackInput').value = ex.feedback;
         updateEssayInputStats();
+        if (typeof window.smSetPassagePhotos === 'function') window.smSetPassagePhotos([{ name: `예시 ${i + 1} 제시문·문제 (${ex.photo}).jpg`, dataUrl: makeExamplePhoto(ex), mimeType: 'image/jpeg' }]);
+        const ar = document.getElementById('analysisResultCard'); if (ar) ar.classList.add('hidden');
+      }
+      async function runEssayExample(i) {
+        fillEssayExample(i);
+        const btn = document.getElementById('summarizePromptBtn');
+        if (btn && !btn.disabled) {
+          btn.click();
+          const t0 = Date.now();
+          await new Promise(r => setTimeout(r, 300));
+          while (btn.disabled && Date.now() - t0 < 120000) await new Promise(r => setTimeout(r, 400));
+        }
+        handleAnalyzeEssay();
       }
       (function renderEssayExamples() {
         const list = document.getElementById('essayExampleList');
         if (!list) return;
         list.innerHTML = ESSAY_EXAMPLES.map((ex, i) => `
           <div class="rounded-xl border border-slate-200 bg-white p-3 flex flex-col gap-2 min-w-0">
-            <div class="text-[11px] font-semibold text-indigo-600">${escapeHtml(ex.kind)}</div>
+            <div class="text-[11px] font-semibold text-indigo-600">${escapeHtml(ex.kind)} · ${escapeHtml(ex.photo)}</div>
             <div class="text-xs font-bold text-slate-900 break-keep">${escapeHtml(ex.title)}</div>
             <p class="text-xs text-slate-600 leading-relaxed line-clamp-3">${escapeHtml(ex.student)}</p>
             <details class="text-xs text-slate-600">
               <summary class="cursor-pointer font-semibold text-slate-700">전문 보기</summary>
               <div class="mt-1.5 space-y-2 max-h-60 overflow-y-auto">
+                <div><div class="font-semibold text-slate-800">제시문·문제 (사진으로 넣어져요)</div><p class="whitespace-pre-wrap leading-relaxed">${escapeHtml(ex.passage.join('\n') + '\n' + ex.question)}</p></div>
                 <div><div class="font-semibold text-slate-800">학생 글</div><p class="whitespace-pre-wrap leading-relaxed">${escapeHtml(ex.student)}</p></div>
                 <div><div class="font-semibold text-slate-800">선생님 첨삭</div><p class="whitespace-pre-wrap leading-relaxed">${ex.feedback ? escapeHtml(ex.feedback) : '(없음, 학생 글만으로 분석)'}</p></div>
               </div>
             </details>
             <div class="flex flex-wrap gap-1.5 mt-auto pt-1">
-              <button type="button" data-ex-fill="${i}" class="px-2.5 h-8 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700">넣기</button>
+              <button type="button" data-ex-fill="${i}" class="px-2.5 h-8 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700">사진·글 넣기</button>
               <button type="button" data-ex-run="${i}" class="px-2.5 h-8 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold">넣고 바로 분석</button>
             </div>
           </div>`).join('');
         list.addEventListener('click', (e) => {
           const f = e.target.closest('[data-ex-fill]');
           const r = e.target.closest('[data-ex-run]');
-          if (f) { fillEssayExample(Number(f.dataset.exFill)); showToast('예시를 넣었어요.'); }
-          if (r) { fillEssayExample(Number(r.dataset.exRun)); handleAnalyzeEssay(); }
+          if (f) { fillEssayExample(Number(f.dataset.exFill)); showToast('예시 사진과 글을 넣었어요. 사진 반영하기와 요약하기를 눌러 보세요.'); }
+          if (r) { document.getElementById('essayExamplePanel').classList.add('hidden'); runEssayExample(Number(r.dataset.exRun)); }
         });
       })();
-      document.getElementById('loadSampleEssayBtn').addEventListener('click', () => {
+      const toggleExamplePanel = () => {
         const p = document.getElementById('essayExamplePanel');
         p.classList.toggle('hidden');
         if (!p.classList.contains('hidden')) { safeIcons(); p.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }
-      });
+      };
+      document.getElementById('loadSampleEssayBtn').addEventListener('click', toggleExamplePanel);
+      document.getElementById('essayExampleTopBtn')?.addEventListener('click', toggleExamplePanel);
       document.getElementById('essayExampleCloseBtn').addEventListener('click', () => document.getElementById('essayExamplePanel').classList.add('hidden'));
 
       document.getElementById('clearEssayInputsBtn').addEventListener('click', () => {
@@ -8106,6 +8217,7 @@
         `).join('');
       }
 
+      window.smSetPassagePhotos = (imgs) => { passageImages = imgs.slice(); guideImages = []; renderImagePreviews(passageImages, 'passageImgPreview'); renderImagePreviews(guideImages, 'guideImgPreview'); const b = document.getElementById('promptSummaryBox'); if (b) b.classList.add('hidden'); const o = document.getElementById('promptSummaryOutput'); if (o) o.value = ''; };
       document.getElementById('passageImgInput').addEventListener('change', (e) => {
         readImageFiles(e.target.files, passageImages, 'passageImgPreview');
         e.target.value = '';
@@ -8354,8 +8466,8 @@
 
         btn.disabled = true;
         outBox.classList.remove('hidden');
-        outArea.value = '사진 속 제시문과 논제를 정밀 인식·요약하는 중입니다. 분량에 따라 1~2분 정도 걸릴 수 있습니다...';
-        btn.innerHTML = '<i data-lucide="loader-2" class="w-4 h-4 animate-spin"></i><span>정밀 분석 중 (1~2분 소요)...</span>';
+        outArea.value = '사진 속 글자를 읽고 정리하는 중이에요. 사진 한두 장이면 보통 20~40초 걸려요...';
+        btn.innerHTML = '<i data-lucide="loader-2" class="w-4 h-4 animate-spin"></i><span>사진 읽는 중...</span>';
         safeIcons();
 
         let summaryText = '';
@@ -15375,7 +15487,7 @@
   </script>
 <script>
 (function(){
-  var CLIENT_APP_VERSION = 'v269'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
+  var CLIENT_APP_VERSION = 'v270'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
   try { window.__SM_APP_VERSION = CLIENT_APP_VERSION; } catch (e) {}
   var reloaded = false;
   // 새 버전은 버튼 없이 저절로 바꿈 (사용자 요청 2026-12-13). 단, 작성 중에는 절대 새로고침하지 않음 (사용자 요청 2026-12-12).
