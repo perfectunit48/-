@@ -648,7 +648,7 @@ app.get('/sw.js', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'sw.js'));
 });
 // 배포 버전 한 곳에서 관리: /api/health, /api/version, index.html의 CLIENT_APP_VERSION이 모두 이 값을 씀
-const APP_VERSION = 'v264';
+const APP_VERSION = 'v265';
 let CACHED_INDEX_RAW = null;
 let CACHED_INDEX_BR = null;
 let CACHED_INDEX_GZ = null;
@@ -6782,13 +6782,19 @@ async function callGeminiWithFallback(apiKey, bodyObj, mode = 'vision') {
     : rotated;
   const readyModels = baseOrder.filter(m => !(MODEL_COOLDOWN_UNTIL[m] > nowMs));
   const coolingModels = baseOrder.filter(m => (MODEL_COOLDOWN_UNTIL[m] > nowMs)).sort((a, b) => (MODEL_COOLDOWN_UNTIL[a] || 0) - (MODEL_COOLDOWN_UNTIL[b] || 0));
-  const order = [...readyModels, ...coolingModels];
+  const order0 = [...readyModels, ...coolingModels];
+  // _liteFirst: 짧은 분석은 가벼운(lite) 모델이 몇 초면 끝남. 무거운 모델은 바쁠 때 503·시간 초과가 잦음(v265, 첨삭 분석)
+  const liteFirst = Boolean(bodyObj && bodyObj._liteFirst);
+  const order = liteFirst
+    ? [...order0.filter(m => /lite/i.test(m)), ...(order0.some(m => /lite/i.test(m)) ? [] : ['gemini-2.5-flash-lite']), ...order0.filter(m => !/lite/i.test(m))]
+    : order0;
 
   const errors = [];
   const startedAt = Date.now();
   let retryWaitMs = 1200;
   const fastThink = Boolean(bodyObj && bodyObj._fastThinking);
   const cleanBaseBody = { ...(bodyObj || {}) };
+  delete cleanBaseBody._liteFirst;
   delete cleanBaseBody._fastThinking;
   delete cleanBaseBody._skipDiscover;
   delete cleanBaseBody._preferFast;
@@ -6807,7 +6813,7 @@ async function callGeminiWithFallback(apiKey, bodyObj, mode = 'vision') {
   const tryModel = (model) => (onStreamProgress ? enqueueGeminiTask(() => _tryModelExec(model)) : _tryModelExec(model));
   const _tryModelExec = async (model) => {
     const controller = new AbortController();
-    const reqTimeout = customReqTimeout > 0 ? (preferFast ? 35000 : customReqTimeout) : (fastThink ? (preferFast ? 35000 : 50000) : ((cleanBaseBody.generationConfig && cleanBaseBody.generationConfig.maxOutputTokens >= 8192) ? 65000 : 45000));
+    const reqTimeout = customReqTimeout > 0 ? (preferFast && !liteFirst ? 35000 : customReqTimeout) : (fastThink ? (preferFast ? 35000 : 50000) : ((cleanBaseBody.generationConfig && cleanBaseBody.generationConfig.maxOutputTokens >= 8192) ? 65000 : 45000));
     let timer = setTimeout(() => controller.abort(), onStreamProgress ? 25000 : reqTimeout);
     const maxCapTimer = onStreamProgress ? setTimeout(() => controller.abort(), Math.max(reqTimeout, 90000)) : null;
     const resetIdleTimer = () => {
@@ -7256,7 +7262,7 @@ ${feedbackText}`;
       contents: [{ parts: [{ text: prompt }] }],
       generationConfig: { responseMimeType: 'application/json', temperature: 0.2 },
       // v262: 분석이 몇 분씩 걸리던 것 막기(빠른 모델부터, 한 번에 25초, 전체 35초 안에서만)
-      _preferFast: true, _fastThinking: true, _thinkBudget: 0, _reqTimeoutMs: 20000, _budgetMs: 30000, _maxTries: 2
+      _preferFast: true, _liteFirst: true, _fastThinking: true, _thinkBudget: 0, _reqTimeoutMs: 15000, _budgetMs: 32000, _maxTries: 2
     }, 'chat');
     if (!result.text) return res.json({ ok: false, reason: result.error });
     const parsed = JSON.parse(String(result.text).replace(/^```(?:json)?\s*|\s*```$/g, ''));
