@@ -767,7 +767,7 @@
   </style>
   <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-2857484634759539" crossorigin="anonymous"></script>
   <!-- 미리 만든 Tailwind CSS (tools/build-css.sh). 예전 CDN처럼 head 맨 끝에 둬서 기존 스타일 우선순위 유지 -->
-  <link rel="stylesheet" href="/app.css?v=84f8ceb87f" />
+  <link rel="stylesheet" href="/app.css?v=1094a3445b" />
 </head>
 <body class="min-h-screen flex flex-col" style="word-break:keep-all;overflow-wrap:break-word;">
 <div id="iosInAppBanner" class="hidden fixed top-0 inset-x-0 z-[120] bg-amber-50 border-b border-amber-300 px-3 py-2 text-xs text-amber-950 flex items-center justify-between gap-2 shadow-sm">
@@ -1854,13 +1854,23 @@
           <div class="flex items-center gap-2 flex-wrap">
             <button id="loadSampleEssayBtn" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition">
               <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
-              <span>샘플 불러오기</span>
+              <span>예시 보기</span>
             </button>
             <button id="clearEssayInputsBtn" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-600 text-xs font-medium transition">
               <i data-lucide="eraser" class="w-3.5 h-3.5"></i>
               <span>입력 비우기</span>
             </button>
           </div>
+        </div>
+
+        <!-- v262: 예시 보기(사용자 요청 12-29 "학생 글이나 첨삭 글 예시 보여주고 그걸 통해 첨삭 돌리게") -->
+        <div id="essayExamplePanel" class="hidden mb-4 rounded-2xl border border-indigo-100 bg-indigo-50/40 p-3 sm:p-4">
+          <div class="flex items-center justify-between gap-2 mb-2">
+            <div class="text-sm font-bold text-slate-900">예시로 써 보기</div>
+            <button type="button" id="essayExampleCloseBtn" class="w-8 h-8 inline-flex items-center justify-center rounded-lg hover:bg-white text-slate-500" aria-label="예시 닫기"><i data-lucide="x" class="w-4 h-4"></i></button>
+          </div>
+          <p class="text-xs text-slate-500 mb-3">예시를 넣거나 바로 분석해 보세요. 만든 예시 글이라 실제 학생 기록에는 저장되지 않아요(직접 저장을 누를 때만 저장).</p>
+          <div id="essayExampleList" class="grid grid-cols-1 md:grid-cols-3 gap-3"></div>
         </div>
 
         <div class="mb-4">
@@ -7437,15 +7447,68 @@
       document.getElementById('studentEssayInput').addEventListener('input', updateEssayInputStats);
       document.getElementById('teacherFeedbackInput').addEventListener('input', updateEssayInputStats);
 
-      document.getElementById('loadSampleEssayBtn').addEventListener('click', () => {
-        document.getElementById('essayTitleInput').value = '3회차 - 플랫폼 노동자의 법적 보호 필요성';
-        document.getElementById('studentEssayInput').value =
-          '최근 배달 플랫폼 노동자가 크게 늘어나고 있다. 이들은 자유롭게 일하는 것처럼 보이지만 실제로는 알고리즘의 지시를 받는다. 그러나 현행법상 개인사업자로 분류되어 산재보험 같은 보호를 받기 어렵다. 따라서 실질적인 종속성을 기준으로 노동자성을 인정하는 법 개정이 필요하다.';
-        document.getElementById('teacherFeedbackInput').value =
-          '[강점] 핵심 쟁점(형식적 자유 vs 실질적 알고리즘 통제)을 정확히 짚었고, 대립 구조가 명확함.\n[강점] 두괄식 및 결론의 정책 제언 연결이 자연스러움.\n[보완] "알고리즘의 지시"에 대한 구체적 사례(배차 불이익, 시간 제한 등)가 생략되어 설득력이 다소 약함.\n[수정] "크게 늘어나고 있다" -> 통계나 구체적 현상 어휘로 보강 필요.';
+      // v262: 예시 보기. 만든 글이고 실제 학생 글·이름은 없음
+      const ESSAY_EXAMPLES = [
+        {
+          kind: '학생 글 + 첨삭',
+          title: '3회차 - 플랫폼 노동자의 법적 보호 필요성',
+          student: '최근 배달 플랫폼 노동자가 크게 늘어나고 있다. 이들은 자유롭게 일하는 것처럼 보이지만 실제로는 알고리즘의 지시를 받는다. 그러나 현행법상 개인사업자로 분류되어 산재보험 같은 보호를 받기 어렵다. 따라서 실질적인 종속성을 기준으로 노동자성을 인정하는 법 개정이 필요하다.',
+          feedback: '[강점] 핵심 쟁점(형식적 자유 vs 실질적 알고리즘 통제)을 정확히 짚었고, 대립 구조가 명확함.\n[강점] 두괄식 및 결론의 정책 제언 연결이 자연스러움.\n[보완] "알고리즘의 지시"에 대한 구체적 사례(배차 불이익, 시간 제한 등)가 생략되어 설득력이 다소 약함.\n[수정] "크게 늘어나고 있다" -> 통계나 구체적 현상 어휘로 보강 필요.'
+        },
+        {
+          kind: '학생 글만 (첨삭 없이)',
+          title: '5회차 - 제시문 (가)·(나)의 행복관 비교',
+          student: '제시문 (가)는 행복을 욕구의 충족으로 본다. 원하는 것을 얻을 때 사람은 만족을 느끼고 이것이 곧 행복이라는 것이다. 반면 제시문 (나)는 행복을 덕을 실천하는 삶의 과정으로 본다. 즉 (나)에서 행복은 결과가 아니라 꾸준한 활동 속에 있다. 두 제시문은 행복을 개인의 내면에서 찾는다는 점에서 비슷하지만, (가)는 순간의 만족에, (나)는 삶 전체의 방향에 초점을 둔다는 점에서 다르다. 나는 (나)의 관점이 더 타당하다고 생각한다. 왜냐하면 욕구는 끝이 없어서 충족해도 또 다른 욕구가 생기기 때문이다.',
+          feedback: ''
+        },
+        {
+          kind: '요약형 답안 + 짧은 첨삭',
+          title: '7회차 - 제시문 (다) 요약 (400자)',
+          student: '제시문 (다)는 기술 발전이 일자리를 없앤다는 주장을 비판한다. 글쓴이는 과거 산업혁명 때도 기계가 사람을 대체했지만 새로운 직업이 많이 생겼다고 말한다. 또한 기술은 사람의 일을 돕는 도구이므로 걱정할 필요가 없다고 본다. 결국 기술 발전은 좋은 것이고 우리는 이를 받아들여야 한다.',
+          feedback: '[보완] 마지막 문장은 제시문에 없는 학생 자신의 평가라 요약 조건에 어긋남.\n[보완] "새로운 직업이 생겼다"는 근거가 제시문에서 어떤 사례로 나오는지 빠짐.'
+        }
+      ];
+      function fillEssayExample(i) {
+        const ex = ESSAY_EXAMPLES[i];
+        if (!ex) return;
+        document.getElementById('essayTitleInput').value = ex.title;
+        document.getElementById('studentEssayInput').value = ex.student;
+        document.getElementById('teacherFeedbackInput').value = ex.feedback;
         updateEssayInputStats();
-        showToast('샘플 학생 글과 첨삭을 불러왔습니다.');
+      }
+      (function renderEssayExamples() {
+        const list = document.getElementById('essayExampleList');
+        if (!list) return;
+        list.innerHTML = ESSAY_EXAMPLES.map((ex, i) => `
+          <div class="rounded-xl border border-slate-200 bg-white p-3 flex flex-col gap-2 min-w-0">
+            <div class="text-[11px] font-semibold text-indigo-600">${escapeHtml(ex.kind)}</div>
+            <div class="text-xs font-bold text-slate-900 break-keep">${escapeHtml(ex.title)}</div>
+            <p class="text-xs text-slate-600 leading-relaxed line-clamp-3">${escapeHtml(ex.student)}</p>
+            <details class="text-xs text-slate-600">
+              <summary class="cursor-pointer font-semibold text-slate-700">전문 보기</summary>
+              <div class="mt-1.5 space-y-2 max-h-60 overflow-y-auto">
+                <div><div class="font-semibold text-slate-800">학생 글</div><p class="whitespace-pre-wrap leading-relaxed">${escapeHtml(ex.student)}</p></div>
+                <div><div class="font-semibold text-slate-800">선생님 첨삭</div><p class="whitespace-pre-wrap leading-relaxed">${ex.feedback ? escapeHtml(ex.feedback) : '(없음, 학생 글만으로 분석)'}</p></div>
+              </div>
+            </details>
+            <div class="flex flex-wrap gap-1.5 mt-auto pt-1">
+              <button type="button" data-ex-fill="${i}" class="px-2.5 h-8 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700">넣기</button>
+              <button type="button" data-ex-run="${i}" class="px-2.5 h-8 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold">넣고 바로 분석</button>
+            </div>
+          </div>`).join('');
+        list.addEventListener('click', (e) => {
+          const f = e.target.closest('[data-ex-fill]');
+          const r = e.target.closest('[data-ex-run]');
+          if (f) { fillEssayExample(Number(f.dataset.exFill)); showToast('예시를 넣었어요.'); }
+          if (r) { fillEssayExample(Number(r.dataset.exRun)); handleAnalyzeEssay(); }
+        });
+      })();
+      document.getElementById('loadSampleEssayBtn').addEventListener('click', () => {
+        const p = document.getElementById('essayExamplePanel');
+        p.classList.toggle('hidden');
+        if (!p.classList.contains('hidden')) { safeIcons(); p.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }
       });
+      document.getElementById('essayExampleCloseBtn').addEventListener('click', () => document.getElementById('essayExamplePanel').classList.add('hidden'));
 
       document.getElementById('clearEssayInputsBtn').addEventListener('click', () => {
         document.getElementById('essayTitleInput').value = '';
@@ -15240,7 +15303,7 @@
   </script>
 <script>
 (function(){
-  var CLIENT_APP_VERSION = 'v261'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
+  var CLIENT_APP_VERSION = 'v262'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
   try { window.__SM_APP_VERSION = CLIENT_APP_VERSION; } catch (e) {}
   var reloaded = false;
   // 새 버전은 버튼 없이 저절로 바꿈 (사용자 요청 2026-12-13). 단, 작성 중에는 절대 새로고침하지 않음 (사용자 요청 2026-12-12).
