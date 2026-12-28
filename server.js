@@ -648,7 +648,7 @@ app.get('/sw.js', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'sw.js'));
 });
 // 배포 버전 한 곳에서 관리: /api/health, /api/version, index.html의 CLIENT_APP_VERSION이 모두 이 값을 씀
-const APP_VERSION = 'v263';
+const APP_VERSION = 'v264';
 let CACHED_INDEX_RAW = null;
 let CACHED_INDEX_BR = null;
 let CACHED_INDEX_GZ = null;
@@ -6949,9 +6949,11 @@ async function callGeminiWithFallback(apiKey, bodyObj, mode = 'vision') {
 
   // 1) 지금 쉬고 있지 않은 Gemini 모델을 차례로 시도 (최대 3개 · 시간 예산 안에서)
   //    예전엔 2개만 시도하고 45초간 Gemini 전체를 건너뛰어, 그사이 품질 낮은 보조 엔진에서 실패했음
+  const maxTries = Math.max(1, Math.min(3, Number(bodyObj && bodyObj._maxTries) || 3));
+  delete cleanBaseBody._maxTries;
   let tries = 0;
   for (const model of order) {
-    if (tries >= 3 || overBudget()) break;
+    if (tries >= maxTries || overBudget()) break;
     if (!isReady(model)) continue;
     if (onModelStatus && tries === 0) onModelStatus(`주 엔진(Gemini ${model}) 출제 중...`);
     tries++;
@@ -6964,6 +6966,8 @@ async function callGeminiWithFallback(apiKey, bodyObj, mode = 'vision') {
     await new Promise(r => setTimeout(r, 300));
   }
 
+  // _maxTries를 준 호출(첨삭 분석 등 빨리 끝나야 하는 것)은 기다리거나 다른 엔진으로 더 돌지 않음(API 사용량도 줄임)
+  if (bodyObj && bodyObj._maxTries) return { text: '', model: '', error: errors.join(' | ') || 'Gemini 응답 없음' };
   // 2) 분당 한도(429)로 쉬는 중인 모델만 대상으로, 가장 빨리 풀리는 모델을 기다렸다가 다시 시도
   //    (시간 초과·5xx로 실패한 모델은 쿨다운이 없으므로 여기서 곧바로 재시도하지 않음)
   const soonestCooling = () => order
@@ -7208,6 +7212,7 @@ app.post('/api/reflect-photos', async (req, res) => {
   }
 });
 
+const ESSAY_ANALYSIS_CACHE = new Map();
 app.post('/api/analyze-essay', async (req, res) => {
   if (!requireAuth(req, res)) return;
   if (!aiQuotaOk(req, res)) return;
@@ -7217,6 +7222,10 @@ app.post('/api/analyze-essay', async (req, res) => {
   const apiKey = (process.env.GEMINI_API_KEY || '').trim();
   const { studentText = '', feedbackText = '', promptSummary = '' } = req.body || {};
   if (!apiKey) return res.json({ ok: false, reason: 'NO_API_KEY' });
+  // v264: 같은 글·첨삭은 저장해 둔 결과를 바로 돌려줌(API 0회, 사용자 요청 12-29 "api 사용량은 적되, 빠르게")
+  const essayKey = crypto.createHash('sha1').update(JSON.stringify([String(studentText), String(feedbackText), String(promptSummary)])).digest('hex');
+  const cachedEssay = ESSAY_ANALYSIS_CACHE.get(essayKey);
+  if (cachedEssay && Date.now() - cachedEssay.at < 24 * 3600 * 1000) return res.json({ ok: true, result: cachedEssay.result, cached: true });
   try {
     const prompt = `당신은 대입 인문논술 과외 선생님 보조입니다. 아래 [반영된 제시문·논제 요약], [학생의 글], [선생님 첨삭]을 바탕으로 JSON만 반환하세요.
 
@@ -7247,7 +7256,7 @@ ${feedbackText}`;
       contents: [{ parts: [{ text: prompt }] }],
       generationConfig: { responseMimeType: 'application/json', temperature: 0.2 },
       // v262: 분석이 몇 분씩 걸리던 것 막기(빠른 모델부터, 한 번에 25초, 전체 35초 안에서만)
-      _preferFast: true, _fastThinking: true, _reqTimeoutMs: 25000, _budgetMs: 35000
+      _preferFast: true, _fastThinking: true, _thinkBudget: 0, _reqTimeoutMs: 20000, _budgetMs: 30000, _maxTries: 2
     }, 'chat');
     if (!result.text) return res.json({ ok: false, reason: result.error });
     const parsed = JSON.parse(String(result.text).replace(/^```(?:json)?\s*|\s*```$/g, ''));
@@ -7262,6 +7271,8 @@ ${feedbackText}`;
         tags: clean(parsed.tags, 4),
         actionPlan: String(parsed.actionPlan || '').trim()
       };
+      if (ESSAY_ANALYSIS_CACHE.size > 300) ESSAY_ANALYSIS_CACHE.delete(ESSAY_ANALYSIS_CACHE.keys().next().value);
+      ESSAY_ANALYSIS_CACHE.set(essayKey, { at: Date.now(), result: out });
       return res.json({ ok: true, result: out });
     }
     res.json({ ok: false, reason: 'JSON 파싱 실패' });
