@@ -648,7 +648,7 @@ app.get('/sw.js', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'sw.js'));
 });
 // 배포 버전 한 곳에서 관리: /api/health, /api/version, index.html의 CLIENT_APP_VERSION이 모두 이 값을 씀
-const APP_VERSION = 'v274';
+const APP_VERSION = 'v275';
 let CACHED_INDEX_RAW = null;
 let CACHED_INDEX_BR = null;
 let CACHED_INDEX_GZ = null;
@@ -1735,7 +1735,7 @@ function renderSeoSubPage({ title, description, canonicalUrl, badge, h1, bodyHtm
   <meta property="og:url" content="${esc(canonicalUrl)}" />
   <meta property="og:site_name" content="과외 학생 관리 · 학생관리" />
   <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-2857484634759539" crossorigin="anonymous"></script>
-  <link rel="stylesheet" href="/app.css?v=950c2a83e1" />
+  <link rel="stylesheet" href="/app.css?v=e8f3024b74" />
 </head>
 <body class="bg-slate-50 text-slate-800 antialiased min-h-screen flex flex-col">
   <header class="bg-white border-b border-slate-200 sticky top-0 z-20">
@@ -7208,7 +7208,7 @@ app.post('/api/reflect-photos', async (req, res) => {
       contents: [{ parts }],
       generationConfig: { temperature: 0.1, maxOutputTokens: 12288 },
       // v270: 사진 인식도 빠르게(바쁜 모델에서 오래 기다리지 않게). 실패해도 2번까지만
-      _preferFast: true, _liteFirst: true, _fastThinking: true, _thinkBudget: 0, _reqTimeoutMs: 45000, _budgetMs: 70000, _maxTries: 2
+      _preferFast: true, _liteFirst: true, _fastThinking: true, _thinkBudget: 0, _reqTimeoutMs: 60000, _budgetMs: 95000, _maxTries: 2
     }, 'vision');
     if (result.text) {
       const summary = splitReflectOutput(result.text);
