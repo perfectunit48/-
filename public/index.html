@@ -10124,11 +10124,12 @@
               .then(d => {
                 if (area.dataset.legendTok !== myToken) return;
                 const names = (d && Array.isArray(d.names)) ? d.names : [];
-                const bad = /모의|해설|답안|채점|출제|자연|의학|의예|수리|약대|약학|간호|공학|경쟁률|요강/;
+                // 문제지만 따로 있거나 '문제,해설,답안'이 한 파일인 것 모두 받음(한 파일이면 문제·제시문 쪽만 골라 보여 줌, v257)
+                const bad = /모의|자연|의학|의예|수리|약대|약학|간호|공학|경쟁률|요강/;
                 const picked = names.filter(n => /문제/.test(n) && !bad.test(n) && (!item.inc || item.inc.some(w => n.includes(w))));
                 if (!picked.length) { fallback(); safeIcons(); mountPdfJsViewers(); return; }
-                const labelOf = (n) => { const t = n.replace(/\.pdf$/i, '').split('_').pop().replace(/\s*문제(지)?\s*/g, ' ').replace(/\s+/g, ' ').trim(); return t || '문제지'; };
-                renderMulti({ type: 'multi', note: '레전드스터디닷컴(legendstudy.com)에 올라온 실제 시험 문제지입니다.', parts: picked.map(n => ({ label: labelOf(n), url: `https://legendstudy.com/${item.post}?file=${encodeURIComponent(n)}`, whole: true })) });
+                const labelOf = (n) => { const t = n.replace(/\.pdf$/i, '').split('_').pop().replace(/\s*문제.*$/, '').replace(/\s+/g, ' ').trim(); return t || '문제지'; };
+                renderMulti({ type: 'multi', note: '레전드스터디닷컴(legendstudy.com)에 올라온 실제 시험 자료입니다.', parts: picked.map(n => ({ label: labelOf(n), url: `https://legendstudy.com/${item.post}?file=${encodeURIComponent(n)}`, whole: !/해설|답안|채점|출제/.test(n) })) });
                 safeIcons();
                 mountPdfJsViewers();
               });
@@ -15227,7 +15228,7 @@
   </script>
 <script>
 (function(){
-  var CLIENT_APP_VERSION = 'v256'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
+  var CLIENT_APP_VERSION = 'v257'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
   try { window.__SM_APP_VERSION = CLIENT_APP_VERSION; } catch (e) {}
   var reloaded = false;
   // 새 버전은 버튼 없이 저절로 바꿈 (사용자 요청 2026-12-13). 단, 작성 중에는 절대 새로고침하지 않음 (사용자 요청 2026-12-12).
