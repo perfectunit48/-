@@ -648,7 +648,7 @@ app.get('/sw.js', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'sw.js'));
 });
 // 배포 버전 한 곳에서 관리: /api/health, /api/version, index.html의 CLIENT_APP_VERSION이 모두 이 값을 씀
-const APP_VERSION = 'v262';
+const APP_VERSION = 'v263';
 let CACHED_INDEX_RAW = null;
 let CACHED_INDEX_BR = null;
 let CACHED_INDEX_GZ = null;
@@ -7245,10 +7245,12 @@ ${studentText}
 ${feedbackText}`;
     const result = await callGeminiWithFallback(apiKey, {
       contents: [{ parts: [{ text: prompt }] }],
-      generationConfig: { responseMimeType: 'application/json', temperature: 0.2 }
+      generationConfig: { responseMimeType: 'application/json', temperature: 0.2 },
+      // v262: 분석이 몇 분씩 걸리던 것 막기(빠른 모델부터, 한 번에 25초, 전체 35초 안에서만)
+      _preferFast: true, _fastThinking: true, _reqTimeoutMs: 25000, _budgetMs: 35000
     }, 'chat');
     if (!result.text) return res.json({ ok: false, reason: result.error });
-    const parsed = JSON.parse(result.text);
+    const parsed = JSON.parse(String(result.text).replace(/^```(?:json)?\s*|\s*```$/g, ''));
     if (Array.isArray(parsed.strengths) && Array.isArray(parsed.weaknesses)) {
       // v261: 첨삭 요약에 더해 AI가 학생 글을 직접 읽고 판단한 장단점도 붙임(사용자 요청 12-28 "자체적으로도 판단해서 장단점도 써주고")
       const clean = (arr, n) => (Array.isArray(arr) ? arr : []).map(x => String(x == null ? '' : x).replace(/\s+/g, ' ').trim()).filter(Boolean).slice(0, n);

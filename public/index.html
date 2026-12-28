@@ -4754,11 +4754,15 @@
       let result = null;
       if (USE_LOCAL_NODE_SERVER) {
         try {
+          // v262: 45초 안에 답이 없으면 기다리지 않고 기본 분석으로 보여 줌
+          const ac = new AbortController();
+          const acTimer = setTimeout(() => ac.abort(), 45000);
           const r = await fetch('/api/analyze-essay', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ studentText, feedbackText, promptSummary })
-          });
+            body: JSON.stringify({ studentText, feedbackText, promptSummary }),
+            signal: ac.signal
+          }).finally(() => clearTimeout(acTimer));
           if (r.ok) {
             const d = await r.json();
             if (d && d.ok && d.result) result = d.result;
@@ -4766,6 +4770,7 @@
           }
         } catch (e) { recordDebugLog('ERROR', '서버 분석', e.message || e); }
       }
+      const usedLocal = !result;
       if (!result) result = analyzeLocally(studentText, feedbackText, promptSummary);
 
       currentAnalysisDraft = {
@@ -4788,7 +4793,8 @@
       btn.disabled = false;
       btn.innerHTML = '<i data-lucide="wand-2" class="w-4 h-4"></i><span>강점 · 약점 포인트 요약하기</span>';
       safeIcons();
-      showToast('강점과 약점 포인트 요약이 완료되었습니다.', 'success');
+      if (usedLocal) showToast(feedbackText ? 'AI 분석이 늦어 첨삭 내용만으로 정리했어요. 잠시 뒤 다시 눌러 보세요.' : 'AI 분석이 늦어 기본 분석으로 보여 드려요. 잠시 뒤 다시 눌러 보세요.', 'warning');
+      else showToast('강점과 약점 포인트 요약이 완료되었습니다.', 'success');
     }
 
     function parseBulletLines(text) {
@@ -15303,7 +15309,7 @@
   </script>
 <script>
 (function(){
-  var CLIENT_APP_VERSION = 'v262'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
+  var CLIENT_APP_VERSION = 'v263'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
   try { window.__SM_APP_VERSION = CLIENT_APP_VERSION; } catch (e) {}
   var reloaded = false;
   // 새 버전은 버튼 없이 저절로 바꿈 (사용자 요청 2026-12-13). 단, 작성 중에는 절대 새로고침하지 않음 (사용자 요청 2026-12-12).
