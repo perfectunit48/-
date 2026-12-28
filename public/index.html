@@ -767,7 +767,7 @@
   </style>
   <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-2857484634759539" crossorigin="anonymous"></script>
   <!-- 미리 만든 Tailwind CSS (tools/build-css.sh). 예전 CDN처럼 head 맨 끝에 둬서 기존 스타일 우선순위 유지 -->
-  <link rel="stylesheet" href="/app.css?v=1094a3445b" />
+  <link rel="stylesheet" href="/app.css?v=1d44b1ef31" />
 </head>
 <body class="min-h-screen flex flex-col" style="word-break:keep-all;overflow-wrap:break-word;">
 <div id="iosInAppBanner" class="hidden fixed top-0 inset-x-0 z-[120] bg-amber-50 border-b border-amber-300 px-3 py-2 text-xs text-amber-950 flex items-center justify-between gap-2 shadow-sm">
@@ -2401,6 +2401,7 @@
           <p class="text-xs sm:text-sm text-slate-500">학생마다 월마다 받을지, 정해진 횟수마다 받을지 정해 두면 받을 차례를 알려 드려요.</p>
         </div>
         <dl id="tuSummary" class="ap-att ap-att-3"></dl>
+        <div id="tuByMonth" class="rounded-xl bg-slate-50 p-3"></div>
         <div id="tuStudentList"></div>
       </div>
       <div class="grid lg:grid-cols-2 gap-5">
@@ -6259,13 +6260,23 @@
         const st = tuStatus(s);
         (Array.isArray(s.payments) ? s.payments : []).forEach(p => { if (p && String(p.paidAt || '').startsWith(key)) got += Number(p.amount) || 0; });
         if (!st) return;
-        expect += Number(st.left) || 0;
-        if (st.state === 'due') owe++;
+        // v269: '받을 차례'인 돈만 더함(아직 받을 날이 안 된 달은 빼서 실제 밀린 돈만 보이게)
+        if (st.state === 'due') { owe++; expect += Number(st.left) || 0; }
       });
       const sum = document.getElementById('tuSummary');
-      if (sum) sum.innerHTML = `<div><dt>아직 받을 금액</dt><dd>${tuWon(expect)}</dd></div>
+      if (sum) sum.innerHTML = `<div><dt>받을 차례인 금액</dt><dd>${tuWon(expect)}</dd></div>
         <div class="is-in"><dt>이번 달 받은 금액</dt><dd>${tuWon(got)}</dd></div>
         <div class="${owe ? 'is-out' : ''}"><dt>받을 차례</dt><dd>${owe}명</dd></div>`;
+      // v269: 최근 6달 받은 금액(모든 학생 합계, 받은 날 기준)
+      const byMonth = document.getElementById('tuByMonth');
+      if (byMonth) {
+        const months = [];
+        for (let i = 5; i >= 0; i--) months.push(tuMonthAdd(key, -i));
+        const tot = {};
+        students.forEach(s => (Array.isArray(s.payments) ? s.payments : []).forEach(p => { const k = String((p && p.paidAt) || '').slice(0, 7); if (tot[k] !== undefined || months.includes(k)) tot[k] = (tot[k] || 0) + (Number(p.amount) || 0); }));
+        const max = Math.max(1, ...months.map(k => tot[k] || 0));
+        byMonth.innerHTML = `<div class="text-xs font-semibold text-slate-500 mb-1.5">최근 6달 받은 금액</div><div class="grid grid-cols-6 gap-1.5 items-end">${months.map(k => `<div class="flex flex-col items-center gap-1 min-w-0"><div class="text-[10px] text-slate-500 whitespace-nowrap">${(tot[k] || 0) ? Math.round((tot[k] || 0) / 10000).toLocaleString('ko-KR') + '만' : '-'}</div><div class="w-full rounded-md bg-indigo-500/80" style="height:${Math.max(3, Math.round(48 * (tot[k] || 0) / max))}px"></div><div class="text-[10px] text-slate-600">${Number(k.slice(5))}월</div></div>`).join('')}</div>`;
+      }
       if (!students.length) { listEl.innerHTML = '<p class="text-center py-6 text-sm text-slate-400">먼저 학생을 추가해 주세요.</p>'; }
       else {
         listEl.innerHTML = `<div class="ap-rows">${students.map(s => {
@@ -6284,7 +6295,7 @@
               <span class="ap-tag ${tag}">${escapeHtml(st.text)}</span>
               ${st.state === 'due' ? `<button type="button" data-tu-sms="${escapeHtml(s.id)}" class="shrink-0 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold">안내 문자</button>` : ''}
               ${st.cfg.mode === 'month' && st.state === 'paid' && !st.owed.length
-                ? `<button type="button" data-tu-undo="${escapeHtml(s.id)}" class="shrink-0 px-2.5 py-1.5 rounded-lg text-slate-500 hover:bg-slate-100 text-xs font-semibold">되돌리기</button>`
+                ? `<button type="button" data-tu-undo="${escapeHtml(s.id)}" class="shrink-0 px-2.5 py-1.5 rounded-lg text-slate-500 hover:bg-slate-100 text-xs font-semibold">되돌리기</button><button type="button" data-tu-pay="${escapeHtml(s.id)}" class="shrink-0 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold" title="다음 달 수업료를 미리 받은 걸로 적어요">${escapeHtml(tuMonthLabel(st.nextKey))}분 미리</button>`
                 : `<button type="button" data-tu-pay="${escapeHtml(s.id)}" class="shrink-0 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold">받음</button>`}
             </div>`;
         }).join('')}</div>`;
@@ -6358,6 +6369,49 @@
         yes.focus();
       });
     }
+    // v269: '받음'을 누르면 받은 금액·날짜(횟수마다는 수업 수도)를 확인하고 고칠 수 있게(할인·일부만 받은 경우, 늦게 적는 경우)
+    function tuPayDialog({ title, amount, date, lessons, unit }) {
+      return new Promise(resolve => {
+        const wrap = document.createElement('div');
+        wrap.setAttribute('role', 'dialog');
+        wrap.setAttribute('aria-modal', 'true');
+        wrap.style.cssText = 'position:fixed;inset:0;z-index:10050;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(15,23,42,.45)';
+        const box = document.createElement('div');
+        box.style.cssText = 'width:100%;max-width:380px;max-height:90vh;overflow-y:auto;background:#fff;border-radius:18px;box-shadow:0 20px 50px rgba(15,23,42,.25);padding:20px';
+        const inp = 'width:100%;min-height:42px;border:1px solid #cbd5e1;border-radius:10px;padding:0 12px;font-size:15px;box-sizing:border-box';
+        const lab = 'display:block;font-size:12px;font-weight:600;color:#64748b;margin:10px 0 4px';
+        box.innerHTML = `<div style="display:flex;align-items:flex-start;justify-content:space-between;gap:8px"><p style="margin:0;font-size:15px;line-height:1.5;color:#0f172a;font-weight:700;word-break:keep-all"></p><button type="button" data-x aria-label="닫기" style="flex:none;width:32px;height:32px;border:0;background:#f1f5f9;border-radius:10px;font-size:18px;line-height:1;color:#475569">×</button></div>`
+          + (lessons != null ? `<label style="${lab}">수업 몇 회분</label><input data-l type="number" min="1" max="200" inputmode="numeric" style="${inp}" />` : '')
+          + `<label style="${lab}">받은 금액 (원)</label><input data-a type="number" min="0" step="1" inputmode="numeric" style="${inp}" />`
+          + `<label style="${lab}">받은 날</label><input data-d type="date" style="${inp}" />`
+          + `<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:16px"><button type="button" data-no style="min-height:42px;padding:0 16px;border-radius:12px;font-size:14px;font-weight:700;border:1px solid #e2e8f0;background:#fff;color:#334155">취소</button><button type="button" data-ok style="min-height:42px;padding:0 16px;border-radius:12px;font-size:14px;font-weight:700;border:1px solid #7c3aed;background:#7c3aed;color:#fff">받음으로 적기</button></div>`;
+        box.querySelector('p').textContent = title;
+        const aEl = box.querySelector('[data-a]'), dEl = box.querySelector('[data-d]'), lEl = box.querySelector('[data-l]');
+        aEl.value = String(Math.round(Number(amount) || 0));
+        dEl.value = date;
+        if (lEl) {
+          lEl.value = String(lessons);
+          lEl.addEventListener('input', () => { const n = Math.round(Number(lEl.value)); if (n > 0 && unit > 0) aEl.value = String(Math.round(unit * n)); });
+        }
+        wrap.append(box);
+        const done = v => { document.removeEventListener('keydown', onKey, true); wrap.remove(); resolve(v); };
+        const onKey = e => { if (e.key === 'Escape') { e.preventDefault(); done(null); } };
+        box.querySelector('[data-x]').addEventListener('click', () => done(null));
+        box.querySelector('[data-no]').addEventListener('click', () => done(null));
+        box.querySelector('[data-ok]').addEventListener('click', () => {
+          const a = Math.round(Number(aEl.value));
+          const d = String(dEl.value || '');
+          const l = lEl ? Math.round(Number(lEl.value)) : null;
+          if (!(a >= 0) || !/^\d{4}-\d{2}-\d{2}$/.test(d)) { showToast('금액과 받은 날을 확인해 주세요.', 'warning'); return; }
+          if (lEl && !(l >= 1 && l <= 200)) { showToast('수업 횟수를 1회 이상으로 넣어 주세요.', 'warning'); return; }
+          done({ amount: a, date: d, lessons: l });
+        });
+        wrap.addEventListener('click', e => { if (e.target === wrap) done(null); });
+        document.addEventListener('keydown', onKey, true);
+        document.body.appendChild(wrap);
+        aEl.focus();
+      });
+    }
     async function tuMarkPaid(sid) {
       const s = (state.students || []).find(x => x.id === sid);
       const cfg = tuCfg(s);
@@ -6368,11 +6422,15 @@
       if (cfg.mode === 'count') {
         // 더 한 수업이 있으면 그 횟수만큼(1회 값 × 횟수), 없으면 다음 묶음을 미리 받은 걸로 적음
         const over = (st && st.over) || 0;
-        const lessons = over > 0 ? over : cfg.count;
-        const amount = over > 0 ? st.left : cfg.amount;
-        if (over <= 0 && !(await appConfirm(`더 한 수업이 없어요. 다음 ${cfg.count}회분 ${tuWon(cfg.amount)}을 미리 받은 걸로 적을까요?`, '미리 받음'))) return;
+        const unit = cfg.amount / cfg.count;
+        const r = await tuPayDialog({
+          title: over > 0 ? `${s.name} 학생 · 더 한 수업 ${over}회분 (1회 ${tuWon(Math.round(unit))})` : `${s.name} 학생 · 더 한 수업이 없어요. 다음 수업을 미리 받은 걸로 적어요.`,
+          amount: over > 0 ? st.left : cfg.amount, date: today, lessons: over > 0 ? over : cfg.count, unit
+        });
+        if (!r) return;
+        const lessons = r.lessons, amount = r.amount;
         if (!cfg.since && !s.payments.some(p => p && p.period === 'count')) s.tuition.since = today;
-        s.payments.push({ id: 'pay-' + Date.now(), period: 'count', lessons, amount, paidAt: today });
+        s.payments.push({ id: 'pay-' + Date.now(), period: 'count', lessons, amount, paidAt: r.date });
         saveState();
         renderTuitionTab();
         showToast(`${s.name} 학생 수업 ${lessons}회분 ${tuWon(amount)}을 받음으로 적었어요.`, 'success');
@@ -6380,10 +6438,13 @@
       }
       const period = (st && st.nextKey) || tuMonthKey(new Date());
       if (s.payments.some(p => p.period === period)) return;
-      s.payments.push({ id: 'pay-' + Date.now(), period, amount: cfg.amount, paidAt: today });
+      const r = await tuPayDialog({ title: `${s.name} 학생 · ${tuMonthLabel(period)}분 수업료`, amount: cfg.amount, date: today, lessons: null });
+      if (!r) return;
+      if (s.payments.some(p => p.period === period)) return;
+      s.payments.push({ id: 'pay-' + Date.now(), period, amount: r.amount, paidAt: r.date });
       saveState();
       renderTuitionTab();
-      showToast(`${s.name} 학생 ${tuMonthLabel(period)}분 수업료 ${tuWon(cfg.amount)}을 받음으로 적었어요.`, 'success');
+      showToast(`${s.name} 학생 ${tuMonthLabel(period)}분 수업료 ${tuWon(r.amount)}을 받음으로 적었어요.`, 'success');
     }
     function tuSms(sid) {
       const s = (state.students || []).find(x => x.id === sid);
@@ -6681,6 +6742,11 @@
             if (st.state === 'due') {
               const t = next9(true);
               push(t.getTime(), '받을 수업료가 있어요', `${nm} 학생: ${st.text}${st.left ? ` (${tuWon(st.left)})` : ''}`, `tu-${s.id}-${ymd(t)}`);
+            } else if (st.cfg.mode === 'count' && st.remaining === 1) {
+              // v269: 미리 받은 수업이 1회 남았을 때 한 번 알려 줌(다음 수업부터는 받을 돈이 쌓임)
+              const t = next9(true);
+              const nPays = (Array.isArray(s.payments) ? s.payments : []).filter(x => x && x.period === 'count').length;
+              push(t.getTime(), '미리 받은 수업이 1회 남았어요', `${nm} 학생: 다음 수업이 미리 받은 마지막 수업이에요. 그다음부터는 1회 ${tuWon(Math.round(st.cfg.amount / st.cfg.count))}씩 받을 돈이 쌓여요.`, `tuc-${s.id}-${nPays}`);
             } else if (st.cfg.mode === 'month') {
               // 다음 받을 날 아침 9시
               for (let k = 0; k <= 8; k++) {
@@ -15309,7 +15375,7 @@
   </script>
 <script>
 (function(){
-  var CLIENT_APP_VERSION = 'v268'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
+  var CLIENT_APP_VERSION = 'v269'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
   try { window.__SM_APP_VERSION = CLIENT_APP_VERSION; } catch (e) {}
   var reloaded = false;
   // 새 버전은 버튼 없이 저절로 바꿈 (사용자 요청 2026-12-13). 단, 작성 중에는 절대 새로고침하지 않음 (사용자 요청 2026-12-12).
