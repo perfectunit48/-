@@ -9406,7 +9406,7 @@
         };
         box._qsess = null;
         for (const k in FIXED_QPAGES) if (decUrl.includes(k)) { box._qsess = FIXED_QSESS[k] || null; return FIXED_QPAGES[k].filter(n => n <= pdf.numPages); }
-        const ck = 'sm_qpages_v16::' + proxyUrl.replace(/[?&]retry=\d+/, '');
+        const ck = 'sm_qpages_v17::' + proxyUrl.replace(/[?&]retry=\d+/, '');
         if (box._qmemo && box._qmemo.k === ck && box._qmemo.n === pdf.numPages) { box._qsess = box._qmemo.s; return box._qmemo.p; } // 회차 버튼을 바꿀 때 다시 찾지 않게
         const dbg = /[?&]qdebug=[12]/.test(location.search), dbg2 = /[?&]qdebug=2/.test(location.search);
         if (!dbg) { try { const c = JSON.parse(localStorage.getItem(ck) || 'null'); if (c && c.n === pdf.numPages && Array.isArray(c.p)) { box._qsess = Array.isArray(c.s) ? c.s : null; return c.p; } } catch (e) {} }
@@ -9552,7 +9552,10 @@
               // ③ 제시문만 있고 물음(…하시오)이 고른 쪽에 없는데 다음 쪽에 있음(경희 2022: 제시문 뒤 [논제]가 다음 쪽, 글자 순서상 '출제의도'가 앞에 잡힘)
               const noInstr = (t) => t.replace(/다음제시문을읽고.{0,30}?답하시오\.?/g, '').replace(/논제에답하시오/g, '');
               const tail = !QWORD.test(noInstr(run.map(k => info[k - 1].tt).join(''))) && QWORD.test(noInstr(y.tt));
-              if (!tail && (!need || !ym.includes(need))) break;
+              // ④ 고른 마지막 쪽에 해설 시작이 없고, 다음 쪽 글이 '3.출제의도' 바로 뒤에 (2)·[논제] 같은 물음으로 이어짐(경희 2022 논제Ⅲ (2): 글자 순서상 제목이 먼저 잡힘)
+              const lastPg = info[run[run.length - 1] - 1], ySlice = y.end >= 0 ? y.tt.slice(y.end, y.end + 600) : '';
+              const tail2 = lastPg.end < 0 && y.end >= 0 && y.end < 40 && QWORD.test(ySlice) && /\(\d\)|\[논제|논제[ⅠⅡⅢⅣ]|문제\d/.test(ySlice.slice(0, 60));
+              if (!tail && !tail2 && (!need || !ym.includes(need))) break;
               fromCard.push(nx); cardSess[nx] = cardSess[run[0]]; run.push(nx); addedCont.push(nx);
             }
           });
@@ -14860,7 +14863,7 @@
   </script>
 <script>
 (function(){
-  var CLIENT_APP_VERSION = 'v252'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
+  var CLIENT_APP_VERSION = 'v253'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
   try { window.__SM_APP_VERSION = CLIENT_APP_VERSION; } catch (e) {}
   var reloaded = false;
   // 새 버전은 버튼 없이 저절로 바꿈 (사용자 요청 2026-12-13). 단, 작성 중에는 절대 새로고침하지 않음 (사용자 요청 2026-12-12).
