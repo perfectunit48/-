@@ -767,7 +767,7 @@
   </style>
   <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-2857484634759539" crossorigin="anonymous"></script>
   <!-- 미리 만든 Tailwind CSS (tools/build-css.sh). 예전 CDN처럼 head 맨 끝에 둬서 기존 스타일 우선순위 유지 -->
-  <link rel="stylesheet" href="/app.css?v=e8f3024b74" />
+  <link rel="stylesheet" href="/app.css?v=c1b0269c94" />
 </head>
 <body class="min-h-screen flex flex-col" style="word-break:keep-all;overflow-wrap:break-word;">
 <div id="iosInAppBanner" class="hidden fixed top-0 inset-x-0 z-[120] bg-amber-50 border-b border-amber-300 px-3 py-2 text-xs text-amber-950 flex items-center justify-between gap-2 shadow-sm">
@@ -8248,11 +8248,13 @@
         const im = arr[Number(ix)];
         if (!im) return;
         const ov = document.createElement('div');
-        ov.className = 'fixed inset-0 z-[95] bg-black/80 flex flex-col';
+        ov.className = 'fixed inset-0 z-[200] bg-black/90 flex flex-col';
         ov.setAttribute('role', 'dialog');
-        ov.innerHTML = `<div class="flex items-center justify-between gap-2 px-3 py-2 bg-black/60 text-white shrink-0"><span class="text-xs truncate">${escapeHtml(im.name || '사진')}</span><button type="button" class="w-9 h-9 inline-flex items-center justify-center rounded-lg hover:bg-white/10 text-xl" aria-label="닫기">×</button></div><div class="flex-1 overflow-auto p-2"><img src="${im.dataUrl}" alt="" class="w-full h-auto max-w-[1100px] mx-auto rounded" /></div>`;
+        ov.innerHTML = `<div class="flex items-center justify-between gap-2 px-3 py-2 bg-black/60 text-white shrink-0"><span class="text-xs truncate">${escapeHtml(im.name || '사진')} · 사진을 누르면 2배로 커져요</span><button type="button" class="w-9 h-9 inline-flex items-center justify-center rounded-lg hover:bg-white/10 text-xl" aria-label="닫기">×</button></div><div class="flex-1 overflow-auto p-2"><img src="${im.dataUrl}" alt="" class="cursor-zoom-in w-full h-auto max-w-[1100px] mx-auto rounded" /></div>`;
         const close = () => ov.remove();
         ov.querySelector('button').addEventListener('click', close);
+        const big = ov.querySelector('img');
+        big.addEventListener('click', () => { const on = big.classList.toggle('max-w-none'); big.style.width = on ? '200%' : ''; big.classList.toggle('w-full', !on); });
         ov.addEventListener('click', (ev) => { if (ev.target === ov) close(); });
         document.body.appendChild(ov);
       });
@@ -15525,7 +15527,7 @@
   </script>
 <script>
 (function(){
-  var CLIENT_APP_VERSION = 'v275'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
+  var CLIENT_APP_VERSION = 'v276'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
   try { window.__SM_APP_VERSION = CLIENT_APP_VERSION; } catch (e) {}
   var reloaded = false;
   // 새 버전은 버튼 없이 저절로 바꿈 (사용자 요청 2026-12-13). 단, 작성 중에는 절대 새로고침하지 않음 (사용자 요청 2026-12-12).
