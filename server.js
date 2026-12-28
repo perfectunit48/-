@@ -648,7 +648,7 @@ app.get('/sw.js', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'sw.js'));
 });
 // 배포 버전 한 곳에서 관리: /api/health, /api/version, index.html의 CLIENT_APP_VERSION이 모두 이 값을 씀
-const APP_VERSION = 'v255';
+const APP_VERSION = 'v256';
 let CACHED_INDEX_RAW = null;
 let CACHED_INDEX_BR = null;
 let CACHED_INDEX_GZ = null;
@@ -6031,6 +6031,54 @@ function sendPdfBuffer(req, res, buf, isDownload, fileName) {
   return res.send(buf);
 }
 
+// v256: 레전드스터디닷컴 글에 올라온 실제 기출(사용자 요청 2026-12-28 "레전드스터디닷컴도 확인좀").
+// 첨부 주소에는 기한이 있는 서명이 붙어 있어, 저장해 두지 않고 볼 때 글을 열어 새 주소를 찾음(찾은 목록은 6시간 기억).
+const LEGEND_POST_CACHE = new Map();
+function legendPostId(v) { const t = String(v || ''); return /^\d{3,5}$/.test(t) ? t : ''; }
+async function legendPostFiles(post, fresh = false) {
+  const hit = LEGEND_POST_CACHE.get(post);
+  if (!fresh && hit && Date.now() - hit.at < (hit.files.length ? 6 * 3600000 : 20 * 60000)) return hit.files;
+  const html = await fetchTextWithTimeout(`https://legendstudy.com/${post}`, 9000);
+  const files = [], seen = new Set();
+  for (const m of String(html || '').matchAll(/href=["'](https:\/\/blog\.kakaocdn\.net\/dna\/[^"'\s<>]+)["']/gi)) {
+    const url = m[1].replace(/&amp;/g, '&');
+    let name = '';
+    try {
+      const u = new URL(url);
+      if (u.hostname !== 'blog.kakaocdn.net' || u.protocol !== 'https:') continue;
+      name = decodeURIComponent(u.pathname.split('/').pop() || '');
+    } catch (e) { continue; }
+    if (!/\.pdf$/i.test(name) || name.length > 200 || seen.has(name)) continue;
+    seen.add(name);
+    files.push({ name, url });
+    if (files.length >= 80) break;
+  }
+  LEGEND_POST_CACHE.set(post, { at: Date.now(), files });
+  return files;
+}
+app.get('/api/legend-files', async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const post = legendPostId(req.query.post);
+  if (!post) return res.status(400).json({ ok: false });
+  if (!checkRateLimit(`legend::${getClientIp(req)}`, 60, 10 * 60 * 1000)) return res.status(429).json({ ok: false });
+  const files = await legendPostFiles(post).catch(() => []);
+  res.json({ ok: files.length > 0, names: files.map(f => f.name) }); // 서명 붙은 주소는 내보내지 않음(이름만)
+});
+async function getLegendPdfBuffer(post, name) {
+  const key = `legend:${post}:${name}`;
+  const mem = pdfMemGet(key);
+  if (mem) return mem;
+  for (const fresh of [false, true]) { // 서명 기한이 지났을 수 있으니 한 번은 글을 새로 열어 다시 시도
+    const f = (await legendPostFiles(post, fresh)).find(x => x.name === name);
+    if (!f) continue;
+    try {
+      const { buffer } = await fetchPdfRaced(f.url, () => []);
+      pdfMemPut(key, buffer);
+      return buffer;
+    } catch (e) {}
+  }
+  throw new Error('레전드스터디 첨부 PDF를 받지 못함');
+}
 app.get('/api/pdf-proxy', async (req, res) => {
   // 로그인한 사용자만 사용 (외부인이 Render 5GB 대역폭을 소모하는 공개 프록시로 악용하지 못하게)
   const authUser = requireAuth(req, res);
@@ -6049,6 +6097,16 @@ app.get('/api/pdf-proxy', async (req, res) => {
   const fileName = (req.query.name || 'essay_exam').replace(/[^a-zA-Z0-9가-힣._-]/g, '_') + '.pdf';
 
   const isKorean = korExamOk(year, type) && (kind === 'q' || kind === 'a');
+  const legendM = !isKorean && /^https:\/\/legendstudy\.com\/(\d{3,5})\?file=([^&#]{1,600})$/.exec(String(targetUrl || ''));
+  if (legendM) {
+    try {
+      const buf = await getLegendPdfBuffer(legendM[1], decodeURIComponent(legendM[2]));
+      return sendPdfBuffer(req, res, buf, isDownload, fileName);
+    } catch (err) {
+      console.error('[PDF Proxy legend]', legendM[1], err.message);
+      return res.status(502).send('PDF 서버 연결에 실패했습니다.');
+    }
+  }
   if (!isKorean && (!targetUrl || !isSafePublicPdfUrl(targetUrl))) {
     return res.status(400).send('허용되지 않은 PDF URL입니다.');
   }

@@ -8963,7 +8963,10 @@
         'sejong_2021': { type: 'multi', src: 'kicegg', parts: [{ label: "인문계열 A형", url: 'https://kicegg.com/files/essay-v2/es_sejong_012.pdf', whole: true }, { label: "인문계열 B형", url: 'https://kicegg.com/files/essay-v2/es_sejong_014.pdf', whole: true }, { label: "인문계열 C형", url: 'https://kicegg.com/files/essay-v2/es_sejong_016.pdf', whole: true }] },
         'sejong_2020': { type: 'multi', src: 'kicegg', parts: [{ label: "인문계열 A형", url: 'https://kicegg.com/files/essay-v2/es_sejong_006.pdf', whole: true }, { label: "인문계열 B형", url: 'https://kicegg.com/files/essay-v2/es_sejong_007.pdf', whole: true }] },
         'sejong_2019': { type: 'multi', src: 'kicegg', parts: [{ label: "인문계열", url: 'https://kicegg.com/files/essay-v2/es_sejong_001.pdf', whole: true }] },
-        'soongsil_2024': { type: 'multi', src: 'kicegg', note: '이 학년도 실제 기출은 공개된 곳이 없어, 대학이 낸 모의논술 문제지(기출해체분석기 공개 자료)입니다.', parts: [{ label: "모의 인문계열", url: 'https://kicegg.com/files/essay-v2/es_soongsil_034.pdf', whole: true }] },
+        'soongsil_2024': { type: 'legend', post: 1734, fallback: { type: 'multi', src: 'kicegg', note: '이 학년도 실제 기출은 공개된 곳이 없어, 대학이 낸 모의논술 문제지(기출해체분석기 공개 자료)입니다.', parts: [{ label: "모의 인문계열", url: 'https://kicegg.com/files/essay-v2/es_soongsil_034.pdf', whole: true }] } },
+        'soongsil_2025': { type: 'legend', post: 1735 },
+        'soongsil_2026': { type: 'legend', post: 1736 },
+        'catholic_2026': { type: 'legend', post: 1714 },
         'soongsil_2023': { type: 'multi', src: 'kicegg', parts: [{ label: "인문계열", url: 'https://kicegg.com/files/essay-v2/es_soongsil_027.pdf', whole: true }] },
         'soongsil_2022': { type: 'multi', src: 'kicegg', parts: [{ label: "인문계열", url: 'https://kicegg.com/files/essay-v2/es_soongsil_020.pdf', whole: true }] },
         'soongsil_2021': { type: 'multi', src: 'kicegg', parts: [{ label: "인문계열", url: 'https://kicegg.com/files/essay-v2/es_soongsil_013.pdf', whole: true }] },
@@ -10083,8 +10086,9 @@
               <button type="button" class="open-pdf-action-btn inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs font-semibold transition" data-url="${escapeHtml(item.officialUrl)}" data-doc="${escapeHtml(univ.name + ' 입학처 자료실')}">${escapeHtml(univ.name)} 입학처 자료실 열기</button>
             </div>
           </div>`;
-        } else if (item && item.type === 'multi') {
+        } else if (item && (item.type === 'multi' || item.type === 'legend')) {
           // 시험 회차·계열별로 따로 공개된 문제지: 회차 버튼으로 하나씩 골라 봄(사용자 요청 2026-12-27 회차별 버튼 "어 그렇게 해줘")
+          const renderMulti = (item) => {
           const srcNote = item.note ? ' ' + item.note : item.src === 'kicegg' ? ' 공개 기출 모음(기출해체분석기)에 올라온 실제 시험 문제지입니다.' : '';
           const partCard = (i) => buildPdfCardHtml(
             `${year}학년도 ${univ.name} 논술 ${item.parts[i].label} 문제·제시문`,
@@ -10103,6 +10107,32 @@
             safeIcons();
             mountPdfJsViewers();
           });
+          };
+          if (item.type === 'multi') renderMulti(item);
+          else {
+            // v256: 레전드스터디닷컴 글에 올라온 실제 기출(사용자 요청 12-28 "레전드스터디닷컴도 확인좀"). 첨부 주소는 기한이 있어 서버가 볼 때마다 글에서 새로 찾음
+            const myToken = (area.dataset.legendTok = String(Date.now() + Math.random()));
+            area.innerHTML = `<div class="rounded-2xl border border-indigo-100 bg-indigo-50/40 p-6 text-center text-xs sm:text-sm font-semibold text-indigo-700">${year}학년도 ${escapeHtml(univ.name)} 문제지를 불러오는 중...</div>`;
+            const fallback = () => {
+              const fb = item.fallback;
+              if (fb && fb.type === 'multi') renderMulti(fb);
+              else if (fb && fb.type === 'report') area.innerHTML = buildPdfCardHtml(`${year}학년도 ${univ.name} 논술 문제·제시문`, fb.note || '보고서에서 문제와 제시문 쪽만 골라 보여 드려요. [전체 보기]를 누르면 해설·채점 기준까지 볼 수 있어요.', fb.url, 'indigo');
+              else { delete PRESET_EXAM_PDFS[`${univId}_${year}`]; document.getElementById('openExamViewerBtn').click(); return; } // 못 불러오면 예전처럼 서버가 보고서를 찾아 보여 줌
+            };
+            fetch(`/api/legend-files?post=${encodeURIComponent(item.post)}`)
+              .then(r => r.ok ? r.json() : null).catch(() => null)
+              .then(d => {
+                if (area.dataset.legendTok !== myToken) return;
+                const names = (d && Array.isArray(d.names)) ? d.names : [];
+                const bad = /모의|해설|답안|채점|출제|자연|의학|의예|수리|약대|약학|간호|공학|경쟁률|요강/;
+                const picked = names.filter(n => /문제/.test(n) && !bad.test(n) && (!item.inc || item.inc.some(w => n.includes(w))));
+                if (!picked.length) { fallback(); safeIcons(); mountPdfJsViewers(); return; }
+                const labelOf = (n) => { const t = n.replace(/\.pdf$/i, '').split('_').pop().replace(/\s*문제(지)?\s*/g, ' ').replace(/\s+/g, ' ').trim(); return t || '문제지'; };
+                renderMulti({ type: 'multi', note: '레전드스터디닷컴(legendstudy.com)에 올라온 실제 시험 문제지입니다.', parts: picked.map(n => ({ label: labelOf(n), url: `https://legendstudy.com/${item.post}?file=${encodeURIComponent(n)}`, whole: true })) });
+                safeIcons();
+                mountPdfJsViewers();
+              });
+          }
         } else if (item && item.type === 'report') {
           area.innerHTML = buildPdfCardHtml(
             `${year}학년도 ${univ.name} 논술 문제·제시문`,
@@ -15197,7 +15227,7 @@
   </script>
 <script>
 (function(){
-  var CLIENT_APP_VERSION = 'v255'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
+  var CLIENT_APP_VERSION = 'v256'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
   try { window.__SM_APP_VERSION = CLIENT_APP_VERSION; } catch (e) {}
   var reloaded = false;
   // 새 버전은 버튼 없이 저절로 바꿈 (사용자 요청 2026-12-13). 단, 작성 중에는 절대 새로고침하지 않음 (사용자 요청 2026-12-12).
