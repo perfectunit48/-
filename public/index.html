@@ -2560,9 +2560,9 @@
         <div>
           <h2 class="text-base sm:text-lg font-bold text-slate-900 flex items-center gap-2">
             <i data-lucide="book-marked" class="w-5 h-5 text-indigo-600"></i>
-            주요 12개 대학 인문논술 기출 열람 (2019~2026학년도)
+            인문논술 26개 대학 기출 열람 (2019~2026학년도)
           </h2>
-          <p class="text-xs sm:text-sm text-slate-500 mt-0.5">연·고·서·성·한·중·경·외·건·동·홍·숙 대학과 학년도를 선택하면 해당 대학의 선행학습 영향평가 보고서 PDF가 바로 뜹니다.</p>
+          <p class="text-xs sm:text-sm text-slate-500 mt-0.5">주요 12개 대학(연·고·서·성·한·중·경·외·건·동·홍·숙)과 이화·숭실·세종·서울여·성신·광운·단국·인하·아주·경북·부산·가톨릭·덕성·연세(미래) 중 대학과 학년도를 고르면 그해 문제·제시문이 바로 뜹니다.</p>
         </div>
 
         <div class="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
@@ -3603,7 +3603,7 @@
         </div>
         <div class="rounded-xl bg-slate-50 border border-slate-200 p-3.5">
           <div class="font-bold text-slate-900 mb-1">5. 논술 기출 · 공지사항 · 문의하기</div>
-          <p><strong>논술 기출</strong> 탭에서 주요 12개 대학의 2019~2026학년도 선행학습영향평가 보고서를 열람할 수 있으며, 상단 <strong>확성기 아이콘</strong>(공지사항)과 화면 <strong>오른쪽 아래 편지 아이콘</strong>(오류 제보·문의하기)을 바로 이용할 수 있습니다.</p>
+          <p><strong>논술 기출</strong> 탭에서 인문논술 26개 대학의 2019~2026학년도 문제·제시문을 볼 수 있으며, 상단 <strong>확성기 아이콘</strong>(공지사항)과 화면 <strong>오른쪽 아래 편지 아이콘</strong>(오류 제보·문의하기)을 바로 이용할 수 있습니다.</p>
         </div>
       </div>
       <div id="userGuideKoreanBody" class="hidden mt-4 flex-1 overflow-y-auto space-y-3.5 text-xs sm:text-sm text-slate-700 leading-relaxed custom-scrollbar pr-1">
@@ -8885,6 +8885,110 @@
         'skku_2019': { type: 'multi', src: 'kicegg', parts: [{ label: '인문계 1·2교시', url: 'https://kicegg.com/files/essay-v10/sk_2019_ann_in_q.pdf?name=2019%ED%95%99%EB%85%84%EB%8F%84%20%EC%84%B1%EA%B7%A0%EA%B4%80%EB%8C%80%ED%95%99%EA%B5%90%20%EB%85%BC%EC%88%A0%20%EC%9D%B8%EB%AC%B8%EA%B3%84%20%EB%AC%B8%EC%A0%9C.pdf', whole: true }] },
         'yonsei_2024': { type: 'multi', src: 'kicegg', parts: [{ label: '인문계열', url: 'https://kicegg.com/files/essay-v1/es_yonsei_047.pdf?name=2024%ED%95%99%EB%85%84%EB%8F%84%20%EC%97%B0%EC%84%B8%EB%8C%80%ED%95%99%EA%B5%90%20%EB%85%BC%EC%88%A0%20%EC%9D%B8%EB%AC%B8%EA%B3%84%20%EB%AC%B8%EC%A0%9C.pdf', whole: true }] },
         'hongik_2025': { type: 'report', url: 'https://cdn013.negagea.net/dgsmidc/omr/seoul/web/univ_info2025/%ED%99%8D%EC%9D%B5%EB%8C%80%ED%95%99%EA%B5%90%28%EC%84%9C%EC%9A%B8%29/%ED%99%8D%EC%9D%B5%EB%8C%80%ED%95%99%EA%B5%90%28%EC%84%9C%EC%9A%B8%29_2025%ED%95%99%EB%85%84%EB%8F%84_%EC%84%A0%ED%96%89%ED%95%99%EC%8A%B5%EC%98%81%ED%96%A5%ED%8F%89%EA%B0%80.pdf' },
+        // v255: 인문논술(약술형 아님)을 보는 대학 14곳 추가(사용자 요청 2026-12-28 "인문논술 시행 대학 모든 곳 다 추가해줘"), 공개 기출 모음(기출해체분석기)의 실제 시험 문제지
+        'ajou_2026': { type: 'multi', src: 'kicegg', note: '이 학년도 실제 기출은 공개된 곳이 없어, 대학이 낸 모의논술 문제지(기출해체분석기 공개 자료)입니다.', parts: [{ label: "모의 인문계열", url: 'https://kicegg.com/files/essay-v16/mk_ajou_2026_01_q.pdf', whole: true }] },
+        'ajou_2025': { type: 'multi', src: 'kicegg', note: '이 학년도 실제 기출은 공개된 곳이 없어, 대학이 낸 모의논술 문제지(기출해체분석기 공개 자료)입니다.', parts: [{ label: "모의 인문계열", url: 'https://kicegg.com/files/essay-v16/mk_ajou_2025_01_q.pdf', whole: true }] },
+        'ajou_2024': { type: 'multi', src: 'kicegg', note: '이 학년도 실제 기출은 공개된 곳이 없어, 대학이 낸 모의논술 문제지(기출해체분석기 공개 자료)입니다.', parts: [{ label: "모의 인문계열", url: 'https://kicegg.com/files/essay-v1/es_ajou_058.pdf', whole: true }] },
+        'ajou_2023': { type: 'multi', src: 'kicegg', parts: [{ label: "인문계열", url: 'https://kicegg.com/files/essay-v1/es_ajou_044.pdf', whole: true }] },
+        'ajou_2022': { type: 'multi', src: 'kicegg', note: '이 학년도 실제 기출은 공개된 곳이 없어, 대학이 낸 모의논술 문제지(기출해체분석기 공개 자료)입니다.', parts: [{ label: "모의 인문계열", url: 'https://kicegg.com/files/hwp-pdf-v3/x11223_q.pdf', whole: true }] },
+        'ajou_2021': { type: 'multi', src: 'kicegg', parts: [{ label: "인문계열 오전", url: 'https://kicegg.com/files/essay-v1/es_ajou_026.pdf', whole: true }, { label: "인문계열 오후", url: 'https://kicegg.com/files/essay-v1/es_ajou_028.pdf', whole: true }] },
+        'ajou_2020': { type: 'multi', src: 'kicegg', parts: [{ label: "인문계열", url: 'https://kicegg.com/files/essay-v1/es_ajou_001.pdf', whole: true }] },
+        'ajou_2019': { type: 'multi', src: 'kicegg', parts: [{ label: "인문계열", url: 'https://kicegg.com/files/essay-v3/es7_ajou_053.pdf', whole: true }] },
+        'catholic_2025': { type: 'multi', src: 'kicegg', parts: [{ label: "사회계열 1번", url: 'https://kicegg.com/files/essay-v2/es_catholic_038.pdf', whole: true }, { label: "사회계열 2번", url: 'https://kicegg.com/files/essay-v2/es_catholic_039.pdf', whole: true }, { label: "사회계열 3번", url: 'https://kicegg.com/files/essay-v2/es_catholic_040.pdf', whole: true }] },
+        'catholic_2024': { type: 'multi', src: 'kicegg', parts: [{ label: "사회계열", url: 'https://kicegg.com/files/essay-v2/es_catholic_035.pdf', whole: true }] },
+        'catholic_2023': { type: 'multi', src: 'kicegg', parts: [{ label: "사회계열", url: 'https://kicegg.com/files/essay-v2/es_catholic_026.pdf', whole: true }] },
+        'catholic_2022': { type: 'multi', src: 'kicegg', parts: [{ label: "사회계열 A형", url: 'https://kicegg.com/files/essay-v2/es_catholic_020.pdf', whole: true }, { label: "사회계열 B형", url: 'https://kicegg.com/files/essay-v2/es_catholic_021.pdf', whole: true }] },
+        'catholic_2021': { type: 'multi', src: 'kicegg', parts: [{ label: "사회계열 A형", url: 'https://kicegg.com/files/essay-v2/es_catholic_013.pdf', whole: true }, { label: "사회계열 B형", url: 'https://kicegg.com/files/essay-v2/es_catholic_014.pdf', whole: true }] },
+        'catholic_2020': { type: 'multi', src: 'kicegg', parts: [{ label: "사회계열", url: 'https://kicegg.com/files/essay-v2/es_catholic_007.pdf', whole: true }] },
+        'catholic_2019': { type: 'multi', src: 'kicegg', parts: [{ label: "사회계열", url: 'https://kicegg.com/files/essay-v2/es_catholic_003.pdf', whole: true }] },
+        'dankook_2026': { type: 'multi', src: 'kicegg', parts: [{ label: "인문계열 오전", url: 'https://kicegg.com/files/essay-v13/gf_dankook_2026_01_q.pdf', whole: true }, { label: "인문계열 오후", url: 'https://kicegg.com/files/essay-v13/gf_dankook_2026_03_q.pdf', whole: true }] },
+        'dankook_2025': { type: 'multi', src: 'kicegg', parts: [{ label: "인문계열 오전", url: 'https://kicegg.com/files/essay-v2/es_dankook_045.pdf', whole: true }, { label: "인문계열 오후", url: 'https://kicegg.com/files/essay-v2/es_dankook_046.pdf', whole: true }] },
+        'dankook_2024': { type: 'multi', src: 'kicegg', parts: [{ label: "인문계열 오전", url: 'https://kicegg.com/files/essay-v2/es_dankook_039.pdf', whole: true }, { label: "인문계열 오후", url: 'https://kicegg.com/files/essay-v2/es_dankook_037.pdf', whole: true }] },
+        'dankook_2023': { type: 'multi', src: 'kicegg', parts: [{ label: "인문계열 오전", url: 'https://kicegg.com/files/essay-v2/es_dankook_025.pdf', whole: true }, { label: "인문계열 오후", url: 'https://kicegg.com/files/essay-v2/es_dankook_027.pdf', whole: true }] },
+        'dankook_2022': { type: 'multi', src: 'kicegg', parts: [{ label: "인문계열 오전", url: 'https://kicegg.com/files/essay-v2/es_dankook_017.pdf', whole: true }, { label: "인문계열 오후", url: 'https://kicegg.com/files/essay-v2/es_dankook_019.pdf', whole: true }] },
+        'dankook_2021': { type: 'multi', src: 'kicegg', parts: [{ label: "인문계열 오전", url: 'https://kicegg.com/files/essay-v2/es_dankook_009.pdf', whole: true }, { label: "인문계열 오후", url: 'https://kicegg.com/files/essay-v2/es_dankook_011.pdf', whole: true }] },
+        'dankook_2020': { type: 'multi', src: 'kicegg', parts: [{ label: "인문계열 오전", url: 'https://kicegg.com/files/essay-v2/es_dankook_001.pdf', whole: true }, { label: "인문계열 오후", url: 'https://kicegg.com/files/essay-v2/es_dankook_003.pdf', whole: true }] },
+        'dankook_2019': { type: 'multi', src: 'kicegg', parts: [{ label: "인문계열 오전", url: 'https://kicegg.com/files/essay-v3/es7_dankook_045.pdf', whole: true }, { label: "인문계열 오후", url: 'https://kicegg.com/files/essay-v3/es7_dankook_047.pdf', whole: true }] },
+        'duksung_2026': { type: 'multi', src: 'kicegg', parts: [{ label: "인문계열", url: 'https://kicegg.com/files/essay-v13/gf_duksung_2026_01_q.pdf', whole: true }] },
+        'duksung_2024': { type: 'multi', src: 'kicegg', parts: [{ label: "인문계열", url: 'https://kicegg.com/files/essay-v14/g2_duksung_2024_01_q.pdf', whole: true }] },
+        'duksung_2023': { type: 'multi', src: 'kicegg', parts: [{ label: "인문계열", url: 'https://kicegg.com/files/essay-v14/g2_duksung_2023_01_q.pdf', whole: true }] },
+        'duksung_2022': { type: 'multi', src: 'kicegg', parts: [{ label: "인문계열", url: 'https://kicegg.com/files/essay-v14/g2_duksung_2022_01_q.pdf', whole: true }] },
+        'duksung_2021': { type: 'multi', src: 'kicegg', parts: [{ label: "인문계열", url: 'https://kicegg.com/files/essay-v14/g2_duksung_2021_01_q.pdf', whole: true }] },
+        'duksung_2019': { type: 'multi', src: 'kicegg', parts: [{ label: "인문계열", url: 'https://kicegg.com/files/essay-v2/es_duksung_009.pdf', whole: true }] },
+        'ewha_2026': { type: 'multi', src: 'kicegg', parts: [{ label: "인문계열Ⅰ", url: 'https://kicegg.com/files/essay-v13/gf_ewha_2026_01_q.pdf', whole: true }, { label: "인문계열Ⅱ", url: 'https://kicegg.com/files/essay-v13/gf_ewha_2026_02_q.pdf', whole: true }] },
+        'ewha_2025': { type: 'multi', src: 'kicegg', parts: [{ label: "인문계열Ⅰ", url: 'https://kicegg.com/files/essay-v13/gf_ewha_2025_01_q.pdf', whole: true }, { label: "인문계열Ⅱ", url: 'https://kicegg.com/files/essay-v13/gf_ewha_2025_02_q.pdf', whole: true }] },
+        'ewha_2024': { type: 'multi', src: 'kicegg', parts: [{ label: "인문계열Ⅰ", url: 'https://kicegg.com/files/essay-v14/g2_ewha_2024_07_q.pdf', whole: true }, { label: "인문계열Ⅱ", url: 'https://kicegg.com/files/essay-v14/g2_ewha_2024_08_q.pdf', whole: true }] },
+        'ewha_2023': { type: 'multi', src: 'kicegg', parts: [{ label: "인문계열Ⅰ", url: 'https://kicegg.com/files/essay-v1/es_ewha_015.pdf', whole: true }, { label: "인문계열Ⅱ", url: 'https://kicegg.com/files/essay-v1/es_ewha_017.pdf', whole: true }] },
+        'ewha_2022': { type: 'multi', src: 'kicegg', parts: [{ label: "인문계열Ⅰ", url: 'https://kicegg.com/files/essay-v1/es_ewha_007.pdf', whole: true }, { label: "인문계열Ⅱ", url: 'https://kicegg.com/files/essay-v1/es_ewha_009.pdf', whole: true }] },
+        'ewha_2021': { type: 'multi', src: 'kicegg', parts: [{ label: "인문계열Ⅰ", url: 'https://kicegg.com/files/essay-v1/es_ewha_001.pdf', whole: true }, { label: "인문계열Ⅱ", url: 'https://kicegg.com/files/essay-v1/es_ewha_003.pdf', whole: true }] },
+        'ewha_2020': { type: 'multi', src: 'kicegg', parts: [{ label: "인문계열Ⅰ", url: 'https://kicegg.com/files/essay-v3/es7_ewha_066.pdf', whole: true }, { label: "인문계열Ⅱ", url: 'https://kicegg.com/files/essay-v3/es7_ewha_068.pdf', whole: true }] },
+        'ewha_2019': { type: 'multi', src: 'kicegg', parts: [{ label: "인문계열Ⅰ", url: 'https://kicegg.com/files/essay-v3/es7_ewha_050.pdf', whole: true }, { label: "인문계열Ⅱ", url: 'https://kicegg.com/files/essay-v3/es7_ewha_052.pdf', whole: true }] },
+        'inha_2026': { type: 'multi', src: 'kicegg', parts: [{ label: "인문계열", url: 'https://kicegg.com/files/essay-v13/gf_inha_2026_01_q.pdf', whole: true }] },
+        'inha_2025': { type: 'multi', src: 'kicegg', parts: [{ label: "인문계열", url: 'https://kicegg.com/files/essay-v13/gf_inha_2025_01_q.pdf', whole: true }] },
+        'inha_2024': { type: 'multi', src: 'kicegg', parts: [{ label: "인문계열", url: 'https://kicegg.com/files/essay-v14/g2_inha_2024_01_q.pdf', whole: true }] },
+        'inha_2023': { type: 'multi', src: 'kicegg', parts: [{ label: "인문계열", url: 'https://kicegg.com/files/essay-v1/es_inha_022.pdf', whole: true }] },
+        'inha_2022': { type: 'multi', src: 'kicegg', parts: [{ label: "인문계열", url: 'https://kicegg.com/files/essay-v1/es_inha_011.pdf', whole: true }] },
+        'inha_2021': { type: 'multi', src: 'kicegg', parts: [{ label: "인문계열", url: 'https://kicegg.com/files/essay-v1/es_inha_001.pdf', whole: true }] },
+        'inha_2020': { type: 'multi', src: 'kicegg', parts: [{ label: "인문계열", url: 'https://kicegg.com/files/essay-v3/es7_inha_065.pdf', whole: true }] },
+        'inha_2019': { type: 'multi', src: 'kicegg', parts: [{ label: "인문계열 오전", url: 'https://kicegg.com/files/essay-v3/es7_inha_053.pdf', whole: true }, { label: "인문계열 오후", url: 'https://kicegg.com/files/essay-v3/es7_inha_055.pdf', whole: true }] },
+        'knu_2026': { type: 'multi', src: 'kicegg', parts: [{ label: "인문계열", url: 'https://kicegg.com/files/essay-v13/gf_knu_2026_02_q.pdf', whole: true }] },
+        'knu_2025': { type: 'multi', src: 'kicegg', parts: [{ label: "인문계열", url: 'https://kicegg.com/files/essay-v13/gf_knu_2025_02_q.pdf', whole: true }] },
+        'knu_2024': { type: 'multi', src: 'kicegg', parts: [{ label: "인문계열", url: 'https://kicegg.com/files/essay-v2/es_knu_042.pdf', whole: true }] },
+        'knu_2023': { type: 'multi', src: 'kicegg', parts: [{ label: "인문계열", url: 'https://kicegg.com/files/essay-v2/es_knu_026.pdf', whole: true }] },
+        'knu_2022': { type: 'multi', src: 'kicegg', parts: [{ label: "인문계열", url: 'https://kicegg.com/files/essay-v2/es_knu_013.pdf', whole: true }] },
+        'knu_2021': { type: 'multi', src: 'kicegg', parts: [{ label: "인문계열", url: 'https://kicegg.com/files/essay-v2/es_knu_007.pdf', whole: true }] },
+        'knu_2020': { type: 'multi', src: 'kicegg', parts: [{ label: "인문계열", url: 'https://kicegg.com/files/essay-v2/es_knu_001.pdf', whole: true }] },
+        'knu_2019': { type: 'multi', src: 'kicegg', parts: [{ label: "인문계열", url: 'https://kicegg.com/files/essay-v3/es7_knu_044.pdf', whole: true }] },
+        'kw_2026': { type: 'multi', src: 'kicegg', parts: [{ label: "인문계열 1교시", url: 'https://kicegg.com/files/essay-v13/gf_kw_2026_01_q.pdf', whole: true }] },
+        'kw_2025': { type: 'multi', src: 'kicegg', note: '이 학년도 실제 기출은 공개된 곳이 없어, 대학이 낸 모의논술 문제지(기출해체분석기 공개 자료)입니다.', parts: [{ label: "모의 인문계열 오전", url: 'https://kicegg.com/files/essay-v2/es_kw_044.pdf', whole: true }] },
+        'kw_2024': { type: 'multi', src: 'kicegg', parts: [{ label: "인문계열 오전", url: 'https://kicegg.com/files/essay-v2/es_kw_040.pdf', whole: true }] },
+        'kw_2023': { type: 'multi', src: 'kicegg', parts: [{ label: "인문계열 오전", url: 'https://kicegg.com/files/essay-v2/es_kw_027.pdf', whole: true }] },
+        'kw_2022': { type: 'multi', src: 'kicegg', parts: [{ label: "인문계열 오전", url: 'https://kicegg.com/files/essay-v2/es_kw_018.pdf', whole: true }] },
+        'kw_2021': { type: 'multi', src: 'kicegg', parts: [{ label: "인문계열 오전", url: 'https://kicegg.com/files/essay-v2/es_kw_009.pdf', whole: true }] },
+        'kw_2020': { type: 'multi', src: 'kicegg', parts: [{ label: "인문계열 오전", url: 'https://kicegg.com/files/essay-v2/es_kw_001.pdf', whole: true }] },
+        'kw_2019': { type: 'multi', src: 'kicegg', parts: [{ label: "인문계열 오전", url: 'https://kicegg.com/files/essay-v3/es7_kw_043.pdf', whole: true }] },
+        'pusan_2026': { type: 'multi', src: 'kicegg', parts: [{ label: "인문계열", url: 'https://kicegg.com/files/essay-v13/gf_pusan_2026_01_q.pdf', whole: true }] },
+        'pusan_2025': { type: 'multi', src: 'kicegg', parts: [{ label: "인문계열", url: 'https://kicegg.com/files/essay-v13/gf_pusan_2025_01_q.pdf', whole: true }] },
+        'pusan_2024': { type: 'multi', src: 'kicegg', parts: [{ label: "사회계열", url: 'https://kicegg.com/files/essay-v2/es_pusan_040.pdf', whole: true }] },
+        'pusan_2023': { type: 'multi', src: 'kicegg', parts: [{ label: "사회계열", url: 'https://kicegg.com/files/essay-v2/es_pusan_035.pdf', whole: true }] },
+        'pusan_2022': { type: 'multi', src: 'kicegg', parts: [{ label: "사회계열", url: 'https://kicegg.com/files/essay-v2/es_pusan_023.pdf', whole: true }] },
+        'pusan_2021': { type: 'multi', src: 'kicegg', parts: [{ label: "사회계열", url: 'https://kicegg.com/files/essay-v2/es_pusan_013.pdf', whole: true }] },
+        'pusan_2020': { type: 'multi', src: 'kicegg', parts: [{ label: "사회계열", url: 'https://kicegg.com/files/essay-v2/es_pusan_003.pdf', whole: true }] },
+        'pusan_2019': { type: 'multi', src: 'kicegg', parts: [{ label: "사회계열 1번", url: 'https://kicegg.com/files/essay-v4/es7_pusan_055.pdf', whole: true }, { label: "사회계열 2번", url: 'https://kicegg.com/files/essay-v4/es7_pusan_056.pdf', whole: true }, { label: "사회계열 3번", url: 'https://kicegg.com/files/essay-v4/es7_pusan_057.pdf', whole: true }] },
+        'sejong_2026': { type: 'multi', src: 'kicegg', parts: [{ label: "인문계열", url: 'https://kicegg.com/files/essay-v13/gf_sejong_2026_02_q.pdf', whole: true }] },
+        'sejong_2025': { type: 'multi', src: 'kicegg', note: '이 학년도 실제 기출은 공개된 곳이 없어, 대학이 낸 모의논술 문제지(기출해체분석기 공개 자료)입니다.', parts: [{ label: "모의 인문계열", url: 'https://kicegg.com/files/essay-v16/mk_sejong_2025_01_q.pdf', whole: true }] },
+        'sejong_2024': { type: 'multi', src: 'kicegg', parts: [{ label: "인문계열", url: 'https://kicegg.com/files/essay-v14/g2_sejong_2024_01_q.pdf', whole: true }] },
+        'sejong_2023': { type: 'multi', src: 'kicegg', parts: [{ label: "인문계열", url: 'https://kicegg.com/files/essay-v2/es_sejong_042.pdf', whole: true }] },
+        'sejong_2022': { type: 'multi', src: 'kicegg', parts: [{ label: "인문계열 A형", url: 'https://kicegg.com/files/essay-v2/es_sejong_026.pdf', whole: true }, { label: "인문계열 B형", url: 'https://kicegg.com/files/essay-v2/es_sejong_028.pdf', whole: true }] },
+        'sejong_2021': { type: 'multi', src: 'kicegg', parts: [{ label: "인문계열 A형", url: 'https://kicegg.com/files/essay-v2/es_sejong_012.pdf', whole: true }, { label: "인문계열 B형", url: 'https://kicegg.com/files/essay-v2/es_sejong_014.pdf', whole: true }, { label: "인문계열 C형", url: 'https://kicegg.com/files/essay-v2/es_sejong_016.pdf', whole: true }] },
+        'sejong_2020': { type: 'multi', src: 'kicegg', parts: [{ label: "인문계열 A형", url: 'https://kicegg.com/files/essay-v2/es_sejong_006.pdf', whole: true }, { label: "인문계열 B형", url: 'https://kicegg.com/files/essay-v2/es_sejong_007.pdf', whole: true }] },
+        'sejong_2019': { type: 'multi', src: 'kicegg', parts: [{ label: "인문계열", url: 'https://kicegg.com/files/essay-v2/es_sejong_001.pdf', whole: true }] },
+        'soongsil_2024': { type: 'multi', src: 'kicegg', note: '이 학년도 실제 기출은 공개된 곳이 없어, 대학이 낸 모의논술 문제지(기출해체분석기 공개 자료)입니다.', parts: [{ label: "모의 인문계열", url: 'https://kicegg.com/files/essay-v2/es_soongsil_034.pdf', whole: true }] },
+        'soongsil_2023': { type: 'multi', src: 'kicegg', parts: [{ label: "인문계열", url: 'https://kicegg.com/files/essay-v2/es_soongsil_027.pdf', whole: true }] },
+        'soongsil_2022': { type: 'multi', src: 'kicegg', parts: [{ label: "인문계열", url: 'https://kicegg.com/files/essay-v2/es_soongsil_020.pdf', whole: true }] },
+        'soongsil_2021': { type: 'multi', src: 'kicegg', parts: [{ label: "인문계열", url: 'https://kicegg.com/files/essay-v2/es_soongsil_013.pdf', whole: true }] },
+        'soongsil_2020': { type: 'multi', src: 'kicegg', parts: [{ label: "인문계열", url: 'https://kicegg.com/files/essay-v2/es_soongsil_009.pdf', whole: true }] },
+        'soongsil_2019': { type: 'multi', src: 'kicegg', parts: [{ label: "상경계열", url: 'https://kicegg.com/files/essay-v2/es_soongsil_001.pdf', whole: true }] },
+        'sungshin_2026': { type: 'report', url: 'https://kicegg.com/files/essay-v20/sungshin_2026_report.pdf' },
+        'sungshin_2025': { type: 'multi', src: 'kicegg', parts: [{ label: "인문계열 1교시", url: 'https://kicegg.com/files/essay-v2/es_sungshin_067.pdf', whole: true }, { label: "인문계열 2교시", url: 'https://kicegg.com/files/essay-v2/es_sungshin_069.pdf', whole: true }] },
+        'sungshin_2024': { type: 'multi', src: 'kicegg', parts: [{ label: "인문계열 1교시", url: 'https://kicegg.com/files/essay-v2/es_sungshin_055.pdf', whole: true }, { label: "인문계열 2교시", url: 'https://kicegg.com/files/essay-v2/es_sungshin_056.pdf', whole: true }] },
+        'sungshin_2023': { type: 'multi', src: 'kicegg', parts: [{ label: "인문계열 1교시", url: 'https://kicegg.com/files/essay-v2/es_sungshin_039.pdf', whole: true }, { label: "인문계열 2교시", url: 'https://kicegg.com/files/essay-v2/es_sungshin_041.pdf', whole: true }] },
+        'sungshin_2022': { type: 'multi', src: 'kicegg', parts: [{ label: "인문계열 1교시", url: 'https://kicegg.com/files/essay-v2/es_sungshin_029.pdf', whole: true }, { label: "인문계열 2교시", url: 'https://kicegg.com/files/essay-v2/es_sungshin_031.pdf', whole: true }] },
+        'sungshin_2021': { type: 'multi', src: 'kicegg', parts: [{ label: "인문계열 1교시", url: 'https://kicegg.com/files/essay-v2/es_sungshin_019.pdf', whole: true }, { label: "인문계열 2교시", url: 'https://kicegg.com/files/essay-v2/es_sungshin_021.pdf', whole: true }] },
+        'sungshin_2020': { type: 'multi', src: 'kicegg', parts: [{ label: "인문계열", url: 'https://kicegg.com/files/essay-v2/es_sungshin_011.pdf', whole: true }] },
+        'sungshin_2019': { type: 'multi', src: 'kicegg', parts: [{ label: "인문계열 1교시", url: 'https://kicegg.com/files/essay-v2/es_sungshin_001.pdf', whole: true }, { label: "인문계열 2교시", url: 'https://kicegg.com/files/essay-v2/es_sungshin_003.pdf', whole: true }] },
+        'swu_2026': { type: 'report', url: 'https://kicegg.com/files/essay-v20/swu_2026_report.pdf' },
+        'swu_2025': { type: 'multi', src: 'kicegg', parts: [{ label: "사회계열 오전", url: 'https://kicegg.com/files/essay-v2/es_swu_026.pdf' }, { label: "사회계열 오후", url: 'https://kicegg.com/files/essay-v2/es_swu_027.pdf' }] },
+        'swu_2024': { type: 'multi', src: 'kicegg', parts: [{ label: "사회계열 오전", url: 'https://kicegg.com/files/essay-v2/es_swu_023.pdf' }, { label: "사회계열", url: 'https://kicegg.com/files/essay-v2/es_swu_024.pdf' }] },
+        'swu_2023': { type: 'multi', src: 'kicegg', parts: [{ label: "사회계열 오전", url: 'https://kicegg.com/files/essay-v2/es_swu_020.pdf' }, { label: "사회계열", url: 'https://kicegg.com/files/essay-v2/es_swu_021.pdf' }] },
+        'swu_2022': { type: 'multi', src: 'kicegg', parts: [{ label: "사회계열 오전", url: 'https://kicegg.com/files/essay-v2/es_swu_017.pdf' }, { label: "사회계열", url: 'https://kicegg.com/files/essay-v2/es_swu_018.pdf' }] },
+        'swu_2021': { type: 'multi', src: 'kicegg', parts: [{ label: "사회계열 오전", url: 'https://kicegg.com/files/essay-v2/es_swu_013.pdf' }, { label: "사회계열 오후", url: 'https://kicegg.com/files/essay-v2/es_swu_014.pdf' }] },
+        'swu_2020': { type: 'multi', src: 'kicegg', parts: [{ label: "인문계열 1번", url: 'https://kicegg.com/files/essay-v2/es_swu_009.pdf' }, { label: "인문계열 2번", url: 'https://kicegg.com/files/essay-v2/es_swu_010.pdf' }] },
+        'swu_2019': { type: 'multi', src: 'kicegg', parts: [{ label: "사회계열 1번", url: 'https://kicegg.com/files/essay-v2/es_swu_003.pdf' }, { label: "사회계열 2번", url: 'https://kicegg.com/files/essay-v2/es_swu_004.pdf' }] },
+        'yonseimirae_2026': { type: 'multi', src: 'kicegg', parts: [{ label: "미래인재", url: 'https://kicegg.com/files/essay-v2/es_yonseimirae_021.pdf' }] },
+        'yonseimirae_2025': { type: 'multi', src: 'kicegg', parts: [{ label: "미래인재", url: 'https://kicegg.com/files/essay-v2/es_yonseimirae_018.pdf' }] },
+        'yonseimirae_2024': { type: 'multi', src: 'kicegg', parts: [{ label: "미래인재", url: 'https://kicegg.com/files/essay-v2/es_yonseimirae_012.pdf' }] },
+        'yonseimirae_2023': { type: 'multi', src: 'kicegg', parts: [{ label: "미래인재", url: 'https://kicegg.com/files/essay-v2/es_yonseimirae_006.pdf' }] },
       };
 
       const INFO_2027_MAP = {
@@ -8981,6 +9085,107 @@
           guideUrl: '',
           slots: [
             { date: '11/21(토)~22(일)', time: '7월 중 공지', depts: '인문계열, 의류학과' }
+          ]
+        },
+        ewha: {
+          quota: '2027학년도 인문 논술 시험 일정 (모집인원·세부 시간은 대학 모집요강에서 확인하세요)',
+          guideUrl: '',
+          slots: [
+            { date: "11/28(토)", time: "인문Ⅰ 08:30~12:10 / 인문Ⅱ 14:20~18:00 (입실 포함 일정)", depts: "인문계열" }
+          ]
+        },
+        soongsil: {
+          quota: '2027학년도 인문 논술 시험 일정 (모집인원·세부 시간은 대학 모집요강에서 확인하세요)',
+          guideUrl: '',
+          slots: [
+            { date: "11/21(토)", time: "15:00~16:40", depts: "인문계열" },
+            { date: "11/21(토)", time: "18:30~20:10", depts: "경상계열" }
+          ]
+        },
+        sejong: {
+          quota: '2027학년도 인문 논술 시험 일정 (모집인원·세부 시간은 대학 모집요강에서 확인하세요)',
+          guideUrl: '',
+          slots: [
+            { date: "11/28(토)", time: "09:00~11:00", depts: "인문계열" },
+            { date: "11/28(토)", time: "14:00~16:00", depts: "자유전공(인문·자연)" }
+          ]
+        },
+        swu: {
+          quota: '2027학년도 인문 논술 시험 일정 (모집인원·세부 시간은 대학 모집요강에서 확인하세요)',
+          guideUrl: '',
+          slots: [
+            { date: "11/21(토)", time: "10:00~11:30", depts: "인문사회계열 (오전반)" }
+          ]
+        },
+        sungshin: {
+          quota: '2027학년도 인문 논술 시험 일정 (모집인원·세부 시간은 대학 모집요강에서 확인하세요)',
+          guideUrl: '',
+          slots: [
+            { date: "10/4(일)", time: "오전 10시 또는 오후 3시 (학과별)", depts: "인문계열" }
+          ]
+        },
+        kw: {
+          quota: '2027학년도 인문 논술 시험 일정 (모집인원·세부 시간은 대학 모집요강에서 확인하세요)',
+          guideUrl: '',
+          slots: [
+            { date: "11/29(일)", time: "10:00~12:00 (1교시)", depts: "인문계열" },
+            { date: "11/29(일)", time: "14:30~16:30 (2교시)", depts: "인문계열" }
+          ]
+        },
+        dankook: {
+          quota: '2027학년도 인문 논술 시험 일정 (모집인원·세부 시간은 대학 모집요강에서 확인하세요)',
+          guideUrl: '',
+          slots: [
+            { date: "10/18(일)", time: "09:30~11:30 / 15:00~17:00 (모집단위별)", depts: "인문계열" }
+          ]
+        },
+        inha: {
+          quota: '2027학년도 인문 논술 시험 일정 (모집인원·세부 시간은 대학 모집요강에서 확인하세요)',
+          guideUrl: '',
+          slots: [
+            { date: "12/5(토)", time: "09:00~10:40", depts: "인문계열" }
+          ]
+        },
+        ajou: {
+          quota: '2027학년도 인문 논술 시험 일정 (모집인원·세부 시간은 대학 모집요강에서 확인하세요)',
+          guideUrl: '',
+          slots: [
+            { date: "12/6(일)", time: "09:00~11:00", depts: "인문계열" }
+          ]
+        },
+        knu: {
+          quota: '2027학년도 인문 논술 시험 일정 (모집인원·세부 시간은 대학 모집요강에서 확인하세요)',
+          guideUrl: '',
+          slots: [
+            { date: "11/28(토)", time: "09:30~11:10", depts: "인문계열" }
+          ]
+        },
+        pusan: {
+          quota: '2027학년도 인문 논술 시험 일정 (모집인원·세부 시간은 대학 모집요강에서 확인하세요)',
+          guideUrl: '',
+          slots: [
+            { date: "11/28(토)", time: "15:30~17:10", depts: "인문·사회계열" }
+          ]
+        },
+        catholic: {
+          quota: '2027학년도 인문 논술 시험 일정 (모집인원·세부 시간은 대학 모집요강에서 확인하세요)',
+          guideUrl: '',
+          slots: [
+            { date: "10/11(일)", time: "15:00~16:30", depts: "인문사회계열" }
+          ]
+        },
+        duksung: {
+          quota: '2027학년도 인문 논술 시험 일정 (모집인원·세부 시간은 대학 모집요강에서 확인하세요)',
+          guideUrl: '',
+          slots: [
+            { date: "11/29(일)", time: "14:30~16:00", depts: "인문·사회계열" }
+          ]
+        },
+        yonseimirae: {
+          quota: '2027학년도 인문 논술 시험 일정 (모집인원·세부 시간은 대학 모집요강에서 확인하세요)',
+          guideUrl: '',
+          slots: [
+            { date: "10/16(금)", time: "120분 (시간은 대학 공지)", depts: "인문·자연" }
           ]
         }
       };
@@ -9100,6 +9305,132 @@
           meta: '2문항(소문항 포함) · 제시문 요약·비교·적용형',
           officialUrl: 'https://admission.sookmyung.ac.kr/',
           note: ''
+        },
+        {
+          id: 'ewha', name: "이화여대", group: 'more',
+          tracks: [
+            { name: "인문계열Ⅰ·Ⅱ", duration: "대학 공지 참고", sessions: [] }
+          ],
+          meta: "인문계열Ⅰ·Ⅱ · 제시문 기반 서술형 논술",
+          officialUrl: '',
+          note: ''
+        },
+        {
+          id: 'soongsil', name: "숭실대", group: 'more',
+          tracks: [
+            { name: "인문·경상계열", duration: "100분", sessions: [] }
+          ],
+          meta: "인문계열 · 경상계열(수리 포함 가능) 서술형 논술",
+          officialUrl: '',
+          note: ''
+        },
+        {
+          id: 'sejong', name: "세종대", group: 'more',
+          tracks: [
+            { name: "인문계열", duration: "120분", sessions: [] }
+          ],
+          meta: "인문계열 · 제시문 기반 서술형 논술",
+          officialUrl: '',
+          note: ''
+        },
+        {
+          id: 'swu', name: "서울여대", group: 'more',
+          tracks: [
+            { name: "인문사회계열", duration: "90분", sessions: [] }
+          ],
+          meta: "인문사회계열 · 제시문 기반 서술형 논술",
+          officialUrl: '',
+          note: ''
+        },
+        {
+          id: 'sungshin', name: "성신여대", group: 'more',
+          tracks: [
+            { name: "인문계열", duration: "대학 공지 참고", sessions: [] }
+          ],
+          meta: "인문계열 · 제시문 기반 서술형 논술",
+          officialUrl: '',
+          note: ''
+        },
+        {
+          id: 'kw', name: "광운대", group: 'more',
+          tracks: [
+            { name: "인문계열", duration: "120분", sessions: [] }
+          ],
+          meta: "인문계열 · 제시문 기반 서술형 논술",
+          officialUrl: '',
+          note: ''
+        },
+        {
+          id: 'dankook', name: "단국대", group: 'more',
+          tracks: [
+            { name: "인문계열", duration: "120분", sessions: [] }
+          ],
+          meta: "인문계열 · 제시문 기반 서술형 논술 (오전·오후)",
+          officialUrl: '',
+          note: ''
+        },
+        {
+          id: 'inha', name: "인하대", group: 'more',
+          tracks: [
+            { name: "인문계열", duration: "100분", sessions: [] }
+          ],
+          meta: "인문계열 · 제시문 기반 서술형 논술",
+          officialUrl: '',
+          note: ''
+        },
+        {
+          id: 'ajou', name: "아주대", group: 'more',
+          tracks: [
+            { name: "인문계열", duration: "120분", sessions: [] }
+          ],
+          meta: "인문계열 · 제시문 기반 서술형 논술",
+          officialUrl: '',
+          note: ''
+        },
+        {
+          id: 'knu', name: "경북대", group: 'more',
+          tracks: [
+            { name: "인문계열", duration: "100분", sessions: [] }
+          ],
+          meta: "인문계열 · 제시문 기반 서술형 논술",
+          officialUrl: '',
+          note: ''
+        },
+        {
+          id: 'pusan', name: "부산대", group: 'more',
+          tracks: [
+            { name: "인문·사회계열", duration: "100분", sessions: [] }
+          ],
+          meta: "인문·사회계열 · 제시문 기반 서술형 논술",
+          officialUrl: '',
+          note: ''
+        },
+        {
+          id: 'catholic', name: "가톨릭대", group: 'more',
+          tracks: [
+            { name: "인문사회계열", duration: "90분", sessions: [] }
+          ],
+          meta: "인문사회계열 · 제시문 기반 서술형 논술",
+          officialUrl: '',
+          note: ''
+        },
+        {
+          id: 'duksung', name: "덕성여대", group: 'more',
+          tracks: [
+            { name: "인문·사회계열", duration: "90분", sessions: [] }
+          ],
+          meta: "인문·사회계열 · 제시문 기반 서술형 논술",
+          officialUrl: '',
+          note: ''
+        },
+        {
+          id: 'yonseimirae', name: "연세대(미래)", group: 'more',
+          tracks: [
+            { name: "인문(미래인재)", duration: "120분", sessions: [] }
+          ],
+          meta: "미래캠퍼스 인문 · 제시문 기반 서술형 논술",
+          officialUrl: '',
+          note: ''
         }
       ];
 
@@ -9152,7 +9483,8 @@
       function populateExamSelectors() {
         const univSel = document.getElementById('examUnivSelect');
         if (!univSel) return;
-        univSel.innerHTML = EXAM_UNIV_DATA.map(u => `<option value="${u.id}">${u.name}</option>`).join('');
+        const opt = u => `<option value="${u.id}">${u.name}</option>`;
+        univSel.innerHTML = `<optgroup label="주요 12개 대학">${EXAM_UNIV_DATA.filter(u => u.group !== 'more').map(opt).join('')}</optgroup><optgroup label="그 외 인문논술 대학">${EXAM_UNIV_DATA.filter(u => u.group === 'more').map(opt).join('')}</optgroup>`;
       }
 
 
@@ -9821,6 +10153,7 @@
         }
 
         const info27 = INFO_2027_MAP[univId];
+        { const ib = document.getElementById('exam2027InfoBox'); if (ib) ib.classList.toggle('hidden', !info27); }
         if (info27) {
           document.getElementById('exam2027Title').textContent = `2027학년도 ${univ.name} 인문논술 모집인원 · 시험 날짜 및 시간`;
           document.getElementById('exam2027QuotaSummary').textContent = info27.quota;
@@ -14864,7 +15197,7 @@
   </script>
 <script>
 (function(){
-  var CLIENT_APP_VERSION = 'v254'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
+  var CLIENT_APP_VERSION = 'v255'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
   try { window.__SM_APP_VERSION = CLIENT_APP_VERSION; } catch (e) {}
   var reloaded = false;
   // 새 버전은 버튼 없이 저절로 바꿈 (사용자 요청 2026-12-13). 단, 작성 중에는 절대 새로고침하지 않음 (사용자 요청 2026-12-12).

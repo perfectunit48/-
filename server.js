@@ -648,7 +648,7 @@ app.get('/sw.js', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'sw.js'));
 });
 // 배포 버전 한 곳에서 관리: /api/health, /api/version, index.html의 CLIENT_APP_VERSION이 모두 이 값을 씀
-const APP_VERSION = 'v254';
+const APP_VERSION = 'v255';
 let CACHED_INDEX_RAW = null;
 let CACHED_INDEX_BR = null;
 let CACHED_INDEX_GZ = null;
@@ -1989,7 +1989,21 @@ const ESSAY_UNIV_NAMES = {
   konkuk: { full: ['건국대학교'], short: '건국대' },
   dongguk: { full: ['동국대학교', '동국대학교(서울)'], short: '동국대' },
   hongik: { full: ['홍익대학교', '홍익대학교(서울)'], short: '홍익대' },
-  sookmyung: { full: ['숙명여자대학교'], short: '숙명여대' }
+  sookmyung: { full: ['숙명여자대학교'], short: '숙명여대' },
+  ewha: { full: ["이화여자대학교"], short: "이화여대" },
+  soongsil: { full: ["숭실대학교"], short: "숭실대" },
+  sejong: { full: ["세종대학교"], short: "세종대" },
+  swu: { full: ["서울여자대학교"], short: "서울여대" },
+  sungshin: { full: ["성신여자대학교"], short: "성신여대" },
+  kw: { full: ["광운대학교"], short: "광운대" },
+  dankook: { full: ["단국대학교"], short: "단국대" },
+  inha: { full: ["인하대학교"], short: "인하대" },
+  ajou: { full: ["아주대학교"], short: "아주대" },
+  knu: { full: ["경북대학교"], short: "경북대" },
+  pusan: { full: ["부산대학교"], short: "부산대" },
+  catholic: { full: ["가톨릭대학교"], short: "가톨릭대" },
+  duksung: { full: ["덕성여자대학교"], short: "덕성여대" },
+  yonseimirae: { full: ["연세대학교(미래)"], short: "연세대(미래)" }
 };
 const ESSAY_PDF_FIND_CACHE = new Map();
 function probePdfUrl(urlStr, redirectsLeft = 3) {
