@@ -648,7 +648,7 @@ app.get('/sw.js', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'sw.js'));
 });
 // 배포 버전 한 곳에서 관리: /api/health, /api/version, index.html의 CLIENT_APP_VERSION이 모두 이 값을 씀
-const APP_VERSION = 'v276';
+const APP_VERSION = 'v277';
 let CACHED_INDEX_RAW = null;
 let CACHED_INDEX_BR = null;
 let CACHED_INDEX_GZ = null;
@@ -7232,7 +7232,7 @@ app.post('/api/analyze-essay', async (req, res) => {
   const { studentText = '', feedbackText = '', promptSummary = '' } = req.body || {};
   if (!apiKey) return res.json({ ok: false, reason: 'NO_API_KEY' });
   // v264: 같은 글·첨삭은 저장해 둔 결과를 바로 돌려줌(API 0회, 사용자 요청 12-29 "api 사용량은 적되, 빠르게")
-  const essayKey = crypto.createHash('sha1').update(JSON.stringify(['essay-v270', String(studentText), String(feedbackText), String(promptSummary)])).digest('hex');
+  const essayKey = crypto.createHash('sha1').update(JSON.stringify(['essay-v277', String(studentText), String(feedbackText), String(promptSummary)])).digest('hex');
   const cachedEssay = ESSAY_ANALYSIS_CACHE.get(essayKey);
   if (cachedEssay && Date.now() - cachedEssay.at < 24 * 3600 * 1000) return res.json({ ok: true, result: cachedEssay.result, cached: true });
   // v270: 사진에서 읽은 원문(판독 원문)도 함께 보내 학생 글이 제시문·문제와 맞는지 확인(사용자 요청 12-29)
@@ -7260,13 +7260,13 @@ app.post('/api/analyze-essay', async (req, res) => {
    - "근거가 부족함", "논리가 아쉬움"처럼 어느 글에나 쓸 수 있는 막연한 말은 금지입니다. 이 글에서만 나올 수 있는 지적을 쓰세요.
    - 학생 글이 비어 있으면 첨삭 내용만으로 작성하세요.
 4. actionPlan은 위 약점 가운데 가장 중요한 1~2개를 골라, 다음 수업에서 할 구체적인 연습 한두 문장으로 쓰세요.
-5. factChecks: ${ocrText ? '[사진에서 읽은 제시문·문제 원문]이 있습니다.' : '[반영된 제시문·논제 요약]이 있으면'} 학생 글에서 제시문·문제의 내용을 옮기거나 설명한 문장(예: "(가)는 ~로 본다", "두 제시문은 ~", "글쓴이는 ~라고 말한다")을 2~5개 골라, 원문과 맞는지 하나씩 확인하세요.
+5. factChecks: ${ocrText ? '[사진에서 읽은 제시문·문제 원문]이 있습니다.' : '[반영된 제시문·논제 요약]이 있으면'} 학생 글에서 제시문·문제의 내용을 옮기거나 설명한 문장(예: "(가)는 ~로 본다", "두 제시문은 ~", "글쓴이는 ~라고 말한다")을 빠짐없이 찾아(최대 6개) 원문과 맞는지 하나씩 확인하세요. 원문과 어긋나는 문장이 하나라도 있으면 반드시 포함하고, 맞는 문장보다 먼저 쓰세요. 특히 "두 제시문은 ~", "(가)와 (나) 모두 ~"처럼 두 제시문을 한꺼번에 설명하는 문장은 각 제시문 원문과 하나씩 대조하세요.
    - quote: 학생 글의 해당 구절을 글자 그대로(15~50자). verdict: "맞음", "틀림", "확인 불가" 중 하나. reason: 원문의 어느 부분과 맞거나 어긋나는지 한 문장(틀림이면 원문이 실제로 무엇이라고 하는지).
    - 원문에서 그 부분이 [?]로 표시되어 있거나 원문에 아예 없는 내용이면 "확인 불가"로 쓰고 추측하지 마세요.
    - 일부만 맞고 일부가 원문과 어긋나면 "틀림"으로 쓰고 어긋난 부분을 reason에 밝히세요. 학생의 자기 의견·평가 문장은 고르지 마세요(단, 요약 문제에서 제시문에 없는 평가를 제시문 내용처럼 쓴 경우는 "틀림").
    - 확인할 원문이나 요약이 없으면 빈 배열로 두세요.
 
-키: strengths(문자열 배열 2~4개), weaknesses(문자열 배열 2~4개), ownStrengths(문자열 배열 0~3개), ownWeaknesses(문자열 배열 0~3개), tags(문자열 배열 2~4개), actionPlan(다음 수업 처방 한두 문장), factChecks(객체 배열 0~5개: {quote, verdict, reason}).
+키: strengths(문자열 배열 2~4개), weaknesses(문자열 배열 2~4개), ownStrengths(문자열 배열 0~3개), ownWeaknesses(문자열 배열 0~3개), tags(문자열 배열 2~4개), actionPlan(다음 수업 처방 한두 문장), factChecks(객체 배열 0~6개: {quote, verdict, reason}).
 
 [반영된 제시문·논제 요약]
 ${summaryPart.slice(0, 8000) || '(없음)'}
@@ -7309,7 +7309,7 @@ ${feedbackText}`;
           quote: String((f && f.quote) || '').replace(/^["“]|["”]$/g, '').replace(/\s+/g, ' ').trim().slice(0, 120),
           verdict: /틀/.test(String(f && f.verdict)) ? '틀림' : /맞/.test(String(f && f.verdict)) ? '맞음' : '확인 불가',
           reason: String((f && f.reason) || '').replace(/\s+/g, ' ').trim().slice(0, 300)
-        })).filter(f => f.quote.length >= 4 && essaySq.includes(squash(f.quote))).slice(0, 5) : []
+        })).filter(f => f.quote.length >= 4 && essaySq.includes(squash(f.quote))).sort((a, b) => (a.verdict === '틀림' ? 0 : 1) - (b.verdict === '틀림' ? 0 : 1)).slice(0, 6) : []
       };
       if (ESSAY_ANALYSIS_CACHE.size > 300) ESSAY_ANALYSIS_CACHE.delete(ESSAY_ANALYSIS_CACHE.keys().next().value);
       ESSAY_ANALYSIS_CACHE.set(essayKey, { at: Date.now(), result: out });
