@@ -648,7 +648,7 @@ app.get('/sw.js', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'sw.js'));
 });
 // 배포 버전 한 곳에서 관리: /api/health, /api/version, index.html의 CLIENT_APP_VERSION이 모두 이 값을 씀
-const APP_VERSION = 'v260';
+const APP_VERSION = 'v261';
 let CACHED_INDEX_RAW = null;
 let CACHED_INDEX_BR = null;
 let CACHED_INDEX_GZ = null;
@@ -7227,8 +7227,13 @@ app.post('/api/analyze-essay', async (req, res) => {
    - '논리 전개', '글쓰기 부족', '전반적 미흡' 같은 **포괄적·추상적 표현도 금지**합니다.
    - 반드시 다음처럼 **구체적인 글쓰기·논술 약점 유형**만 4~10자 내외로 뽑으세요:
      예시: '어휘력 미흡', '사례 누락', '근거 불충분', '인과 비약', '문장 호응 오류', '구어체·비문', '논제 조건 누락', '비교 기준 불명확', '제시문 요약 편향', '주장·근거 불일치', '개념어 오용', '반론 고려 미흡', '맞춤법·시제 오류', '결론 단정적 서술', '분량 조절 실패'
+3. 선생님 첨삭을 요약하는 데서 그치지 말고, 당신이 직접 [학생의 글]을 끝까지 꼼꼼히 읽고 논술 채점자처럼 스스로 판단하세요.
+   - strengths·weaknesses에는 첨삭에서 나온 내용을 먼저 쓰세요. [선생님 첨삭]이 비어 있으면 둘 다 당신의 판단으로 채우세요.
+   - ownStrengths·ownWeaknesses(각 1~3개)에는 첨삭에 없는, 당신이 글을 읽고 새로 찾은 강점·약점만 쓰세요. 첨삭과 같은 말을 되풀이하지 마세요. [선생님 첨삭]이 비어 있으면 두 배열은 비워 두세요.
+   - 막연한 칭찬이나 지적 대신, 논제 요구 충족, 제시문 이해의 정확성, 주장과 근거의 연결, 문단 구조, 문장·어휘처럼 글의 구체적인 부분을 짚고, 필요하면 학생 글의 짧은 구절을 따옴표로 인용하세요.
+   - 학생 글이 비어 있으면 첨삭 내용만으로 작성하세요.
 
-키: strengths(문자열 배열 2~4개), weaknesses(문자열 배열 2~4개), tags(문자열 배열 2~4개), actionPlan(다음 수업 처방 한두 문장).
+키: strengths(문자열 배열 2~4개), weaknesses(문자열 배열 2~4개), ownStrengths(문자열 배열 0~3개), ownWeaknesses(문자열 배열 0~3개), tags(문자열 배열 2~4개), actionPlan(다음 수업 처방 한두 문장).
 
 [반영된 제시문·논제 요약]
 ${String(promptSummary || '').split('[판독한 원문')[0].trim().slice(0, 12000) || '(없음)'}
@@ -7245,7 +7250,17 @@ ${feedbackText}`;
     if (!result.text) return res.json({ ok: false, reason: result.error });
     const parsed = JSON.parse(result.text);
     if (Array.isArray(parsed.strengths) && Array.isArray(parsed.weaknesses)) {
-      return res.json({ ok: true, result: parsed });
+      // v261: 첨삭 요약에 더해 AI가 학생 글을 직접 읽고 판단한 장단점도 붙임(사용자 요청 12-28 "자체적으로도 판단해서 장단점도 써주고")
+      const clean = (arr, n) => (Array.isArray(arr) ? arr : []).map(x => String(x == null ? '' : x).replace(/\s+/g, ' ').trim()).filter(Boolean).slice(0, n);
+      const hasFb = String(feedbackText || '').trim().length > 0 && String(studentText || '').trim().length > 0;
+      const own = (arr) => hasFb ? clean(arr, 3).map(x => `(직접 판단) ${x.replace(/^\(직접 판단\)\s*/, '')}`) : [];
+      const out = {
+        strengths: [...clean(parsed.strengths, 4), ...own(parsed.ownStrengths)],
+        weaknesses: [...clean(parsed.weaknesses, 4), ...own(parsed.ownWeaknesses)],
+        tags: clean(parsed.tags, 4),
+        actionPlan: String(parsed.actionPlan || '').trim()
+      };
+      return res.json({ ok: true, result: out });
     }
     res.json({ ok: false, reason: 'JSON 파싱 실패' });
   } catch (e) {
