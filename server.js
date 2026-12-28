@@ -648,7 +648,7 @@ app.get('/sw.js', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'sw.js'));
 });
 // 배포 버전 한 곳에서 관리: /api/health, /api/version, index.html의 CLIENT_APP_VERSION이 모두 이 값을 씀
-const APP_VERSION = 'v265';
+const APP_VERSION = 'v266';
 let CACHED_INDEX_RAW = null;
 let CACHED_INDEX_BR = null;
 let CACHED_INDEX_GZ = null;
@@ -6193,7 +6193,7 @@ app.get('/api/health', async (req, res) => {
     // 어떤 AI 서비스·모델을 쓰는지는 관리자만(공격자가 노릴 곳을 알려 주지 않게)
     return res.json({ ok: true, appVersion: APP_VERSION, hasSupabase: Boolean(sb), supabaseOk, supabaseError: supabaseError ? '연결 오류' : '' });
   }
-  res.json({ ok: true, appVersion: APP_VERSION, hasApiKey, hasOpenRouter, hasGitHubModels, hasAnthropic: Boolean(getAnthropicKey()), claudeGenModel: getAnthropicKey() ? CLAUDE_GEN_MODEL : '', hasSupabase: Boolean(sb), supabaseOk, supabaseError });
+  res.json({ ok: true, appVersion: APP_VERSION, geminiModels: (CACHED_DISCOVERED_MODELS.list || []).slice(0, 30), hasApiKey, hasOpenRouter, hasGitHubModels, hasAnthropic: Boolean(getAnthropicKey()), claudeGenModel: getAnthropicKey() ? CLAUDE_GEN_MODEL : '', hasSupabase: Boolean(sb), supabaseOk, supabaseError });
 });
 
 let CACHED_DISCOVERED_MODELS = { ts: 0, list: [] };
@@ -6786,7 +6786,7 @@ async function callGeminiWithFallback(apiKey, bodyObj, mode = 'vision') {
   // _liteFirst: 짧은 분석은 가벼운(lite) 모델이 몇 초면 끝남. 무거운 모델은 바쁠 때 503·시간 초과가 잦음(v265, 첨삭 분석)
   const liteFirst = Boolean(bodyObj && bodyObj._liteFirst);
   const order = liteFirst
-    ? [...order0.filter(m => /lite/i.test(m)), ...(order0.some(m => /lite/i.test(m)) ? [] : ['gemini-2.5-flash-lite']), ...order0.filter(m => !/lite/i.test(m))]
+    ? [...new Set([...liveDiscovered.filter(m => /lite/i.test(m) && !(MODEL_COOLDOWN_UNTIL[m] > nowMs)), ...order0.filter(m => /lite/i.test(m)), ...(liveDiscovered.length ? [] : ['gemini-2.5-flash-lite']), ...order0.filter(m => !/lite/i.test(m))])]
     : order0;
 
   const errors = [];
