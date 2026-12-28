@@ -648,7 +648,7 @@ app.get('/sw.js', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'sw.js'));
 });
 // 배포 버전 한 곳에서 관리: /api/health, /api/version, index.html의 CLIENT_APP_VERSION이 모두 이 값을 씀
-const APP_VERSION = 'v259';
+const APP_VERSION = 'v260';
 let CACHED_INDEX_RAW = null;
 let CACHED_INDEX_BR = null;
 let CACHED_INDEX_GZ = null;
@@ -1656,11 +1656,11 @@ app.use((req, res, next) => {
 app.get('/llms.txt', (req, res) => {
   res.setHeader('Content-Type', 'text/plain; charset=utf-8');
   res.send(`# 과외 학생 관리 (학생관리) · 대입 인문논술 기출 보고서
-> 주요 12개 대학(연세대학교, 고려대학교, 서강대학교, 성균관대학교, 한양대학교, 중앙대학교, 경희대학교, 한국외국어대학교, 건국대학교, 동국대학교, 홍익대학교, 숙명여자대학교)의 인문논술 출제 경향과 2026학년도 선행학습 영향평가 보고서 무료 열람 및 과외 학생 통합 관리 플랫폼
+> 주요 13개 대학(연세대학교, 고려대학교, 서강대학교, 성균관대학교, 한양대학교, 중앙대학교, 경희대학교, 한국외국어대학교, 건국대학교, 동국대학교, 홍익대학교, 숙명여자대학교, 이화여자대학교)의 인문논술 출제 경향과 2026학년도 논술 문제 무료 열람 및 과외 학생 통합 관리 플랫폼
 
 ## 공개 기능 (로그인 없이 이용 가능)
-- 2026학년도 주요 12개 대학 선행학습 영향평가 보고서 PDF 미리보기 및 다운로드: https://student-manager-0rsy.onrender.com/
-- 대학별 출제 경향 및 대비 포인트: 연세대, 고려대, 서강대, 성균관대, 한양대, 중앙대, 경희대, 한국외대, 건국대, 동국대, 홍익대, 숙명여대
+- 2026학년도 주요 13개 대학 인문논술 문제·제시문 미리보기: https://student-manager-0rsy.onrender.com/
+- 대학별 출제 경향 및 대비 포인트: 연세대, 고려대, 서강대, 성균관대, 한양대, 중앙대, 경희대, 한국외대, 건국대, 동국대, 홍익대, 숙명여대, 이화여대
 
 ## 선생님 전용 기능 (로그인 후 이용 가능)
 - 2019~2026학년도 전체 논술 기출 및 선행학습 영향평가 보고서 열람
@@ -6056,6 +6056,39 @@ async function legendPostFiles(post, fresh = false) {
   LEGEND_POST_CACHE.set(post, { at: Date.now(), files });
   return files;
 }
+// v260: 첫 화면 '2026학년도 논술 문제 보기'(로그인 없이). 사용자 요청 12-28 "2026학년도 문제 보여주는거로 바꿔줘"
+// 아무 주소나 받는 공개 프록시가 아니라, 서버에 적힌 이 13개 대학 2026 파일만 내보냄(대역폭 악용 방지, IP당 10분 30회)
+const PUB_EXAM_2026 = {
+  yonsei: ["https://kicegg.com/files/essay-v8/ys_2026_ann_inmun_q.pdf?name=2026%ED%95%99%EB%85%84%EB%8F%84%20%EC%97%B0%EC%84%B8%EB%8C%80%ED%95%99%EA%B5%90%20%EB%85%BC%EC%88%A0%20%EC%9D%B8%EB%AC%B8%EA%B3%84%20%EB%AC%B8%EC%A0%9C.pdf"],
+  korea: ["https://cdn013.negagea.net/dgsmidc/omr/seoul/web/univ_info2026/%EA%B3%A0%EB%A0%A4%EB%8C%80%ED%95%99%EA%B5%90/%EA%B3%A0%EB%A0%A4%EB%8C%80%ED%95%99%EA%B5%90_2026%ED%95%99%EB%85%84%EB%8F%84_%EC%84%A0%ED%96%89%ED%95%99%EC%8A%B5%EC%98%81%ED%96%A5%ED%8F%89%EA%B0%80.pdf"],
+  sogang: ["https://cdn013.negagea.net/dgsmidc/omr/seoul/web/univ_info2026/%EC%84%9C%EA%B0%95%EB%8C%80%ED%95%99%EA%B5%90/%EC%84%9C%EA%B0%95%EB%8C%80%ED%95%99%EA%B5%90_2026%ED%95%99%EB%85%84%EB%8F%84_%EC%84%A0%ED%96%89%ED%95%99%EC%8A%B5%EC%98%81%ED%96%A5%ED%8F%89%EA%B0%80.pdf"],
+  skku: ["https://cdn013.negagea.net/dgsmidc/omr/seoul/web/univ_info2026/%EC%84%B1%EA%B7%A0%EA%B4%80%EB%8C%80%ED%95%99%EA%B5%90/%EC%84%B1%EA%B7%A0%EA%B4%80%EB%8C%80%ED%95%99%EA%B5%90_2026%ED%95%99%EB%85%84%EB%8F%84_%EC%84%A0%ED%96%89%ED%95%99%EC%8A%B5%EC%98%81%ED%96%A5%ED%8F%89%EA%B0%80.pdf"],
+  hanyang: ["https://cdn013.negagea.net/dgsmidc/omr/seoul/web/univ_info2026/%ED%95%9C%EC%96%91%EB%8C%80%ED%95%99%EA%B5%90/%ED%95%9C%EC%96%91%EB%8C%80%ED%95%99%EA%B5%90_2026%ED%95%99%EB%85%84%EB%8F%84_%EC%84%A0%ED%96%89%ED%95%99%EC%8A%B5%EC%98%81%ED%96%A5%ED%8F%89%EA%B0%80.pdf"],
+  cau: ["https://cdn013.negagea.net/dgsmidc/omr/seoul/web/univ_info2026/%EC%A4%91%EC%95%99%EB%8C%80%ED%95%99%EA%B5%90/%EC%A4%91%EC%95%99%EB%8C%80%ED%95%99%EA%B5%90_2026%ED%95%99%EB%85%84%EB%8F%84_%EC%84%A0%ED%96%89%ED%95%99%EC%8A%B5%EC%98%81%ED%96%A5%ED%8F%89%EA%B0%80.pdf"],
+  khu: ["https://kr.object.gov-ncloudstorage.com/khuiphakstorage/upload/20260429040751528_2026%ED%95%99%EB%85%84%EB%8F%84%20%EA%B2%BD%ED%9D%AC%EB%8C%80%ED%95%99%EA%B5%90%20%EB%85%BC%EC%88%A0%EA%B3%A0%EC%82%AC%20%EA%B8%B0%EC%B6%9C%EB%AC%B8%EC%A0%9C%EC%A7%91_%EC%9D%B8%EC%87%84%EC%9A%A9_fv.pdf"],
+  hufs: ["https://cdn013.negagea.net/dgsmidc/omr/seoul/web/univ_info2026/%ED%95%9C%EA%B5%AD%EC%99%B8%EA%B5%AD%EC%96%B4%EB%8C%80%ED%95%99%EA%B5%90/%ED%95%9C%EA%B5%AD%EC%99%B8%EA%B5%AD%EC%96%B4%EB%8C%80%ED%95%99%EA%B5%90_2026%ED%95%99%EB%85%84%EB%8F%84_%EC%84%A0%ED%96%89%ED%95%99%EC%8A%B5%EC%98%81%ED%96%A5%ED%8F%89%EA%B0%80.pdf"],
+  konkuk: ["https://admission.konkuk.ac.kr/bbs/admission/6282/1216633/download.do"],
+  dongguk: ["https://ipsi.dongguk.edu/upload/file/20260325134150YJEL7X.PDF"],
+  hongik: ["https://cdn013.negagea.net/dgsmidc/omr/seoul/web/univ_info2026/%ED%99%8D%EC%9D%B5%EB%8C%80%ED%95%99%EA%B5%90%28%EC%84%B8%EC%A2%85%29/%ED%99%8D%EC%9D%B5%EB%8C%80%ED%95%99%EA%B5%90%28%EC%84%B8%EC%A2%85%29_2026%ED%95%99%EB%85%84%EB%8F%84_%EC%84%A0%ED%96%89%ED%95%99%EC%8A%B5%EC%98%81%ED%96%A5%ED%8F%89%EA%B0%80.pdf"],
+  sookmyung: ["https://cdn013.negagea.net/dgsmidc/omr/seoul/web/univ_info2026/%EC%88%99%EB%AA%85%EC%97%AC%EC%9E%90%EB%8C%80%ED%95%99%EA%B5%90/%EC%88%99%EB%AA%85%EC%97%AC%EC%9E%90%EB%8C%80%ED%95%99%EA%B5%90_2026%ED%95%99%EB%85%84%EB%8F%84_%EC%84%A0%ED%96%89%ED%95%99%EC%8A%B5%EC%98%81%ED%96%A5%ED%8F%89%EA%B0%80.pdf"],
+  ewha: ["https://kicegg.com/files/essay-v13/gf_ewha_2026_01_q.pdf", "https://kicegg.com/files/essay-v13/gf_ewha_2026_02_q.pdf"]
+};
+app.get('/api/pub-exam-pdf', async (req, res) => {
+  const list = Object.prototype.hasOwnProperty.call(PUB_EXAM_2026, String(req.query.u || '')) ? PUB_EXAM_2026[String(req.query.u)] : null;
+  const url = list && list[Math.max(0, Math.min(list.length - 1, parseInt(req.query.p, 10) || 0))];
+  if (!url) return res.status(400).send('허용되지 않은 요청입니다.');
+  if (!checkRateLimit(`pubexam::${getClientIp(req)}`, 30, 10 * 60 * 1000)) {
+    res.setHeader('Retry-After', '600');
+    return res.status(429).send('요청이 너무 많습니다. 10분 후 다시 시도해 주세요.');
+  }
+  try {
+    const buf = await getKoreanPdfBuffer('', '', '', url);
+    return sendPdfBuffer(req, res, buf, false, `2026_${String(req.query.u)}.pdf`);
+  } catch (err) {
+    console.error('[pub-exam-pdf]', req.query.u, err.message);
+    return res.status(502).send('PDF 서버 연결에 실패했습니다.');
+  }
+});
 app.get('/api/legend-files', async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   const post = legendPostId(req.query.post);
