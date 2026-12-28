@@ -6272,7 +6272,7 @@
       }
       return { cfg, state: remaining <= 1 ? 'soon' : 'paid', text: `미리 받은 수업 ${remaining}회 남음`, n: taken, over: 0, remaining, left: 0 };
     }
-    function tuModeText(cfg) { return cfg.mode === 'month' ? `월 ${tuWon(cfg.amount)} · 매월 ${cfg.payDay}일` : `${cfg.count}회 ${tuWon(cfg.amount)} · 1회 ${tuWon(Math.round(cfg.amount / cfg.count))}`; }
+    function tuModeText(cfg) { return cfg.mode === 'month' ? `월 ${tuWon(cfg.amount)} · 매월 ${cfg.payDay}일` : (Number(cfg.count) > 1 ? `${cfg.count}회 ${tuWon(cfg.amount)} · 1회 ${tuWon(Math.round(cfg.amount / cfg.count))}` : `1회 ${tuWon(cfg.amount)}`); }
     function renderTuitionTab() {
       const listEl = document.getElementById('tuStudentList');
       if (!listEl) return;
@@ -7631,7 +7631,8 @@
         c.fillStyle = g; c.fillRect(0, 0, photo.width, photo.height);
         // 잡티
         const id = c.getImageData(0, 0, photo.width, photo.height); const d = id.data;
-        for (let i = 0; i < d.length; i += 4) { const n = (Math.random() - 0.5) * 18; d[i] += n; d[i + 1] += n; d[i + 2] += n; }
+        let seed = 20261229 + (ex.title.length * 131); const rnd = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296; // 같은 예시는 늘 같은 사진 → 다시 하면 저장된 결과(API 0회)
+        for (let i = 0; i < d.length; i += 4) { const n = (rnd() - 0.5) * 18; d[i] += n; d[i + 1] += n; d[i + 2] += n; }
         c.putImageData(id, 0, 0);
         return photo.toDataURL('image/jpeg', 0.72);
       }
@@ -15487,7 +15488,7 @@
   </script>
 <script>
 (function(){
-  var CLIENT_APP_VERSION = 'v270'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
+  var CLIENT_APP_VERSION = 'v271'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
   try { window.__SM_APP_VERSION = CLIENT_APP_VERSION; } catch (e) {}
   var reloaded = false;
   // 새 버전은 버튼 없이 저절로 바꿈 (사용자 요청 2026-12-13). 단, 작성 중에는 절대 새로고침하지 않음 (사용자 요청 2026-12-12).
