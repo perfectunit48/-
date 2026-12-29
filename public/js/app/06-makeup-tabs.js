@@ -75,13 +75,15 @@
     }
     var _lrPlanAbs = '';
     // 메뉴 정리 (2026-12-12): 선생님이 안 쓰는 메뉴를 꺼 둠. state.hiddenTabs 에 저장(다른 기기와 함께 맞춰짐)
-    const SM_TOGGLE_TABS = [['schedule', '시간표'], ['progress', '진도'], ['homework', '과제'], ['attendance', '출결'], ['sms', '학부모 문자'], ['consult', '상담'], ['tuition', '수업료'], ['exams', '기출'], ['guide', '설명']];
+    // v292: 진도·과제는 메뉴 하나로 합침(위쪽 '진도 | 과제' 버튼으로 오감) → 숨기기도 같이
+    const SM_TOGGLE_TABS = [['schedule', '시간표'], ['progress', '진도·과제'], ['attendance', '출결'], ['sms', '학부모 문자'], ['consult', '상담'], ['tuition', '수업료'], ['exams', '기출'], ['guide', '설명']];
     function smHiddenTabs() { return Array.isArray(state && state.hiddenTabs) ? state.hiddenTabs.filter(t => SM_TOGGLE_TABS.some(x => x[0] === t)) : []; }
     function applyHiddenTabs() {
       const hid = smHiddenTabs();
+      if (hid.includes('progress')) hid.push('homework');
       let st = document.getElementById('smHiddenTabsStyle');
       if (!st) { st = document.createElement('style'); st.id = 'smHiddenTabsStyle'; document.head.appendChild(st); }
-      st.textContent = hid.map(t => `.tab-btn[data-tab="${t}"],.mobile-tab-btn[data-tab="${t}"],#mobileBottomNavGrid [data-tab="${t}"]`).join(',') + (hid.length ? '{display:none!important}' : '');
+      st.textContent = hid.map(t => `.tab-btn[data-tab="${t}"],.mobile-tab-btn[data-tab="${t}"],#mobileBottomNavGrid [data-tab="${t}"],[data-seg-tab="${t}"]`).join(',') + (hid.length ? '{display:none!important}' : '');
       // 아래 메뉴가 모두 꺼진 묶음 제목도 숨김
       document.querySelectorAll('#appMain .ap-side-h, #mobileMoreModal .ap-more-h').forEach(h => {
         let n = h.nextElementSibling, any = false;
@@ -119,8 +121,9 @@
         tabName = _isKor ? 'history' : 'essay';
       }
       document.querySelectorAll('.tab-btn, .mobile-tab-btn').forEach(btn => {
-        btn.classList.toggle('active', btn.dataset.tab === tabName);
+        btn.classList.toggle('active', btn.dataset.tab === tabName || String(btn.dataset.tabAlso || '').split(',').includes(tabName));
       });
+      document.querySelectorAll('[data-seg-tab]').forEach(b => { const on = b.dataset.segTab === tabName; b.classList.toggle('on', on); b.setAttribute('aria-selected', on ? 'true' : 'false'); });
       document.querySelectorAll('.tab-panel').forEach(panel => {
         panel.classList.toggle('hidden', panel.id !== `tab-${tabName}`);
       });
@@ -136,6 +139,9 @@
       const _moreBtn = document.getElementById('mobileMoreBtn');
       if (_moreBtn) _moreBtn.classList.toggle('active', ['essay', 'history', 'progress', 'homework', 'exams', 'consult', 'tuition', 'guide'].includes(tabName));
     }
+
+    // v292: 진도·과제 위쪽 '진도 | 과제' 버튼
+    document.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('[data-seg-tab]'); if (b) switchTab(b.dataset.segTab); });
 
     function updateSubjectExamMode() {
       const stu = (typeof getActiveStudent === 'function') ? getActiveStudent() : null;

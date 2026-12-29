@@ -662,3 +662,25 @@
     /* 모의고사 만드는 동안 생성 버튼은 연회색, 누를 수 없음 */
     #korGenSubmitBtn:disabled { background: #e5e5ea !important; color: #8e8e93 !important; box-shadow: none !important; cursor: not-allowed; transform: none !important; }
     #korGenStatusText { font-size: 13px; font-weight: 500; color: #6e6e73; }
+/* v292: 진도·과제 위쪽 전환 버튼, 오늘 탭 처음 시작 안내 */
+.sm-seg{display:inline-flex;gap:2px;padding:3px;border-radius:12px;background:#eef0f6}
+.sm-seg button{padding:7px 18px;border-radius:9px;font-size:14px;font-weight:600;color:#64748b}
+.sm-seg button.on{background:#fff;color:#4f46e5;box-shadow:0 1px 3px rgba(15,23,42,.1)}
+.sm-start{background:#fff;border:1px solid #e2e8f0;border-radius:16px;padding:16px 18px;box-shadow:0 1px 2px rgba(15,23,42,.04)}
+.sm-start-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:10px}
+.sm-start-head b{display:block;font-size:16px;color:#0f172a}
+.sm-start-head span{font-size:12px;color:#64748b}
+.sm-start-x{font-size:12px;color:#64748b;padding:4px 8px;border-radius:8px}
+.sm-start-x:hover{background:#f1f5f9}
+.sm-start-list{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.sm-start-list li{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:12px;background:#f8fafc}
+.sm-start-n{flex:none;width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-size:13px;font-weight:700;background:#e0e7ff;color:#4f46e5}
+.sm-start-t{flex:1;min-width:0}
+.sm-start-t b{display:block;font-size:14px;color:#0f172a}
+.sm-start-t span{display:block;font-size:12px;color:#64748b}
+.sm-start-list button{flex:none;padding:7px 12px;border-radius:10px;background:#4f46e5;color:#fff;font-size:13px;font-weight:600}
+.sm-start-list button:hover{background:#4338ca}
+.sm-start-list em{flex:none;font-style:normal;font-size:12px;font-weight:600;color:#16a34a}
+.sm-start-list li.is-done{opacity:.7}
+.sm-start-list li.is-done .sm-start-n{background:#dcfce7;color:#16a34a}
+#tab-progress>.sm-seg,#tab-homework>.sm-seg{margin-bottom:2px}

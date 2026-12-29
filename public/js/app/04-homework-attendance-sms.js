@@ -357,9 +357,36 @@
       renderAll();
     }
 
+    // v292: 처음 온 선생님에게 시작 순서를 보여 줌(학생 → 수업 시간 → 수업료 → 캘린더). 앞의 셋을 다 하거나 닫으면 안 보임
+    function renderStartCard() {
+      const box = document.getElementById('todayStartCard');
+      if (!box) return;
+      const students = Array.isArray(state.students) ? state.students : [];
+      const steps = [
+        { k: 'stu', t: '학생 추가하기', d: '이름과 학년만 넣으면 돼요.', done: students.length > 0, b: '학생 추가' },
+        { k: 'time', t: '매주 수업 시간 정하기', d: '오늘 탭과 시간표에 수업이 떠요.', done: students.some(s => tdLessons(s).length), b: '시간 정하기' },
+        { k: 'fee', t: '수업료 정하기', d: '월마다 또는 횟수마다, 받을 차례를 알려 드려요.', done: typeof tuCfg === 'function' && students.some(s => tuCfg(s)), b: '수업료 정하기' },
+        { k: 'cal', t: '휴대폰 캘린더와 연동하기 (선택)', d: '수업이 구글·삼성 캘린더에 자동으로 들어가요.', done: typeof _gcal !== 'undefined' && Boolean(_gcal && _gcal.on), b: '연동하기' }
+      ];
+      const need = steps.slice(0, 3).some(x => !x.done);
+      if (!need || state.startCardClosed) { box.classList.add('hidden'); box.innerHTML = ''; return; }
+      const doneN = steps.filter(x => x.done).length;
+      box.classList.remove('hidden');
+      box.innerHTML = `<div class="sm-start-head"><div><b>처음이면 이 순서로 해 보세요</b><span>${doneN} / ${steps.length} 완료</span></div><button type="button" class="sm-start-x" data-start="close" aria-label="시작 안내 닫기">닫기</button></div>
+        <ol class="sm-start-list">${steps.map((x, i) => `<li class="${x.done ? 'is-done' : ''}"><span class="sm-start-n">${x.done ? '✓' : i + 1}</span><div class="sm-start-t"><b>${x.t}</b><span>${x.d}</span></div>${x.done ? '<em>했어요</em>' : `<button type="button" data-start="${x.k}">${x.b}</button>`}</li>`).join('')}</ol>`;
+      box.querySelectorAll('[data-start]').forEach(btn => btn.onclick = () => {
+        const k = btn.dataset.start;
+        if (k === 'close') { state.startCardClosed = true; saveState(); renderStartCard(); return; }
+        if (k === 'stu') { const m = document.getElementById('addStudentModal'); if (m) { m.classList.remove('hidden'); m.classList.add('flex'); const nm = document.getElementById('newStudentName'); if (nm) setTimeout(() => nm.focus(), 60); } return; }
+        if (k === 'time') { if (typeof openScheduleEditor === 'function') openScheduleEditor(); return; }
+        if (k === 'fee') { switchTab('tuition'); return; }
+        if (k === 'cal') { switchTab('schedule'); setTimeout(() => { const el = document.getElementById('calSyncPanel'); if (el && el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 120); }
+      });
+    }
     function renderTodayTab() {
       const panel = document.getElementById('tab-today');
       if (!panel) return;
+      renderStartCard();
       const now = new Date();
       const today = tdLocalDate(now);
       const dow = now.getDay();

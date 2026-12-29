@@ -753,6 +753,8 @@
         if (info27) {
           document.getElementById('exam2027Title').textContent = `2028학년도 ${univ.name} 인문논술 모집인원 · 시험 날짜 및 시간`;
           document.getElementById('exam2027QuotaSummary').textContent = info27.quota;
+          // v292: 숫자가 어느 자료에서 왔고 언제 확인했는지 보여 줌
+          { const srcEl = document.getElementById('exam2027Source'); if (srcEl) srcEl.textContent = `출처: ${info27.src || (univ.name + ' 2028학년도 입학전형 시행계획(2026년 4월 발표)')} · 2026년 12월 29일 확인`; }
 
           document.getElementById('exam2027TableBody').innerHTML = info27.slots.map(sl => `
             <tr class="hover:bg-slate-50">
