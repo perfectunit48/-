@@ -2704,12 +2704,13 @@
             <div>
               <h4 class="text-sm sm:text-base font-bold text-slate-900 flex items-center gap-1.5">
                 <i data-lucide="calendar-clock" class="w-4 h-4 text-indigo-600"></i>
-                <span id="exam2027Title">2027학년도 인문논술 모집인원 · 시험 날짜 및 시간</span>
+                <span id="exam2027Title">2028학년도 인문논술 모집인원 · 시험 날짜 및 시간</span>
               </h4>
               <p id="exam2027QuotaSummary" class="text-xs text-slate-600 mt-1"></p>
             </div>
 
           </div>
+          <p class="text-xs font-semibold text-amber-700">2028학년도 시험 날짜·시간은 아직 발표 전이에요(2027년 5월쯤 모집요강에서 나와요). 아래는 작년(2027학년도) 시험 일정이에요.</p>
           <div class="overflow-x-auto bg-white rounded-xl border border-slate-200">
             <table class="w-full text-left border-collapse text-xs sm:text-sm">
               <thead>
@@ -2722,7 +2723,7 @@
               <tbody id="exam2027TableBody" class="divide-y divide-slate-100"></tbody>
             </table>
           </div>
-          <p class="text-[11px] text-slate-400">* 학과별 세부 배정 인원은 대학별 2027학년도 수시모집요강에서 최종 확인하세요.</p>
+          <p class="text-[11px] text-slate-400">* 인원은 대학이 2026년 4월에 발표한 2028학년도 입학전형 시행계획 기준이에요. 최종 인원은 2028학년도 수시모집요강에서 바뀔 수 있어요.</p>
         </div>
       </div>
       </div>
@@ -9730,14 +9731,14 @@
 
       const INFO_2027_MAP = {
         yonsei: {
-          quota: '2027학년도 인문논술 모집인원: 99명',
+          quota: '2028학년도 인문논술 모집인원: 100명',
           guideUrl: 'https://admission.yonsei.ac.kr/seoul/upload/guide/20260529204109T8NZNJ.PDF',
           slots: [
             { date: '10/10(토)', time: '15:30~17:30', depts: '문과대학, 상경대학(경제학부), 경영대학, 사회과학대학, 교육학부, 진리자유학부(인문)' }
           ]
         },
         korea: {
-          quota: '2027학년도 인문논술 모집인원: 162명',
+          quota: '2028학년도 인문논술 모집인원: 179명',
           guideUrl: 'https://oku.korea.ac.kr/attach/202607/1783652032558_0.pdf',
           slots: [
             { date: '11/22(일)', time: '08:30까지 입실 (80분)', depts: '경영, 국어국문, 경제, 노어노문, 독어독문, 불어불문, 사학, 사회, 서어서문, 언어, 영어영문, 정치외교, 중어중문, 철학, 한문, 통계' },
@@ -9745,7 +9746,7 @@
           ]
         },
         sogang: {
-          quota: '2027학년도 인문논술 모집인원: 107명',
+          quota: '2028학년도 인문논술 모집인원: 107명',
           guideUrl: 'https://admission.sogang.ac.kr/upload/GUIDES/20260529153528M49GH8.pdf',
           slots: [
             { date: '11/22(일)', time: '15:30 입실 (100분)', depts: '인문계열 (모집단위별로 나눠 응시)' },
@@ -9753,7 +9754,7 @@
           ]
         },
         skku: {
-          quota: '2027학년도 인문논술 모집인원: 128명 (언어형 논술)',
+          quota: '2028학년도 인문논술 모집인원: 156명 (언어형 논술)',
           guideUrl: '',
           slots: [
             { date: '11/21(토)', time: '08:30~10:10', depts: '인문과학계열, 글로벌리더, 글로벌경제, 사회과학계열' },
@@ -9761,7 +9762,7 @@
           ]
         },
         hanyang: {
-          quota: '2027학년도 인문논술 모집인원: 80명 (인문 32명 · 상경 48명)',
+          quota: '2028학년도 인문논술 모집인원: 126명 (인문 60명 · 상경 66명)',
           guideUrl: '',
           slots: [
             { date: '11/28(토)', time: '09:30~11:00', depts: '상경계열' },
@@ -9770,7 +9771,7 @@
           ]
         },
         cau: {
-          quota: '2027학년도 인문논술 모집인원: 238명 (일반형 196명 · 창의형 42명)',
+          quota: '2028학년도 논술 전체 모두의 논술 359명 · 재학생 논술 87명 (인문만 나눈 인원은 2028 모집요강에서 확인돼요 · 2027학년도 인문 238명)',
           guideUrl: '',
           slots: [
             { date: '10/11(일) 창의형', time: '10:00~12:00', depts: '인문사회계열, 경제경영계열 (재학생 지원 가능)' },
@@ -9779,7 +9780,7 @@
           ]
         },
         khu: {
-          quota: '2027학년도 인문논술 모집인원: 166명 (인문·체육 71명 · 사회 95명)',
+          quota: '2028학년도 논술 전체 469명 (인문만 나눈 인원은 2028 모집요강에서 확인돼요 · 2027학년도 인문 166명)',
           guideUrl: '',
           slots: [
             { date: '11/21(토)', time: '09:00~11:00', depts: '인문·체육계열 (문과대학, 외국어대학, 체육대학 등)' },
@@ -9787,7 +9788,7 @@
           ]
         },
         hufs: {
-          quota: '2027학년도 인문논술 모집인원: 372명 (서울캠퍼스 278명 · 글로벌캠퍼스 94명)',
+          quota: '2028학년도 인문논술 모집인원: 서울캠퍼스 287명 (전부 인문 논술) · 글로벌캠퍼스는 인문·자연 합 162명',
           guideUrl: '',
           slots: [
             { date: '11/28(토)', time: '10:00~11:30', depts: '서울: 영어대학, 서양어대학, 중국학대학, 자유전공학부(서울)' },
@@ -9797,14 +9798,14 @@
           ]
         },
         konkuk: {
-          quota: '2027학년도 인문논술 모집인원: 166명',
+          quota: '2028학년도 논술 전체 327명 (인문만 나눈 인원은 2028 모집요강에서 확인돼요 · 2027학년도 인문 166명)',
           guideUrl: '',
           slots: [
             { date: '11/21(토)', time: '09:20~11:00', depts: '인문 통합 모집단위' }
           ]
         },
         dongguk: {
-          quota: '2027학년도 인문논술 모집인원: 139명',
+          quota: '2028학년도 논술 전체 291명 (인문만 나눈 인원은 2028 모집요강에서 확인돼요 · 2027학년도 인문 139명)',
           guideUrl: '',
           slots: [
             { date: '11/22(일)', time: '13:00~14:40', depts: '인문계열Ⅰ 모집단위' },
@@ -9812,7 +9813,7 @@
           ]
         },
         hongik: {
-          quota: '2027학년도 인문논술 모집인원: 234명 (서울캠퍼스 159명 · 세종캠퍼스 75명)',
+          quota: '2028학년도 인문논술 모집인원: 233명 (서울캠퍼스 159명 · 세종캠퍼스 74명)',
           guideUrl: '',
           slots: [
             { date: '10/4(일) 서울', time: '10:00 또는 15:00까지 입실', depts: '서울캠퍼스: 인문계열, 예술학과, 캠퍼스자율전공(인문·예능)' },
@@ -9820,7 +9821,7 @@
           ]
         },
         sookmyung: {
-          quota: '2027학년도 인문논술 모집인원: 142명',
+          quota: '2028학년도 인문논술 모집인원: 142명',
           guideUrl: '',
           slots: [
             { date: '11/21(토)', time: '14:30~16:10 (1회차)', depts: '인문계열, 의류학과 (모집단위별)' },
@@ -9828,14 +9829,14 @@
           ]
         },
         ewha: {
-          quota: '2027학년도 인문논술 모집인원: 154명 (스크랜튼학부 13명은 인문·자연 중 선택)',
+          quota: '2028학년도 논술 전체 296명 (인문만 나눈 인원은 2028 모집요강에서 확인돼요 · 2027학년도 인문 154명)',
           guideUrl: '',
           slots: [
             { date: "11/28(토)", time: "인문Ⅰ 08:30~12:10 / 인문Ⅱ 14:20~18:00 (입실 포함 일정)", depts: "인문계열" }
           ]
         },
         soongsil: {
-          quota: '2027학년도 인문논술 모집인원: 103명 (인문 61명 · 경상 42명)',
+          quota: '2028학년도 논술 전체 240명 (인문만 나눈 인원은 2028 모집요강에서 확인돼요 · 2027학년도 인문 103명)',
           guideUrl: '',
           slots: [
             { date: "11/21(토)", time: "15:00~16:40", depts: "인문계열" },
@@ -9843,7 +9844,7 @@
           ]
         },
         sejong: {
-          quota: '2027학년도 인문논술 모집인원: 59명 (자유전공학부 71명은 인문·자연 중 선택)',
+          quota: '2028학년도 논술 전체 344명 (인문만 나눈 인원은 2028 모집요강에서 확인돼요 · 2027학년도 인문 59명)',
           guideUrl: '',
           slots: [
             { date: "11/28(토)", time: "09:00~11:00", depts: "인문계열" },
@@ -9851,21 +9852,21 @@
           ]
         },
         swu: {
-          quota: '2027학년도 인문논술 모집인원: 80명',
+          quota: '2028학년도 인문논술 모집인원: 70명',
           guideUrl: '',
           slots: [
             { date: "11/21(토)", time: "10:00~11:30", depts: "인문사회계열 (오전반)" }
           ]
         },
         sungshin: {
-          quota: '2027학년도 인문논술 모집인원: 84명',
+          quota: '2028학년도 인문논술 모집인원: 79명',
           guideUrl: '',
           slots: [
             { date: "10/4(일)", time: "오전 10시 또는 오후 3시 (학과별)", depts: "인문계열" }
           ]
         },
         kw: {
-          quota: '2027학년도 인문논술 모집인원: 67명',
+          quota: '2028학년도 논술 전체 181명 (인문만 나눈 인원은 2028 모집요강에서 확인돼요 · 2027학년도 인문 67명)',
           guideUrl: '',
           slots: [
             { date: "11/29(일)", time: "10:00~12:00 (1교시)", depts: "인문계열" },
@@ -9873,56 +9874,56 @@
           ]
         },
         dankook: {
-          quota: '2027학년도 인문논술 모집인원: 157명 (죽전캠퍼스)',
+          quota: '2028학년도 논술 전체 300명 (죽전) (인문만 나눈 인원은 2028 모집요강에서 확인돼요 · 2027학년도 인문 157명)',
           guideUrl: '',
           slots: [
             { date: "10/18(일)", time: "09:30~11:30 / 15:00~17:00 (모집단위별)", depts: "인문계열" }
           ]
         },
         inha: {
-          quota: '2027학년도 인문논술 모집인원: 143명',
+          quota: '2028학년도부터 약술형 논술로 바뀌어요 (논술 전체 449명 · 2027학년도 인문 143명)',
           guideUrl: '',
           slots: [
             { date: "12/5(토)", time: "09:00~10:40", depts: "인문계열" }
           ]
         },
         ajou: {
-          quota: '2027학년도 인문논술 모집인원: 30명',
+          quota: '2028학년도 인문논술 모집인원: 43명',
           guideUrl: '',
           slots: [
             { date: "12/6(일)", time: "09:00~11:00", depts: "인문계열" }
           ]
         },
         knu: {
-          quota: '2027학년도 인문논술 모집인원: 174명',
+          quota: '2028학년도 논술 전체 551명 (인문만 나눈 인원은 2028 모집요강에서 확인돼요 · 2027학년도 인문 174명)',
           guideUrl: '',
           slots: [
             { date: "11/28(토)", time: "09:30~11:10", depts: "인문계열" }
           ]
         },
         pusan: {
-          quota: '2027학년도 인문논술 모집인원: 104명',
+          quota: '2028학년도부터 논술전형이 폐지돼요 (2027학년도 인문 104명)',
           guideUrl: '',
           slots: [
             { date: "11/28(토)", time: "15:30~17:10", depts: "인문·사회계열" }
           ]
         },
         catholic: {
-          quota: '2027학년도 인문논술 모집인원: 68명',
+          quota: '2028학년도부터 약술형 논술로 바뀌어요 (논술 전체 176명 · 2027학년도 인문 68명)',
           guideUrl: '',
           slots: [
             { date: "10/11(일)", time: "15:00~16:30", depts: "인문사회계열" }
           ]
         },
         duksung: {
-          quota: '2027학년도 인문논술 모집인원: 65명',
+          quota: '2028학년도 인문논술 모집인원: 70명',
           guideUrl: '',
           slots: [
             { date: "11/29(일)", time: "14:30~16:00", depts: "인문·사회계열" }
           ]
         },
         yonseimirae: {
-          quota: '2027학년도 인문논술 모집인원: 87명',
+          quota: '2028학년도 인문논술 모집인원: 85명',
           guideUrl: '',
           slots: [
             { date: "10/16(금)", time: "120분 (시간은 대학 공지)", depts: "인문·자연" }
@@ -10927,7 +10928,7 @@
         const info27 = INFO_2027_MAP[univId];
         { const ib = document.getElementById('exam2027InfoBox'); if (ib) ib.classList.toggle('hidden', !info27); }
         if (info27) {
-          document.getElementById('exam2027Title').textContent = `2027학년도 ${univ.name} 인문논술 모집인원 · 시험 날짜 및 시간`;
+          document.getElementById('exam2027Title').textContent = `2028학년도 ${univ.name} 인문논술 모집인원 · 시험 날짜 및 시간`;
           document.getElementById('exam2027QuotaSummary').textContent = info27.quota;
 
           document.getElementById('exam2027TableBody').innerHTML = info27.slots.map(sl => `
@@ -15969,7 +15970,7 @@
   </script>
 <script>
 (function(){
-  var CLIENT_APP_VERSION = 'v289'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
+  var CLIENT_APP_VERSION = 'v290'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
   try { window.__SM_APP_VERSION = CLIENT_APP_VERSION; } catch (e) {}
   var reloaded = false;
   // 새 버전은 버튼 없이 저절로 바꿈 (사용자 요청 2026-12-13). 단, 작성 중에는 절대 새로고침하지 않음 (사용자 요청 2026-12-12).
