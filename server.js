@@ -648,7 +648,7 @@ app.get('/sw.js', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'sw.js'));
 });
 // 배포 버전 한 곳에서 관리: /api/health, /api/version, index.html의 CLIENT_APP_VERSION이 모두 이 값을 씀
-const APP_VERSION = 'v279';
+const APP_VERSION = 'v280';
 let CACHED_INDEX_RAW = null;
 let CACHED_INDEX_BR = null;
 let CACHED_INDEX_GZ = null;
@@ -1753,7 +1753,20 @@ async function gcalEnsureCalendar(uid) {
   await gcalSaveRow();
   return rec.cal;
 }
+const GCAL_RUNNING = new Map(); // uid → 'run' | 'again' (같은 사람 동기화가 겹치지 않게)
 async function gcalSync(uid) {
+  if (GCAL_RUNNING.get(uid)) { GCAL_RUNNING.set(uid, 'again'); return { changed: 0, queued: true }; }
+  GCAL_RUNNING.set(uid, 'run');
+  try {
+    let out;
+    do { if (GCAL_RUNNING.get(uid) === 'again') GCAL_RUNNING.set(uid, 'run'); out = await gcalSyncOnce(uid); } while (GCAL_RUNNING.get(uid) === 'again');
+    return out;
+  } catch (e) {
+    try { const rec = GCAL && GCAL.byUid[uid]; if (rec) { rec.lastFail = { n: 0, err: 'sync ' + String((e && e.message) || '').slice(0, 60), at: Date.now() }; await gcalSaveRow(); } } catch (e2) {}
+    throw e;
+  } finally { GCAL_RUNNING.delete(uid); }
+}
+async function gcalSyncOnce(uid) {
   await gcalLoadRow();
   const rec = GCAL.byUid[uid];
   if (!rec || rec.push === false) return { changed: 0 };
@@ -1763,7 +1776,7 @@ async function gcalSync(uid) {
   const sent = (rec.sent && typeof rec.sent === 'object') ? rec.sent : {};
   const base = '/calendars/' + encodeURIComponent(cal) + '/events';
   const cut = calYmdAdd(calKstYmd(Date.now()), -7);
-  let changed = 0, n = 0;
+  let changed = 0, n = 0, failed = 0, lastErr = '';
   for (const id of Object.keys(want)) { // 새로 넣기·바뀐 것만 고치기 (API 호출을 줄임). sent = { 이벤트id: { h: 내용 해시, d: 날짜 } }
     if (sent[id] && sent[id].h === want[id].h) continue;
     if (++n > 150) break;
@@ -1771,6 +1784,7 @@ async function gcalSync(uid) {
     if (r.status === 404 || r.status === 410) r = await gcalApi(uid, 'POST', base, { id, ...want[id].ev });
     if (r.status === 409) r = await gcalApi(uid, 'PUT', `${base}/${id}`, { ...want[id].ev, status: 'confirmed' });
     if (r.status === 200) { sent[id] = { h: want[id].h, d: want[id].ymd }; changed++; }
+    else { failed++; lastErr = `${r.status} ${String((r.d && r.d.error && r.d.error.message) || '').slice(0, 120)}`; }
   }
   for (const id of Object.keys(sent)) {
     if (want[id]) continue;
@@ -1779,15 +1793,16 @@ async function gcalSync(uid) {
     if (++n > 300) break;
     const r = await gcalApi(uid, 'DELETE', `${base}/${id}`); // 휴강·삭제한 수업은 캘린더에서도 빼기
     if (r.status === 204 || r.status === 404 || r.status === 410) { delete sent[id]; changed++; }
+    else { failed++; lastErr = `${r.status} ${String((r.d && r.d.error && r.d.error.message) || '').slice(0, 120)}`; }
   }
-  rec.sent = sent; rec.syncedAt = Date.now();
+  rec.sent = sent; rec.syncedAt = Date.now(); rec.lastFail = failed ? { n: failed, err: lastErr, at: Date.now() } : null; rec.count = Object.keys(sent).length;
   await gcalSaveRow();
-  return { changed };
+  return { changed, failed };
 }
-function gcalQueueSync(uid) { // 저장할 때마다 바로 부르지 않고 20초 모아서 한 번
+function gcalQueueSync(uid) { // 저장 뒤 1.5초 안에 캘린더로(사용자 요청 2026-12-29 "20초보다 더 빠르게"). 그 사이 또 저장하면 한 번으로 묶음
   if (!gcalOn() || !GCAL || !GCAL.byUid[uid]) return;
   clearTimeout(GCAL_SYNC_TIMERS.get(uid));
-  GCAL_SYNC_TIMERS.set(uid, setTimeout(() => { GCAL_SYNC_TIMERS.delete(uid); gcalSync(uid).catch(() => {}); }, 20000));
+  GCAL_SYNC_TIMERS.set(uid, setTimeout(() => { GCAL_SYNC_TIMERS.delete(uid); gcalSync(uid).catch(() => {}); }, 1500));
 }
 app.get('/api/gcal/status', async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
@@ -1795,7 +1810,7 @@ app.get('/api/gcal/status', async (req, res) => {
   await gcalLoadRow();
   const rec = GCAL.byUid[u.uid];
   if (!rec) return res.json({ ok: true, on: false, ready: gcalOn() });
-  res.json({ ok: true, on: true, ready: gcalOn(), email: rec.email || '', names: rec.names || 'full', push: rec.push !== false, busy: rec.busy !== false, syncedAt: rec.syncedAt || 0 });
+  res.json({ ok: true, on: true, ready: gcalOn(), email: rec.email || '', names: rec.names || 'full', push: rec.push !== false, busy: rec.busy !== false, syncedAt: rec.syncedAt || 0, events: rec.count || 0, lastFail: rec.lastFail || null });
 });
 app.post('/api/gcal/start', (req, res) => {
   res.setHeader('Cache-Control', 'no-store');

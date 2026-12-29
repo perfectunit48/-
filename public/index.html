@@ -6109,7 +6109,7 @@
         if (cb.checked) next.push({ d, t: t || '19:00~21:00' });
       });
       stu.lessons = next;
-      saveState();
+      saveState(); smCalFlush();
       tdCloseModal('scheduleModal');
       renderTodayTab();
       if (typeof renderScheduleTab === 'function') renderScheduleTab();
@@ -6939,7 +6939,7 @@
       }
       const cut = tdLocalDate(new Date(Date.now() - 60 * 86400000));
       stu.lessonChanges = stu.lessonChanges.filter(c => (c.toDate || c.date) >= cut).slice(-200);
-      saveState();
+      saveState(); smCalFlush();
       tdCloseModal('lessonOnceModal');
       renderScheduleTab();
       renderTodayTab();
@@ -6957,6 +6957,10 @@
     })();
     // 구글 캘린더 연동 (v278): 동의 창 → 구글 동의 화면 → 연동됨. 서버가 수업을 캘린더에 넣고 내 일정을 읽어 옴
     let _gcal = null;
+    // 사용자 요청(2026-12-29 "20초보다 더 빠르게"): 캘린더와 연동돼 있으면 수업을 바꾸는 저장은 3초 기다리지 않고 바로 보냄(서버도 1.5초 안에 캘린더로)
+    function smCalFlush() {
+      try { if (_gcal && _gcal.on && _gcal.push !== false && _cloudPending) _cloudSendNow(false); } catch (e) {}
+    }
     async function gcalApi(path, body) {
       try {
         const r = await fetch('/api/gcal/' + path, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {});
@@ -6997,7 +7001,11 @@
         document.getElementById('calOptInitial').checked = g.names === 'initial';
         document.getElementById('calShowTitles').checked = cs.showTitles !== false;
         const at = cs.importedAt ? new Date(cs.importedAt) : null;
-        document.getElementById('calSyncState').textContent = at ? `${at.getMonth() + 1}/${at.getDate()} ${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}에 맞춤` : '';
+        const st = g.syncedAt ? new Date(g.syncedAt) : at;
+        const hm = (d) => `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+        const el = document.getElementById('calSyncState');
+        el.textContent = g.lastFail ? `${hm(new Date(g.lastFail.at))}에 일부 수업을 캘린더에 못 넣었어요. '지금 맞추기'를 눌러 주세요.` : (st ? `${hm(st)}에 맞춤${g.events ? ` · 캘린더에 ${g.events}개` : ''}` : '');
+        el.classList.toggle('text-rose-600', !!g.lastFail);
       }
     }
     function calMaybeAsk() {
@@ -7031,7 +7039,7 @@
       g('calOptBusy').onchange = async (e) => { await setOpt({ busy: e.target.checked }); const cs = smCalSync(); if (!e.target.checked) { cs.events = []; saveState(); renderScheduleTab(); } else gcalPullEvents(true); };
       g('calOptInitial').onchange = (e) => setOpt({ names: e.target.checked ? 'initial' : 'full' }, e.target.checked ? '캘린더에 이름 첫 글자만 보여요.' : '캘린더에 학생 이름이 보여요.');
       g('calShowTitles').onchange = (e) => { smCalSync().showTitles = e.target.checked; saveState(); renderScheduleTab(); };
-      g('calSyncNowBtn').onclick = async () => { await gcalApi('sync', {}); await gcalPullEvents(false); };
+      g('calSyncNowBtn').onclick = async () => { await gcalApi('sync', {}); await gcalLoad(); await gcalPullEvents(false); };
       g('calOffBtn').onclick = async () => {
         if (!(await appConfirm('연동을 끊으면 캘린더에 넣은 수업이 빠지고, 내 일정도 시간표에서 사라져요. 끊을까요?', '연동 끊기'))) return;
         const d = await gcalApi('off', {});
@@ -7302,7 +7310,7 @@
         if (!Array.isArray(stu.makeups)) stu.makeups = [];
         stu.makeups.push({ id: 'mp-' + Date.now(), absId: abs.id, date, time: document.getElementById('mpTime').value.trim().slice(0, 30) });
       }
-      saveState();
+      saveState(); smCalFlush();
       tdCloseModal('makeupPlanModal');
       renderScheduleTab();
       renderTodayTab();
@@ -15876,7 +15884,7 @@
   </script>
 <script>
 (function(){
-  var CLIENT_APP_VERSION = 'v279'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
+  var CLIENT_APP_VERSION = 'v280'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
   try { window.__SM_APP_VERSION = CLIENT_APP_VERSION; } catch (e) {}
   var reloaded = false;
   // 새 버전은 버튼 없이 저절로 바꿈 (사용자 요청 2026-12-13). 단, 작성 중에는 절대 새로고침하지 않음 (사용자 요청 2026-12-12).
