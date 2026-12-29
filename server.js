@@ -648,7 +648,7 @@ app.get('/sw.js', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'sw.js'));
 });
 // 배포 버전 한 곳에서 관리: /api/health, /api/version, index.html의 CLIENT_APP_VERSION이 모두 이 값을 씀
-const APP_VERSION = 'v286';
+const APP_VERSION = 'v287';
 let CACHED_INDEX_RAW = null;
 let CACHED_INDEX_BR = null;
 let CACHED_INDEX_GZ = null;
@@ -7601,7 +7601,7 @@ app.post('/api/analyze-essay', async (req, res) => {
   const { studentText = '', feedbackText = '', promptSummary = '' } = req.body || {};
   if (!apiKey) return res.json({ ok: false, reason: 'NO_API_KEY' });
   // v264: 같은 글·첨삭은 저장해 둔 결과를 바로 돌려줌(API 0회, 사용자 요청 12-29 "api 사용량은 적되, 빠르게")
-  const essayKey = crypto.createHash('sha1').update(JSON.stringify(['essay-v286', String(studentText), String(feedbackText), String(promptSummary)])).digest('hex');
+  const essayKey = crypto.createHash('sha1').update(JSON.stringify(['essay-v287', String(studentText), String(feedbackText), String(promptSummary)])).digest('hex');
   const cachedEssay = ESSAY_ANALYSIS_CACHE.get(essayKey);
   if (cachedEssay && Date.now() - cachedEssay.at < 24 * 3600 * 1000) return res.json({ ok: true, result: cachedEssay.result, cached: true });
   // v270: 사진에서 읽은 원문(판독 원문)도 함께 보내 학생 글이 제시문·문제와 맞는지 확인(사용자 요청 12-29)
@@ -7684,10 +7684,15 @@ ${feedbackText}`;
         return q.length < 4 || essaySq.includes(q);
       };
       const verified = (arr, n) => { const all = clean(arr, n + 2); const ok = all.filter(quotesOk); const noQ = all.filter(x => !/["“]/.test(x)); return (ok.length ? ok : noQ.length ? noQ : all).slice(0, n); };
-      const own = (arr) => hasFb ? verified(arr, 4).map(x => `(직접 판단) ${x.replace(/^\(직접 판단\)\s*/, '')}`) : [];
+      // v286: 첨삭 기반 항목의 인용이 학생 글에 없으면 따옴표 인용만 떼고 내용은 남김, 직접 판단은 앞 항목과 같은 구절을 다시 짚으면 뺌
+      const firstQ = (x) => { const m = String(x).match(/^["“]([^"”]{4,120})["”]/); return m ? squash(m[1]) : ''; };
+      const fbList = (arr) => clean(arr, 5).map(x => quotesOk(x) ? x : x.replace(/^["“][^"”]{4,120}["”]:?\s*/, ''));
+      const own = (arr, base) => { if (!hasFb) return []; const seen = new Set(base.map(firstQ).filter(Boolean)); return verified(arr, 6).filter(x => { const k = firstQ(x.replace(/^\(직접 판단\)\s*/, '')); return !(k && seen.has(k)); }).slice(0, 4).map(x => `(직접 판단) ${x.replace(/^\(직접 판단\)\s*/, '')}`); };
+      const baseS = hasFb ? fbList(parsed.strengths) : verified(parsed.strengths, 5);
+      const baseW = hasFb ? fbList(parsed.weaknesses) : verified(parsed.weaknesses, 5);
       const out = {
-        strengths: [...(hasFb ? clean(parsed.strengths, 5) : verified(parsed.strengths, 5)), ...own(parsed.ownStrengths)],
-        weaknesses: [...(hasFb ? clean(parsed.weaknesses, 5) : verified(parsed.weaknesses, 5)), ...own(parsed.ownWeaknesses)],
+        strengths: [...baseS, ...own(parsed.ownStrengths, baseS)],
+        weaknesses: [...baseW, ...own(parsed.ownWeaknesses, baseW)],
         tags: clean(parsed.tags, 4),
         actionPlan: String(parsed.actionPlan || '').trim(),
         factChecks: (ocrText || summaryPart) ? (Array.isArray(parsed.factChecks) ? parsed.factChecks : []).map(f => ({
