@@ -524,7 +524,7 @@ app.use((req, res, next) => (TINY_BODY_PATHS.has(req.path) ? _jsonTiny : (getAut
 // ── 프롬프트·비밀 값 새는 것 막기 (사용자 요청 2026-12-13: "프롬프트나 기밀사항들 api나 그런것들이 유출하지 않게 해줘") ──
 // 1) 어떤 JSON 응답에도 서버 환경 변수의 비밀 값(API 키 등)이나 키처럼 생긴 글자가 실리지 않게 [숨김]으로 바꿈.
 // 2) AI 답변이 시스템 지시문(역할 설정·작성 원칙 등)을 되풀이하면 그 줄을 지움 (scrubAiLeak).
-const SECRET_ENV_NAMES = ['GEMINI_API_KEY', 'ANTHROPIC_API_KEY', 'OPENROUTER_API_KEY', 'BREVO_API_KEY', 'SUPABASE_KEY', 'SESSION_SECRET', 'GITHUB_MODELS_TOKEN', 'GITHUB_TOKEN', 'SMTP_PASS', 'TURNSTILE_SECRET_KEY'];
+const SECRET_ENV_NAMES = ['GEMINI_API_KEY', 'ANTHROPIC_API_KEY', 'OPENROUTER_API_KEY', 'BREVO_API_KEY', 'SUPABASE_KEY', 'SESSION_SECRET', 'GITHUB_MODELS_TOKEN', 'GITHUB_TOKEN', 'SMTP_PASS', 'TURNSTILE_SECRET_KEY', 'GOOGLE_CLIENT_SECRET'];
 const SECRET_LIKE_RE = /AIza[0-9A-Za-z_-]{30,}|sk-ant-[0-9A-Za-z_-]{20,}|sk-or-[0-9A-Za-z_-]{20,}|sk-proj-[0-9A-Za-z_-]{20,}|gh[pousr]_[0-9A-Za-z]{30,}|github_pat_[0-9A-Za-z_]{30,}|xkeysib-[0-9A-Za-z-]{30,}/g;
 function secretValues() {
   return SECRET_ENV_NAMES.map(n => String(process.env[n] || '').trim()).filter(v => v.length >= 12);
@@ -648,7 +648,7 @@ app.get('/sw.js', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'sw.js'));
 });
 // 배포 버전 한 곳에서 관리: /api/health, /api/version, index.html의 CLIENT_APP_VERSION이 모두 이 값을 씀
-const APP_VERSION = 'v277';
+const APP_VERSION = 'v278';
 let CACHED_INDEX_RAW = null;
 let CACHED_INDEX_BR = null;
 let CACHED_INDEX_GZ = null;
@@ -1178,6 +1178,7 @@ app.put('/api/state/:userId', async (req, res) => {
     state: incoming ? { ...incoming, __rev: nextRev } : curState
   };
   await dbSaveAccount(userId, nextAcc);
+  if (incoming) { try { await gcalLoadRow(); gcalQueueSync(userId); } catch (e) {} }
   res.json({ ok: true, rev: incoming ? nextRev : curRev });
 });
 
@@ -1622,6 +1623,274 @@ app.get('/s/:token', async (req, res) => {
   res.send(renderSharePage(stu, rec));
 });
 
+
+// v278 시간표 캘린더 연동 도우미: 그날 수업 계산(앱과 같은 규칙)
+function calKstYmd(ms) { const d = new Date(ms + 9 * 3600 * 1000); return d.toISOString().slice(0, 10); }
+function calYmdAdd(ymd, n) { const d = new Date(ymd + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
+function calDow(ymd) { return new Date(ymd + 'T00:00:00Z').getUTCDay(); }
+function calParseRange(t) { const m = String(t || '').match(/(\d{1,2}):(\d{2})\s*[~\-–]\s*(\d{1,2}):(\d{2})/); return m ? [Number(m[1]), Number(m[2]), Number(m[3]), Number(m[4])] : null; }
+function calFreeAbsIds(stu) { // 앱의 mkInfo와 같은 규칙: 아직 보강 안 한 결석
+  const recs = Array.isArray(stu.attendance) ? stu.attendance.filter(Boolean) : [];
+  const abs = recs.filter(a => a.status === '결석').sort((a, b) => String(a.date).localeCompare(String(b.date)));
+  const absIds = new Set(abs.map(a => a.id));
+  const linked = {}; let legacy = 0;
+  recs.filter(a => a.status === '보강').forEach(m => { if (m.makeupFor && absIds.has(m.makeupFor) && !linked[m.makeupFor]) linked[m.makeupFor] = 1; else legacy++; });
+  const free = new Set();
+  abs.forEach(a => { if (linked[a.id]) return; if (legacy > 0) { legacy--; return; } free.add(a.id); });
+  return free;
+}
+function calStudentDay(stu, ymd) { // 그날 수업: 매주 수업 - 이번만 휴강/옮김 + 옮겨 온 수업 + 보강
+  const out = [];
+  const dow = calDow(ymd);
+  const ch = Array.isArray(stu.lessonChanges) ? stu.lessonChanges.filter(Boolean) : [];
+  (Array.isArray(stu.lessons) ? stu.lessons : []).filter(l => l && l.d === dow).forEach(l => {
+    if (ch.some(c => c.date === ymd && String(c.t || '') === String(l.t || ''))) return;
+    out.push({ t: l.t || '', kind: 'lesson' });
+  });
+  ch.filter(c => c.type === 'move' && c.toDate === ymd).forEach(c => out.push({ t: c.toTime || c.t || '', kind: 'moved' }));
+  const free = calFreeAbsIds(stu);
+  (Array.isArray(stu.makeups) ? stu.makeups : []).filter(p => p && p.date === ymd && free.has(p.absId)).forEach(p => out.push({ t: p.time || '', kind: 'makeup', id: p.id }));
+  return out;
+}
+// ===== v278 시간표 ↔ 구글 캘린더 연동 (사용자 요청 2026-12-29 "캘린더랑 연동하시겠습니까 팝업", "구독 주소는 별로") =====
+// 앱의 '허용' → /api/gcal/start → 구글 동의 화면 → /api/gcal/callback → 연동됨.
+// - 수업·보강·이번만 바꾼 수업은 앱이 만든 '과외 수업' 캘린더에만 넣음(내 기본 캘린더는 건드리지 않음, 끊으면 그 캘린더째 지움).
+// - 내 다른 일정은 읽기만(시간표에 회색, 겹치면 빨강).
+// - 구글 키는 Render 환경 변수 GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET 에만(코드·채팅에 적지 않음). 없으면 '준비 중'.
+// - 갱신 토큰은 시스템 행 __sys_gcal__ 에 SESSION_SECRET에서 만든 키로 암호화해서만 저장.
+const GCAL_ID = '__sys_gcal__';
+const GCAL_CLIENT_ID = String(process.env.GOOGLE_CLIENT_ID || '').trim();
+const GCAL_CLIENT_SECRET = String(process.env.GOOGLE_CLIENT_SECRET || '').trim();
+const GCAL_REDIRECT = String(process.env.GOOGLE_REDIRECT_URI || 'https://student-manager-0rsy.onrender.com/api/gcal/callback').trim();
+const GCAL_SCOPES = 'openid email https://www.googleapis.com/auth/calendar.app.created https://www.googleapis.com/auth/calendar.events.readonly';
+const GCAL_KEY = Buffer.from(crypto.hkdfSync('sha256', Buffer.from(SESSION_SECRET), Buffer.from('gcal-v1'), Buffer.from('gcal refresh token'), 32));
+const GCAL_STATES = new Map(); // state → { uid, names, exp }
+const GCAL_ACCESS = new Map(); // uid → { token, exp }
+const GCAL_SYNC_TIMERS = new Map();
+let GCAL = null;
+function gcalOn() { return !!(GCAL_CLIENT_ID && GCAL_CLIENT_SECRET); }
+function gcalSeal(text) {
+  const iv = crypto.randomBytes(12);
+  const c = crypto.createCipheriv('aes-256-gcm', GCAL_KEY, iv);
+  const enc = Buffer.concat([c.update(String(text), 'utf8'), c.final()]);
+  return b64urlEncode(Buffer.concat([iv, c.getAuthTag(), enc]));
+}
+function gcalOpen(sealed) {
+  try {
+    const b = Buffer.from(String(sealed).replace(/-/g, '+').replace(/_/g, '/'), 'base64');
+    const d = crypto.createDecipheriv('aes-256-gcm', GCAL_KEY, b.subarray(0, 12));
+    d.setAuthTag(b.subarray(12, 28));
+    return Buffer.concat([d.update(b.subarray(28)), d.final()]).toString('utf8');
+  } catch (e) { return ''; }
+}
+async function gcalLoadRow() {
+  if (GCAL) return GCAL;
+  const rec = await dbGetAccount(GCAL_ID);
+  const st = (rec && rec.state && typeof rec.state === 'object') ? rec.state : {};
+  GCAL = { byUid: (st.byUid && typeof st.byUid === 'object') ? { ...st.byUid } : {} };
+  return GCAL;
+}
+async function gcalSaveRow() { await dbSaveAccount(GCAL_ID, { name: 'SYSTEM_GCAL', pw: '', state: { byUid: GCAL.byUid } }); }
+async function gcalFetch(url, opt, ms) {
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), ms || 10000);
+  try { return await fetch(url, { ...(opt || {}), signal: ctrl.signal, redirect: 'error' }); } finally { clearTimeout(t); }
+}
+async function gcalToken(uid) {
+  const hit = GCAL_ACCESS.get(uid);
+  if (hit && hit.exp > Date.now() + 60000) return hit.token;
+  await gcalLoadRow();
+  const rec = GCAL.byUid[uid];
+  const rt = rec && gcalOpen(rec.rt);
+  if (!rt) throw new Error('not-linked');
+  const r = await gcalFetch('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ client_id: GCAL_CLIENT_ID, client_secret: GCAL_CLIENT_SECRET, refresh_token: rt, grant_type: 'refresh_token' }).toString() });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok || !d.access_token) {
+    if (d && d.error === 'invalid_grant') { delete GCAL.byUid[uid]; await gcalSaveRow(); } // 구글 쪽에서 권한을 거둔 경우
+    throw new Error('token');
+  }
+  GCAL_ACCESS.set(uid, { token: d.access_token, exp: Date.now() + (Number(d.expires_in) || 3000) * 1000 });
+  return d.access_token;
+}
+async function gcalApi(uid, method, path, body) {
+  const tok = await gcalToken(uid);
+  const r = await gcalFetch('https://www.googleapis.com/calendar/v3' + path, { method, headers: { Authorization: 'Bearer ' + tok, ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
+  if (r.status === 204) return { status: 204 };
+  const d = await r.json().catch(() => ({}));
+  return { status: r.status, d };
+}
+function gcalEventId(parts) { return 'sm' + crypto.createHash('sha256').update(parts).digest('hex').slice(0, 40); } // 구글 이벤트 id는 0-9a-v만
+function gcalKstIso(ymd, hh, mm) { return `${ymd}T${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}:00+09:00`; }
+function gcalWanted(state, names) {
+  const out = {};
+  const students = Array.isArray(state && state.students) ? state.students.filter(s => s && s.id) : [];
+  const today = calKstYmd(Date.now());
+  for (let k = -7; k <= 56; k++) {
+    const ymd = calYmdAdd(today, k);
+    students.forEach(s => calStudentDay(s, ymd).forEach((x, i) => {
+      const r = calParseRange(x.t);
+      if (!r) return;
+      const nm = names === 'initial' ? (String(s.name || '학생').trim().slice(0, 1) + ' 학생') : (String(s.name || '학생').trim() + ' 학생');
+      const what = x.kind === 'makeup' ? '보강' : x.kind === 'moved' ? '수업(옮김)' : '수업';
+      const ev = { summary: `${nm} ${what}`.slice(0, 120), description: ((s.grade ? s.grade + ' · ' : '') + (s.subject || '')).slice(0, 200),
+        start: { dateTime: gcalKstIso(ymd, r[0], r[1]), timeZone: 'Asia/Seoul' }, end: { dateTime: gcalKstIso(ymd, r[2], r[3]), timeZone: 'Asia/Seoul' } };
+      const id = gcalEventId(`${s.id}|${ymd}|${r.join(':')}|${x.kind}|${i}`);
+      out[id] = { ev, h: crypto.createHash('sha256').update(JSON.stringify(ev)).digest('hex').slice(0, 16), ymd };
+    }));
+  }
+  return out;
+}
+async function gcalEnsureCalendar(uid) {
+  const rec = GCAL.byUid[uid];
+  if (rec.cal) {
+    const g = await gcalApi(uid, 'GET', '/calendars/' + encodeURIComponent(rec.cal));
+    if (g.status === 200) return rec.cal;
+  }
+  const c = await gcalApi(uid, 'POST', '/calendars', { summary: '과외 수업', timeZone: 'Asia/Seoul', description: '과외 학생 관리 시간표에서 자동으로 넣은 수업이에요.' });
+  if (c.status !== 200 || !c.d.id) throw new Error('calendar');
+  rec.cal = c.d.id; rec.sent = {};
+  await gcalSaveRow();
+  return rec.cal;
+}
+async function gcalSync(uid) {
+  await gcalLoadRow();
+  const rec = GCAL.byUid[uid];
+  if (!rec || rec.push === false) return { changed: 0 };
+  const acc = await dbGetAccount(uid);
+  const want = gcalWanted(acc && acc.state, rec.names);
+  const cal = await gcalEnsureCalendar(uid);
+  const sent = (rec.sent && typeof rec.sent === 'object') ? rec.sent : {};
+  const base = '/calendars/' + encodeURIComponent(cal) + '/events';
+  const cut = calYmdAdd(calKstYmd(Date.now()), -7);
+  let changed = 0, n = 0;
+  for (const id of Object.keys(want)) { // 새로 넣기·바뀐 것만 고치기 (API 호출을 줄임). sent = { 이벤트id: { h: 내용 해시, d: 날짜 } }
+    if (sent[id] && sent[id].h === want[id].h) continue;
+    if (++n > 150) break;
+    let r = await gcalApi(uid, 'PUT', `${base}/${id}`, want[id].ev);
+    if (r.status === 404 || r.status === 410) r = await gcalApi(uid, 'POST', base, { id, ...want[id].ev });
+    if (r.status === 409) r = await gcalApi(uid, 'PUT', `${base}/${id}`, { ...want[id].ev, status: 'confirmed' });
+    if (r.status === 200) { sent[id] = { h: want[id].h, d: want[id].ymd }; changed++; }
+  }
+  for (const id of Object.keys(sent)) {
+    if (want[id]) continue;
+    const d = String((sent[id] && sent[id].d) || '');
+    if (d && d < cut) { delete sent[id]; continue; } // 지난 수업은 캘린더에 기록으로 남기고 목록에서만 지움
+    if (++n > 300) break;
+    const r = await gcalApi(uid, 'DELETE', `${base}/${id}`); // 휴강·삭제한 수업은 캘린더에서도 빼기
+    if (r.status === 204 || r.status === 404 || r.status === 410) { delete sent[id]; changed++; }
+  }
+  rec.sent = sent; rec.syncedAt = Date.now();
+  await gcalSaveRow();
+  return { changed };
+}
+function gcalQueueSync(uid) { // 저장할 때마다 바로 부르지 않고 20초 모아서 한 번
+  if (!gcalOn() || !GCAL || !GCAL.byUid[uid]) return;
+  clearTimeout(GCAL_SYNC_TIMERS.get(uid));
+  GCAL_SYNC_TIMERS.set(uid, setTimeout(() => { GCAL_SYNC_TIMERS.delete(uid); gcalSync(uid).catch(() => {}); }, 20000));
+}
+app.get('/api/gcal/status', async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const u = requireAuth(req, res); if (!u) return;
+  await gcalLoadRow();
+  const rec = GCAL.byUid[u.uid];
+  if (!rec) return res.json({ ok: true, on: false, ready: gcalOn() });
+  res.json({ ok: true, on: true, ready: gcalOn(), email: rec.email || '', names: rec.names || 'full', push: rec.push !== false, busy: rec.busy !== false, syncedAt: rec.syncedAt || 0 });
+});
+app.post('/api/gcal/start', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const u = requireAuth(req, res); if (!u) return;
+  if (!checkRateLimit('gcal-start:' + u.uid, 10, 10 * 60 * 1000)) return res.status(429).json({ ok: false, error: '잠시 후 다시 해 주세요.' });
+  if (!gcalOn()) return res.json({ ok: false, error: '구글 캘린더 연동은 아직 준비 중이에요.' });
+  const state = b64urlEncode(crypto.randomBytes(24));
+  const now = Date.now();
+  for (const [k, v] of GCAL_STATES) if (v.exp < now) GCAL_STATES.delete(k);
+  GCAL_STATES.set(state, { uid: u.uid, names: req.body && req.body.names === 'initial' ? 'initial' : 'full', exp: now + 10 * 60 * 1000 });
+  const url = 'https://accounts.google.com/o/oauth2/v2/auth?' + new URLSearchParams({ client_id: GCAL_CLIENT_ID, redirect_uri: GCAL_REDIRECT, response_type: 'code',
+    scope: GCAL_SCOPES, access_type: 'offline', prompt: 'consent', include_granted_scopes: 'true', state }).toString();
+  res.json({ ok: true, url });
+});
+app.get('/api/gcal/callback', async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const back = (ok) => res.redirect(302, '/?gcal=' + (ok ? 'ok' : 'fail') + '#schedule');
+  const st = GCAL_STATES.get(String(req.query.state || ''));
+  GCAL_STATES.delete(String(req.query.state || ''));
+  const u = getAuthUser(req);
+  if (!gcalOn() || !st || st.exp < Date.now() || !u || u.uid !== st.uid || !req.query.code) return back(false);
+  try {
+    const r = await gcalFetch('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ code: String(req.query.code).slice(0, 512), client_id: GCAL_CLIENT_ID, client_secret: GCAL_CLIENT_SECRET, redirect_uri: GCAL_REDIRECT, grant_type: 'authorization_code' }).toString() });
+    const d = await r.json().catch(() => ({}));
+    const granted = String(d.scope || '');
+    if (!r.ok || !d.refresh_token || !granted.includes('calendar.app.created')) return back(false);
+    let email = '';
+    try { email = String(JSON.parse(Buffer.from(String(d.id_token || '').split('.')[1] || '', 'base64').toString('utf8')).email || '').slice(0, 120); } catch (e) {}
+    await gcalLoadRow();
+    const old = GCAL.byUid[u.uid] || {};
+    GCAL.byUid[u.uid] = { rt: gcalSeal(d.refresh_token), email, names: st.names, push: true, busy: granted.includes('calendar.events.readonly'), cal: old.cal || '', sent: old.cal ? (old.sent || {}) : {}, at: Date.now() };
+    GCAL_ACCESS.set(u.uid, { token: d.access_token, exp: Date.now() + (Number(d.expires_in) || 3000) * 1000 });
+    await gcalSaveRow();
+    gcalSync(u.uid).catch(() => {});
+    back(true);
+  } catch (e) { back(false); }
+});
+app.post('/api/gcal/settings', async (req, res) => {
+  const u = requireAuth(req, res); if (!u) return;
+  await gcalLoadRow();
+  const rec = GCAL.byUid[u.uid];
+  if (!rec) return res.json({ ok: false, error: '먼저 캘린더를 연동해 주세요.' });
+  const b = req.body || {};
+  if (typeof b.push === 'boolean') rec.push = b.push;
+  if (typeof b.busy === 'boolean') rec.busy = b.busy;
+  if (b.names === 'full' || b.names === 'initial') { if (rec.names !== b.names) rec.sent = {}; rec.names = b.names; }
+  await gcalSaveRow();
+  try {
+    if (rec.push === false && rec.cal) { await gcalApi(u.uid, 'DELETE', '/calendars/' + encodeURIComponent(rec.cal)); rec.cal = ''; rec.sent = {}; await gcalSaveRow(); }
+    else gcalQueueSync(u.uid);
+  } catch (e) {}
+  res.json({ ok: true });
+});
+app.post('/api/gcal/sync', async (req, res) => {
+  const u = requireAuth(req, res); if (!u) return;
+  if (!checkRateLimit('gcal-sync:' + u.uid, 10, 10 * 60 * 1000)) return res.status(429).json({ ok: false, error: '잠시 후 다시 해 주세요.' });
+  try { const r = await gcalSync(u.uid); res.json({ ok: true, changed: r.changed }); }
+  catch (e) { res.json({ ok: false, error: e && e.message === 'not-linked' ? '먼저 캘린더를 연동해 주세요.' : '구글 캘린더에 넣지 못했어요. 잠시 뒤 다시 해 주세요.' }); }
+});
+app.get('/api/gcal/events', async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const u = requireAuth(req, res); if (!u) return;
+  if (!checkRateLimit('gcal-events:' + u.uid, 30, 10 * 60 * 1000)) return res.status(429).json({ ok: false, error: '잠시 후 다시 해 주세요.' });
+  await gcalLoadRow();
+  const rec = GCAL.byUid[u.uid];
+  if (!rec) return res.json({ ok: false, error: '먼저 캘린더를 연동해 주세요.' });
+  if (rec.busy === false) return res.json({ ok: true, events: [], at: Date.now() });
+  try {
+    const today = calKstYmd(Date.now());
+    const q = new URLSearchParams({ timeMin: calYmdAdd(today, -35) + 'T00:00:00+09:00', timeMax: calYmdAdd(today, 70) + 'T00:00:00+09:00', singleEvents: 'true', orderBy: 'startTime', maxResults: '500', timeZone: 'Asia/Seoul' });
+    const r = await gcalApi(u.uid, 'GET', '/calendars/primary/events?' + q.toString());
+    if (r.status !== 200) return res.json({ ok: false, error: '내 일정을 읽지 못했어요.' });
+    const kst = (iso) => { const t = new Date(iso).getTime() + 9 * 3600 * 1000; const d = new Date(t).toISOString(); return { date: d.slice(0, 10), hm: d.slice(11, 16) }; };
+    const events = (r.d.items || []).filter(e => e && e.status !== 'cancelled' && e.start).slice(0, 500).map(e => {
+      if (e.start.date) return { date: e.start.date, start: '', end: '', allDay: true, title: String(e.summary || '일정').slice(0, 80) };
+      const a = kst(e.start.dateTime), z = kst(e.end && e.end.dateTime || e.start.dateTime);
+      return { date: a.date, start: a.hm, end: z.date === a.date ? z.hm : '23:59', allDay: false, title: String(e.summary || '일정').slice(0, 80) };
+    });
+    res.json({ ok: true, events, at: Date.now() });
+  } catch (e) { res.json({ ok: false, error: '내 일정을 읽지 못했어요. 잠시 뒤 다시 해 주세요.' }); }
+});
+app.post('/api/gcal/off', async (req, res) => {
+  const u = requireAuth(req, res); if (!u) return;
+  await gcalLoadRow();
+  const rec = GCAL.byUid[u.uid];
+  if (rec) {
+    try { if (rec.cal) await gcalApi(u.uid, 'DELETE', '/calendars/' + encodeURIComponent(rec.cal)); } catch (e) {}
+    try { const rt = gcalOpen(rec.rt); if (rt) await gcalFetch('https://oauth2.googleapis.com/revoke', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ token: rt }).toString() }); } catch (e) {}
+    delete GCAL.byUid[u.uid]; GCAL_ACCESS.delete(u.uid);
+    await gcalSaveRow();
+  }
+  res.json({ ok: true });
+});
+
 app.get('/api/state/:userId', async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   const { userId } = req.params;
@@ -1735,7 +2004,7 @@ function renderSeoSubPage({ title, description, canonicalUrl, badge, h1, bodyHtm
   <meta property="og:url" content="${esc(canonicalUrl)}" />
   <meta property="og:site_name" content="과외 학생 관리 · 학생관리" />
   <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-2857484634759539" crossorigin="anonymous"></script>
-  <link rel="stylesheet" href="/app.css?v=c1b0269c94" />
+  <link rel="stylesheet" href="/app.css?v=5a1f31cf4e" />
 </head>
 <body class="bg-slate-50 text-slate-800 antialiased min-h-screen flex flex-col">
   <header class="bg-white border-b border-slate-200 sticky top-0 z-20">

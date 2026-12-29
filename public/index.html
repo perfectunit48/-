@@ -767,7 +767,7 @@
   </style>
   <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-2857484634759539" crossorigin="anonymous"></script>
   <!-- 미리 만든 Tailwind CSS (tools/build-css.sh). 예전 CDN처럼 head 맨 끝에 둬서 기존 스타일 우선순위 유지 -->
-  <link rel="stylesheet" href="/app.css?v=c1b0269c94" />
+  <link rel="stylesheet" href="/app.css?v=5a1f31cf4e" />
 </head>
 <body class="min-h-screen flex flex-col" style="word-break:keep-all;overflow-wrap:break-word;">
 <div id="iosInAppBanner" class="hidden fixed top-0 inset-x-0 z-[120] bg-amber-50 border-b border-amber-300 px-3 py-2 text-xs text-amber-950 flex items-center justify-between gap-2 shadow-sm">
@@ -2454,11 +2454,28 @@
         <div class="flex flex-wrap items-end justify-between gap-3">
           <div>
             <h2 class="text-base sm:text-lg font-bold text-slate-900">학생 시간표</h2>
-            <p class="text-xs sm:text-sm text-slate-500"><span id="scheduleCountLabel">한 주 수업 0개</span> · 수업을 누르면 그 학생의 수업 시간을 고칠 수 있어요. 시간이 겹치면 빨간색으로 알려 드려요.</p>
+            <p class="text-xs sm:text-sm text-slate-500"><span id="scheduleCountLabel">한 주 수업 0개</span> · 수업을 누르면 그날만 휴강하거나 옮길 수 있어요. 시간이 겹치면 빨간색으로 알려 드려요.</p>
           </div>
-          <button id="scheduleEditBtn" type="button" class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold">
-            <i data-lucide="calendar" class="w-4 h-4"></i><span>수업 시간 정하기</span>
-          </button>
+          <div class="flex flex-wrap gap-2">
+            <button id="scheduleCalBtn" type="button" class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-sm font-semibold">
+              <i data-lucide="calendar-check" class="w-4 h-4"></i><span id="scheduleCalBtnText">캘린더 연동</span>
+            </button>
+            <button id="scheduleEditBtn" type="button" class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold">
+              <i data-lucide="calendar" class="w-4 h-4"></i><span>수업 시간 정하기</span>
+            </button>
+          </div>
+        </div>
+        <div id="scheduleNav" class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-1.5">
+            <button type="button" data-sch-go="prev" class="w-9 h-9 inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600" aria-label="이전"><i data-lucide="chevron-left" class="w-4 h-4"></i></button>
+            <button type="button" data-sch-go="now" class="px-3 h-9 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold">오늘</button>
+            <button type="button" data-sch-go="next" class="w-9 h-9 inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600" aria-label="다음"><i data-lucide="chevron-right" class="w-4 h-4"></i></button>
+            <span data-sch-range class="ml-1 text-sm font-bold text-slate-800 tabular-nums"></span>
+          </div>
+          <div class="inline-flex rounded-lg bg-slate-100 p-1">
+            <button type="button" data-sch-mode="week" class="px-3 h-8 rounded-md text-xs font-semibold">주</button>
+            <button type="button" data-sch-mode="month" class="px-3 h-8 rounded-md text-xs font-semibold">달</button>
+          </div>
         </div>
         <div id="scheduleWeekGrid" class="overflow-x-auto no-scrollbar"></div>
       </div>
@@ -2472,6 +2489,28 @@
           <p class="text-xs sm:text-sm text-slate-500">결석으로 기록한 수업만 여기에 나와요. 날짜를 잡아 두면 그날 오늘 탭에 보강 수업으로 떠요.</p>
         </div>
         <div id="makeupPlanList"></div>
+      </div>
+    <div id="calSyncPanel" class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm space-y-3">
+        <div class="flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <h3 class="text-sm font-bold text-slate-900">구글 캘린더 연동</h3>
+            <p id="calSyncSub" class="text-xs text-slate-500">수업을 폰 캘린더에 자동으로 넣고, 내 다른 일정과 겹치는지 알려 드려요.</p>
+          </div>
+          <button type="button" id="calConnectBtn" class="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold">연동하기</button>
+        </div>
+        <div id="calOnBox" class="hidden space-y-2.5">
+          <div class="ap-rows">
+            <label class="ap-row cursor-pointer"><div class="flex-1 min-w-0"><div class="ap-row-t">수업을 내 캘린더에 넣기</div><div class="ap-row-sub"><span>수업·보강·이번만 바꾼 수업이 자동으로 들어가요</span></div></div><input type="checkbox" id="calOptPush" class="w-5 h-5 accent-indigo-600" /></label>
+            <label class="ap-row cursor-pointer"><div class="flex-1 min-w-0"><div class="ap-row-t">내 다른 일정 시간표에 보기</div><div class="ap-row-sub"><span>회색으로 보이고, 수업과 겹치면 빨갛게 알려 드려요</span></div></div><input type="checkbox" id="calOptBusy" class="w-5 h-5 accent-indigo-600" /></label>
+            <label class="ap-row cursor-pointer"><div class="flex-1 min-w-0"><div class="ap-row-t">내 일정 제목 보이기</div><div class="ap-row-sub"><span>끄면 '내 일정'으로만 보여요</span></div></div><input type="checkbox" id="calShowTitles" class="w-5 h-5 accent-indigo-600" /></label>
+            <label class="ap-row cursor-pointer"><div class="flex-1 min-w-0"><div class="ap-row-t">캘린더에 학생 이름 첫 글자만</div><div class="ap-row-sub"><span>예: '김 학생 수업'으로 들어가요</span></div></div><input type="checkbox" id="calOptInitial" class="w-5 h-5 accent-indigo-600" /></label>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <button type="button" id="calSyncNowBtn" class="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold">지금 맞추기</button>
+            <button type="button" id="calOffBtn" class="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-rose-600 text-xs font-semibold">연동 끊기</button>
+            <span id="calSyncState" class="text-xs text-slate-500"></span>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -3398,6 +3437,53 @@
     </div>
   </div>
 
+  <!-- Modal: 캘린더 연동 동의 (v278, 사용자 요청 2026-12-29: 앱 알림 허용처럼 뜨는 창) -->
+  <div id="calConsentModal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-[80] hidden items-center justify-center p-4 overflow-y-auto">
+    <div class="bg-white rounded-3xl max-w-xs w-full p-6 shadow-2xl my-auto max-h-[90vh] overflow-y-auto relative">
+      <button type="button" id="closeCalConsentBtn" class="absolute top-3 right-3 p-1 rounded-lg hover:bg-slate-100 text-slate-400" aria-label="닫기"><i data-lucide="x" class="w-5 h-5"></i></button>
+      <div class="w-12 h-12 mx-auto rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center mb-3"><i data-lucide="calendar-check" class="w-6 h-6"></i></div>
+      <h3 class="text-base font-bold text-slate-900 text-center">구글 캘린더와 연동할까요?</h3>
+      <ul class="mt-3 space-y-1.5 text-xs text-slate-600 leading-relaxed">
+        <li>· 수업·보강이 내 캘린더에 자동으로 들어가요. 폰 캘린더 앱에서도 보여요.</li>
+        <li>· 내 다른 일정과 수업이 겹치면 시간표에 빨갛게 알려 드려요.</li>
+        <li>· 언제든 이 화면에서 끊을 수 있어요.</li>
+      </ul>
+      <label class="mt-3 flex items-center gap-2 text-xs text-slate-700"><input type="checkbox" id="calConsentInitial" class="w-4 h-4 accent-indigo-600" /> 캘린더에는 학생 이름 첫 글자만</label>
+      <div class="grid grid-cols-2 gap-2 mt-5">
+        <button type="button" id="calConsentNo" class="py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-semibold">허용 안 함</button>
+        <button type="button" id="calConsentYes" class="py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold">허용</button>
+      </div>
+      <p class="mt-3 text-[11px] text-slate-400 text-center">허용을 누르면 구글 계정 선택 화면이 떠요.</p>
+    </div>
+  </div>
+
+  <!-- Modal: 이번 수업만 바꾸기 (v278, 사용자 요청 2026-12-29) -->
+  <div id="lessonOnceModal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-[70] hidden items-start sm:items-center justify-center p-4 overflow-y-auto">
+    <div class="bg-white rounded-2xl max-w-sm w-full p-5 shadow-xl space-y-4 my-auto">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-bold text-slate-900">이번 수업만 바꾸기</h3>
+        <button type="button" id="closeLessonOnceBtn" class="p-1 rounded-lg hover:bg-slate-100 text-slate-500" aria-label="닫기"><i data-lucide="x" class="w-5 h-5"></i></button>
+      </div>
+      <p id="loWhat" class="text-sm text-slate-600"></p>
+      <p class="text-xs text-slate-500">매주 수업 시간은 그대로 두고 이날 한 번만 바뀌어요.</p>
+      <div class="grid gap-2">
+        <button type="button" id="loCancelBtn" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-sm font-semibold">이번만 휴강</button>
+        <button type="button" id="loMoveBtn" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-sm font-semibold">이번만 날짜·시간 옮기기</button>
+        <div id="loMoveBox" class="hidden rounded-xl border border-slate-200 p-3 space-y-2">
+          <label class="block text-xs font-semibold text-slate-600">옮길 날짜
+            <input id="loDate" type="date" class="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-indigo-500" />
+          </label>
+          <label class="block text-xs font-semibold text-slate-600">시간
+            <input id="loTime" type="text" data-time-range inputmode="numeric" autocomplete="off" maxlength="11" placeholder="숫자만, 예: 15:00~17:00" class="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-indigo-500" />
+          </label>
+          <button type="button" id="loMoveSaveBtn" class="w-full px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold">옮기기</button>
+        </div>
+        <button type="button" id="loRevertBtn" class="hidden w-full px-3.5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-rose-600 text-sm font-semibold">원래대로 되돌리기</button>
+        <button type="button" id="loWeeklyBtn" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-600 text-sm font-semibold">매주 수업 시간 고치기</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Modal: 보강 날짜 잡기 (사용자 요청 2026-12-12) -->
   <div id="makeupPlanModal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-[70] hidden items-center justify-center p-4">
     <div class="bg-white rounded-2xl max-w-sm w-full p-5 shadow-xl space-y-4">
@@ -4016,6 +4102,8 @@
       'book-marked': '<path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/><polyline points="10 2 10 10 13 7 16 10 16 2"/>',
       'bug': '<path d="m8 2 1.88 1.88"/><path d="M14.12 3.88 16 2"/><path d="M9 7.13v-1a3.003 3.003 0 1 1 6 0v1"/><path d="M12 20c-3.3 0-6-2.7-6-6v-3a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v3c0 3.3-2.7 6-6 6"/><path d="M12 20v-9"/><path d="M6.53 9C4.6 8.8 3 7.1 3 5"/><path d="M6 13H2"/><path d="M3 21c0-2.1 1.7-3.9 3.8-4"/><path d="M20.97 5c0 2.1-1.6 3.8-3.5 4"/><path d="M22 13h-4"/><path d="M17.2 17c2.1.1 3.8 1.9 3.8 4"/>',
       'book-open': '<path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/>',
+      'chevron-left': '<path d="m15 18-6-6 6-6"/>',
+      'chevron-right': '<path d="m9 18 6-6-6-6"/>',
       'calendar': '<rect width="18" height="18" x="3" y="4" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>',
       'calendar-check': '<rect width="18" height="18" x="3" y="4" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/><path d="m9 16 2 2 4-4"/>',
       'calendar-clock': '<path d="M21 7.5V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h3.5"/><path d="M16 2v4"/><path d="M8 2v4"/><path d="M3 10h5"/><path d="M17.5 17.5 16 16.25V14"/><circle cx="16" cy="16" r="6"/>',
@@ -5799,8 +5887,7 @@
       if (lbl) lbl.textContent = `${now.getMonth() + 1}월 ${now.getDate()}일 ${TD_DAYS[dow]}요일`;
 
       const todays = [];
-      students.forEach(s => tdLessons(s).filter(l => l.d === dow).forEach(l => todays.push({ s, t: l.t || '' })));
-      students.forEach(s => mpPlans(s).filter(p => p.date === today).forEach(p => todays.push({ s, t: p.time || '', mk: true })));
+      students.forEach(s => smDayLessons(s, today).filter(smActive).forEach(x => todays.push({ s, t: x.t || '', mk: x.kind === 'makeup' })));
       todays.sort((a, b) => a.t.localeCompare(b.t));
       const anyLessons = students.some(s => tdLessons(s).length);
       const title = document.getElementById('todayTitle');
@@ -5857,8 +5944,7 @@
           const dt = new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + i);
           const ds = tdLocalDate(dt);
           const rows = [];
-          students.forEach(s => tdLessons(s).filter(l => l.d === d).forEach(l => rows.push({ s, t: l.t || '' })));
-          students.forEach(s => mpPlans(s).filter(p => p.date === ds).forEach(p => rows.push({ s, t: p.time || '', mk: true })));
+          students.forEach(s => smDayLessons(s, ds).filter(smActive).forEach(x => rows.push({ s, t: x.t || '', mk: x.kind === 'makeup' })));
           rows.sort((a, b) => a.t.localeCompare(b.t));
           return { d, dt, ds, rows, isToday: ds === today, past: ds < today };
         });
@@ -6656,48 +6742,301 @@
     }
     // 시간표 탭 (사용자 요청 2026-12-12): 한 주 전체 + 학생별 수업 시간
     function schMin(t) { const m = String(t || '').match(/(\d{1,2}):(\d{2})\s*[~\-–]\s*(\d{1,2}):(\d{2})/); return m ? [Number(m[1]) * 60 + Number(m[2]), Number(m[3]) * 60 + Number(m[4])] : null; }
+    // ===== v278 시간표 캘린더 연동 (사용자 요청 2026-12-29) =====
+    // stu.lessonChanges = [{ id, date, t, type:'cancel'|'move', toDate, toTime }] — 매주 수업은 그대로 두고 그날 한 번만 휴강/옮김
+    // state.calSync = { importUrl, events:[{date,start,end,allDay,title}], importedAt, showTitles }
+    function smYmdDate(ds) { const [y, m, d] = String(ds).split('-').map(Number); return new Date(y, m - 1, d); }
+    function smLessonChanges(stu) { return (stu && Array.isArray(stu.lessonChanges) ? stu.lessonChanges : []).filter(c => c && c.date); }
+    function smDayLessons(stu, ds) {
+      const dow = smYmdDate(ds).getDay();
+      const ch = smLessonChanges(stu);
+      const out = [];
+      tdLessons(stu).filter(l => l.d === dow).forEach(l => {
+        const c = ch.find(x => x.date === ds && String(x.t || '') === String(l.t || ''));
+        out.push(c ? { t: l.t || '', kind: c.type === 'move' ? 'movedAway' : 'cancel', change: c } : { t: l.t || '', kind: 'lesson' });
+      });
+      ch.filter(c => c.type === 'move' && c.toDate === ds).forEach(c => out.push({ t: c.toTime || c.t || '', kind: 'moved', change: c }));
+      mpPlans(stu).filter(p => p.date === ds).forEach(p => out.push({ t: p.time || '', kind: 'makeup', plan: p }));
+      return out.sort((a, b) => a.t.localeCompare(b.t));
+    }
+    function smActive(x) { return x.kind === 'lesson' || x.kind === 'moved' || x.kind === 'makeup'; }
+    function smCalSync() { if (!state.calSync || typeof state.calSync !== 'object') state.calSync = { importUrl: '', events: [], importedAt: 0, showTitles: true }; return state.calSync; }
+    function smEventsOn(ds) { return (smCalSync().events || []).filter(e => e && e.date === ds); }
+    const schView = { mode: 'week', off: 0, moff: 0 };
+
+    function schDayRows(ds) {
+      const students = state.students || [];
+      const rows = [];
+      students.forEach(s => smDayLessons(s, ds).forEach(x => rows.push({ s, ...x, r: schMin(x.t) })));
+      const evs = smEventsOn(ds).map(e => ({ ev: e, r: (e.start && e.end) ? [Number(e.start.slice(0, 2)) * 60 + Number(e.start.slice(3)), Number(e.end.slice(0, 2)) * 60 + Number(e.end.slice(3))] : null }));
+      rows.forEach((x, i) => {
+        if (!smActive(x) || !x.r) return;
+        x.clash = rows.some((y, j) => j !== i && smActive(y) && y.r && x.r[0] < y.r[1] && y.r[0] < x.r[1]);
+        x.evClash = evs.find(y => y.r && x.r[0] < y.r[1] && y.r[0] < x.r[1]);
+      });
+      const dd = [];
+      students.forEach(s => (Array.isArray(s.ddays) ? s.ddays : []).forEach(x => { if (x && x.date === ds) dd.push({ s, x }); }));
+      return { rows, evs, dd };
+    }
+    function schChipHtml(x, ds) {
+      const off = x.kind === 'cancel' || x.kind === 'movedAway';
+      const tag = x.kind === 'makeup' ? '<span class="text-indigo-600 font-semibold">보강</span> · '
+        : x.kind === 'moved' ? `<span class="text-emerald-700 font-semibold">${apMd(x.change.date)}에서 옮김</span> · `
+        : x.kind === 'cancel' ? '<span class="text-slate-500 font-semibold">이번만 휴강</span> · '
+        : x.kind === 'movedAway' ? `<span class="text-slate-500 font-semibold">${apMd(x.change.toDate)}로 옮김</span> · ` : '';
+      const warn = x.clash ? ' · 시간 겹침' : x.evClash ? ' · 내 일정과 겹침' : '';
+      return `<button type="button" data-sch-lesson="${escapeHtml(x.s.id)}" data-ds="${ds}" data-t="${escapeHtml(x.t)}" data-kind="${x.kind}" class="w-full text-left mb-1.5 rounded-xl px-2.5 py-2 ${off ? 'bg-slate-100 opacity-70' : 'bg-white border'} ${(x.clash || x.evClash) ? 'border-rose-300' : 'border-slate-200'}">
+          <div class="text-[11px] tabular-nums ${(x.clash || x.evClash) ? 'text-rose-600 font-semibold' : 'text-slate-500'} ${off ? 'line-through' : ''}">${escapeHtml(x.t || '시간 미정')}${warn}</div>
+          <div class="text-sm font-semibold text-slate-900 truncate ${off ? 'line-through' : ''}">${escapeHtml(x.s.name)}</div>
+          <div class="text-[11px] text-slate-500 truncate">${tag}${escapeHtml(x.s.subject || '')}</div>
+        </button>`;
+    }
+    function schEventHtml(e) {
+      const showT = smCalSync().showTitles !== false;
+      return `<div class="mb-1.5 rounded-xl px-2.5 py-1.5 bg-slate-200/70 text-slate-600">
+          <div class="text-[11px] tabular-nums">${e.allDay ? '하루 종일' : escapeHtml(e.start + (e.end ? '~' + e.end : ''))}</div>
+          <div class="text-xs font-medium truncate">${escapeHtml(showT ? (e.title || '일정') : '내 일정')}</div>
+        </div>`;
+    }
     function renderScheduleTab() {
       const grid = document.getElementById('scheduleWeekGrid');
       if (!grid) return;
       const students = state.students || [];
-      const dow = new Date().getDay();
-      const _wk = mpWeekDates();
-      grid.innerHTML = `<div class="grid grid-cols-7 gap-2 min-w-[700px]">${TD_WEEK_ORDER.map(d => {
-        const rows = [];
-        students.forEach(s => tdLessons(s).filter(l => l.d === d).forEach(l => rows.push({ s, t: l.t || '', r: schMin(l.t) })));
-        students.forEach(s => mpPlans(s).filter(p => p.date === _wk[d]).forEach(p => rows.push({ s, t: p.time || '', r: schMin(p.time), mk: true })));
-        rows.sort((a, b) => a.t.localeCompare(b.t));
-        rows.forEach((x, i) => { x.clash = rows.some((y, j) => j !== i && x.r && y.r && x.r[0] < y.r[1] && y.r[0] < x.r[1]); });
-        const isToday = d === dow;
-        return `<div class="rounded-2xl p-2.5 ${isToday ? 'bg-indigo-50' : 'bg-slate-50'} min-h-[220px]">
-            <div class="text-sm font-bold ${isToday ? 'text-indigo-700' : 'text-slate-600'} mb-2">${TD_DAYS[d]} <span class="font-normal text-slate-400">${apMd(_wk[d])}</span>${isToday ? ' · 오늘' : ''}</div>
-            ${rows.length ? rows.map(({ s, t, clash, mk }) => `<button type="button" data-sch-stu="${escapeHtml(s.id)}" class="w-full text-left mb-1.5 rounded-xl bg-white px-2.5 py-2 hover:shadow-sm">
-                <div class="text-[11px] tabular-nums ${clash ? 'text-rose-600 font-semibold' : 'text-slate-500'}">${escapeHtml(t || '시간 미정')}${clash ? ' · 겹침' : ''}</div>
-                <div class="text-sm font-semibold text-slate-900 truncate">${escapeHtml(s.name)}</div>
-                <div class="text-[11px] text-slate-500 truncate">${mk ? '<span class="text-indigo-600 font-semibold">보강</span> · ' : ''}${escapeHtml(s.subject || '인문논술')}</div>
-              </button>`).join('') : '<p class="text-xs text-slate-400 pt-1">수업 없음</p>'}
-          </div>`;
-      }).join('')}</div>`;
+      const today = tdLocalDate();
+      const now = new Date();
+      const nav = document.getElementById('scheduleNav');
+      const lbl = document.getElementById('scheduleCountLabel');
+      if (schView.mode === 'week') {
+        const mon = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7) + schView.off * 7);
+        const days = TD_WEEK_ORDER.map((d, i) => { const dt = new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + i); return { d, dt, ds: tdLocalDate(dt) }; });
+        let nLesson = 0, nMk = 0;
+        grid.innerHTML = `<div class="grid grid-cols-7 gap-2 min-w-[700px]">${days.map(({ d, dt, ds }) => {
+          const { rows, evs, dd } = schDayRows(ds);
+          rows.forEach(x => { if (x.kind === 'makeup') nMk++; else if (smActive(x)) nLesson++; });
+          const items = [...rows.map(x => ({ k: x.t || '99', h: schChipHtml(x, ds) })), ...evs.map(y => ({ k: y.ev.allDay ? '00' : y.ev.start, h: schEventHtml(y.ev) }))].sort((a, b) => a.k.localeCompare(b.k));
+          const isToday = ds === today;
+          return `<div class="rounded-2xl p-2.5 ${isToday ? 'bg-indigo-50' : 'bg-slate-50'} ${ds < today ? 'opacity-70' : ''} min-h-[220px]">
+              <div class="text-sm font-bold ${isToday ? 'text-indigo-700' : 'text-slate-600'} mb-2">${TD_DAYS[d]} <span class="font-normal text-slate-400">${dt.getMonth() + 1}/${dt.getDate()}</span></div>
+              ${dd.map(({ s, x }) => `<div class="mb-1.5 rounded-lg px-2 py-1 bg-amber-100 text-amber-900 text-[11px] font-semibold truncate">시험 · ${escapeHtml(s.name)} ${escapeHtml(x.name || '')}</div>`).join('')}
+              ${items.length ? items.map(i => i.h).join('') : '<p class="text-xs text-slate-400 pt-1">수업 없음</p>'}
+            </div>`;
+        }).join('')}</div>`;
+        const first = days[0].dt, last = days[6].dt;
+        if (nav) nav.querySelector('[data-sch-range]').textContent = `${first.getMonth() + 1}/${first.getDate()} ~ ${last.getMonth() + 1}/${last.getDate()}${schView.off === 0 ? ' (이번 주)' : ''}`;
+        if (lbl) lbl.textContent = `이 주 수업 ${nLesson}개` + (nMk ? ` · 보강 ${nMk}개` : '');
+      } else {
+        const base = new Date(now.getFullYear(), now.getMonth() + schView.moff, 1);
+        const start = new Date(base.getFullYear(), base.getMonth(), 1 - ((base.getDay() + 6) % 7));
+        const cells = [];
+        for (let i = 0; i < 42; i++) { const dt = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i); cells.push({ dt, ds: tdLocalDate(dt), inM: dt.getMonth() === base.getMonth() }); if (i === 34 && cells[cells.length - 1].dt.getMonth() !== base.getMonth()) break; }
+        let nAll = 0;
+        grid.innerHTML = `<div class="min-w-[700px]"><div class="grid grid-cols-7 gap-1 mb-1">${TD_WEEK_ORDER.map(d => `<div class="text-xs font-bold text-slate-500 text-center">${TD_DAYS[d]}</div>`).join('')}</div>
+          <div class="grid grid-cols-7 gap-1">${cells.map(({ dt, ds, inM }) => {
+            const { rows, evs, dd } = schDayRows(ds);
+            const act = rows.filter(smActive);
+            if (inM) nAll += act.length;
+            const lines = [...dd.map(({ s, x }) => `<div class="truncate text-[10px] font-semibold text-amber-800">시험 ${escapeHtml(s.name)}</div>`),
+              ...act.map(x => `<div class="truncate text-[10px] ${x.clash || x.evClash ? 'text-rose-600 font-semibold' : x.kind === 'makeup' ? 'text-indigo-700' : 'text-slate-700'}">${escapeHtml((x.t || '').slice(0, 5))} ${escapeHtml(x.s.name)}${x.kind === 'makeup' ? ' 보강' : ''}</div>`),
+              ...evs.map(y => `<div class="truncate text-[10px] text-slate-400">${escapeHtml(y.ev.allDay ? '' : y.ev.start)} ${escapeHtml(smCalSync().showTitles !== false ? (y.ev.title || '일정') : '내 일정')}</div>`)];
+            return `<button type="button" data-sch-day="${ds}" class="text-left rounded-lg p-1.5 min-h-[84px] ${ds === today ? 'bg-indigo-50 ring-1 ring-indigo-300' : inM ? 'bg-slate-50' : 'bg-white opacity-50'}">
+                <div class="text-xs font-bold ${ds === today ? 'text-indigo-700' : 'text-slate-600'}">${dt.getDate()}</div>
+                ${lines.slice(0, 4).join('')}${lines.length > 4 ? `<div class="text-[10px] text-slate-400">외 ${lines.length - 4}개</div>` : ''}
+              </button>`;
+          }).join('')}</div></div>`;
+        if (nav) nav.querySelector('[data-sch-range]').textContent = `${base.getFullYear()}년 ${base.getMonth() + 1}월${schView.moff === 0 ? ' (이번 달)' : ''}`;
+        if (lbl) lbl.textContent = `이 달 수업·보강 ${nAll}개`;
+      }
+      if (nav) nav.querySelectorAll('[data-sch-mode]').forEach(b => { const on = b.dataset.schMode === schView.mode; b.classList.toggle('bg-white', on); b.classList.toggle('shadow-sm', on); b.classList.toggle('text-slate-900', on); b.classList.toggle('text-slate-500', !on); });
       const list = document.getElementById('scheduleStuList');
       if (list) {
         list.innerHTML = students.length ? `<div class="ap-rows">${students.map(s => {
           const ls = tdLessons(s).slice().sort((a, b) => TD_WEEK_ORDER.indexOf(a.d) - TD_WEEK_ORDER.indexOf(b.d));
+          const chN = smLessonChanges(s).filter(c => (c.toDate || c.date) >= today).length;
           return `<div class="ap-row">
               <div class="flex-1 min-w-0">
                 <div class="ap-row-t truncate">${escapeHtml(s.name)}</div>
-                <div class="ap-row-sub">${ls.length ? ls.map(l => `<span>${TD_DAYS[l.d]} ${escapeHtml(l.t || '시간 미정')}</span>`).join('') : '<span>아직 수업 시간을 정하지 않았어요</span>'}</div>
+                <div class="ap-row-sub">${ls.length ? ls.map(l => `<span>${TD_DAYS[l.d]} ${escapeHtml(l.t || '시간 미정')}</span>`).join('') : '<span>아직 수업 시간을 정하지 않았어요</span>'}${chN ? `<span class="text-emerald-700">이번만 바꾼 수업 ${chN}개</span>` : ''}</div>
               </div>
-              <button type="button" data-sch-stu="${escapeHtml(s.id)}" class="shrink-0 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold">시간 정하기</button>
+              <button type="button" data-sch-stu="${escapeHtml(s.id)}" class="shrink-0 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold">매주 시간 고치기</button>
             </div>`;
         }).join('')}</div>` : '<p class="text-center py-6 text-sm text-slate-400">먼저 학생을 추가해 주세요.</p>';
       }
-      const total = students.reduce((n, s) => n + tdLessons(s).length, 0);
-      const lbl = document.getElementById('scheduleCountLabel');
-      const _mpN = students.reduce((n, s) => n + mpPlans(s).filter(p => Object.values(_wk).includes(p.date)).length, 0);
-      if (lbl) lbl.textContent = `한 주 수업 ${total}개` + (_mpN ? ` · 보강 ${_mpN}개` : '');
       renderMakeupPlanList();
+      renderCalSyncPanel();
       document.querySelectorAll('#tab-schedule [data-sch-stu]').forEach(b => b.onclick = () => { tdSelectStudent(b.dataset.schStu); openScheduleEditor(); });
+      document.querySelectorAll('#tab-schedule [data-sch-lesson]').forEach(b => b.onclick = () => openLessonOnce(b.dataset.schLesson, b.dataset.ds, b.dataset.t, b.dataset.kind));
+      document.querySelectorAll('#tab-schedule [data-sch-day]').forEach(b => b.onclick = () => {
+        const dt = smYmdDate(b.dataset.schDay);
+        const thisMon = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7));
+        const mon = new Date(dt.getFullYear(), dt.getMonth(), dt.getDate() - ((dt.getDay() + 6) % 7));
+        schView.mode = 'week'; schView.off = Math.round((mon - thisMon) / (7 * 86400000));
+        renderScheduleTab();
+      });
     }
+    (function schBindNav() {
+      const nav = document.getElementById('scheduleNav');
+      if (!nav) return;
+      nav.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-sch-go],[data-sch-mode]');
+        if (!b) return;
+        if (b.dataset.schMode) schView.mode = b.dataset.schMode;
+        const g = b.dataset.schGo;
+        const k = schView.mode === 'week' ? 'off' : 'moff';
+        if (g === 'prev') schView[k]--; else if (g === 'next') schView[k]++; else if (g === 'now') schView[k] = 0;
+        renderScheduleTab();
+      });
+    })();
+    // 이번 수업만 바꾸기
+    let _loCtx = null;
+    function openLessonOnce(stuId, ds, t, kind) {
+      const stu = (state.students || []).find(s => s.id === stuId);
+      if (!stu) return;
+      if (kind === 'makeup') { const p = smDayLessons(stu, ds).find(x => x.kind === 'makeup' && x.t === t); if (p) openMakeupPlan(stu.id, p.plan.absId); return; }
+      const x = smDayLessons(stu, ds).find(y => y.kind === kind && y.t === t);
+      if (!x) return;
+      _loCtx = { stuId, ds, t, kind, change: x.change || null };
+      const dt = smYmdDate(ds);
+      const what = kind === 'moved' ? `${stu.name} · ${apMd(x.change.date)} ${x.change.t}에서 ${apMd(ds)} ${t}로 옮긴 수업`
+        : `${stu.name} · ${dt.getMonth() + 1}월 ${dt.getDate()}일(${TD_DAYS[dt.getDay()]}) ${t || '시간 미정'}`;
+      document.getElementById('loWhat').textContent = what;
+      const changed = kind !== 'lesson';
+      document.getElementById('loCancelBtn').classList.toggle('hidden', changed);
+      document.getElementById('loMoveBtn').classList.toggle('hidden', kind === 'cancel');
+      document.getElementById('loMoveBtn').textContent = changed ? '옮길 날짜·시간 다시 정하기' : '이번만 날짜·시간 옮기기';
+      document.getElementById('loRevertBtn').classList.toggle('hidden', !changed);
+      document.getElementById('loMoveBox').classList.add('hidden');
+      document.getElementById('loDate').value = (x.change && x.change.toDate) || ds;
+      document.getElementById('loTime').value = (x.change && x.change.toTime) || (x.change ? x.change.t : t) || '';
+      tdOpenModal('lessonOnceModal');
+      safeIcons();
+    }
+    function saveLessonOnce(action) {
+      if (!_loCtx) return;
+      const stu = (state.students || []).find(s => s.id === _loCtx.stuId);
+      if (!stu) return;
+      if (!Array.isArray(stu.lessonChanges)) stu.lessonChanges = [];
+      const orig = _loCtx.change ? { date: _loCtx.change.date, t: _loCtx.change.t } : { date: _loCtx.ds, t: _loCtx.t };
+      stu.lessonChanges = stu.lessonChanges.filter(c => !(c && c.date === orig.date && String(c.t || '') === String(orig.t || '')));
+      let msg = '원래 수업 시간으로 되돌렸어요.';
+      if (action === 'cancel') { stu.lessonChanges.push({ id: 'lc-' + Date.now(), date: orig.date, t: orig.t, type: 'cancel' }); msg = `${apMd(orig.date)} 수업만 휴강으로 바꿨어요. 매주 수업은 그대로예요.`; }
+      if (action === 'move') {
+        const toDate = document.getElementById('loDate').value;
+        const toTime = document.getElementById('loTime').value.trim().slice(0, 30);
+        if (!toDate) { showToast('옮길 날짜를 골라 주세요.', 'warning'); return; }
+        const te = smTimeErr(toTime); if (te) { showToast(te, 'warning'); return; }
+        stu.lessonChanges.push({ id: 'lc-' + Date.now(), date: orig.date, t: orig.t, type: 'move', toDate, toTime });
+        msg = `${apMd(orig.date)} 수업을 ${apMd(toDate)} ${toTime}로 옮겼어요. 매주 수업은 그대로예요.`;
+      }
+      const cut = tdLocalDate(new Date(Date.now() - 60 * 86400000));
+      stu.lessonChanges = stu.lessonChanges.filter(c => (c.toDate || c.date) >= cut).slice(-200);
+      saveState();
+      tdCloseModal('lessonOnceModal');
+      renderScheduleTab();
+      renderTodayTab();
+      showToast(msg, 'success');
+    }
+    (function loBind() {
+      const g = (id) => document.getElementById(id);
+      if (!g('lessonOnceModal')) return;
+      g('closeLessonOnceBtn').onclick = () => tdCloseModal('lessonOnceModal');
+      g('loCancelBtn').onclick = () => saveLessonOnce('cancel');
+      g('loRevertBtn').onclick = () => saveLessonOnce('revert');
+      g('loMoveBtn').onclick = () => g('loMoveBox').classList.remove('hidden');
+      g('loMoveSaveBtn').onclick = () => saveLessonOnce('move');
+      g('loWeeklyBtn').onclick = () => { tdCloseModal('lessonOnceModal'); if (_loCtx) { tdSelectStudent(_loCtx.stuId); openScheduleEditor(); } };
+    })();
+    // 구글 캘린더 연동 (v278): 동의 창 → 구글 동의 화면 → 연동됨. 서버가 수업을 캘린더에 넣고 내 일정을 읽어 옴
+    let _gcal = null;
+    async function gcalApi(path, body) {
+      try {
+        const r = await fetch('/api/gcal/' + path, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {});
+        const d = await r.json();
+        if (d && d.ok) return d;
+        showToast((d && d.error) || '캘린더 연동에 문제가 생겼어요. 잠시 뒤 다시 해 주세요.', 'warning');
+      } catch (e) { showToast('캘린더에 연결하지 못했어요. 인터넷 연결을 확인해 주세요.', 'warning'); }
+      return null;
+    }
+    async function gcalLoad() { const d = await gcalApi('status'); _gcal = d || { on: false }; renderCalSyncPanel(); return _gcal; }
+    async function gcalPullEvents(quiet) {
+      if (!_gcal || !_gcal.on || _gcal.busy === false) return;
+      const d = await gcalApi('events');
+      if (!d) return;
+      const cs = smCalSync(); cs.events = d.events || []; cs.importedAt = d.at || Date.now(); saveState();
+      renderScheduleTab();
+      if (!quiet) showToast(`내 일정 ${cs.events.length}개를 맞췄어요.`, 'success');
+    }
+    function openCalConsent() {
+      document.getElementById('calConsentInitial').checked = !!(_gcal && _gcal.names === 'initial');
+      tdOpenModal('calConsentModal'); safeIcons();
+    }
+    function renderCalSyncPanel() {
+      const box = document.getElementById('calSyncPanel');
+      if (!box) return;
+      if (_gcal === null && !box.dataset.loading) { box.dataset.loading = '1'; gcalLoad().then(() => { delete box.dataset.loading; calMaybeAsk(); }); }
+      const g = _gcal || { on: false };
+      const cs = smCalSync();
+      const on = !!g.on;
+      setTimeout(calMaybeAsk, 300);
+      document.getElementById('calOnBox').classList.toggle('hidden', !on);
+      document.getElementById('calConnectBtn').classList.toggle('hidden', on);
+      document.getElementById('calSyncSub').textContent = on ? `${g.email || '구글 계정'}과 연동돼 있어요.` : '수업을 폰 캘린더에 자동으로 넣고, 내 다른 일정과 겹치는지 알려 드려요.';
+      const bt = document.getElementById('scheduleCalBtnText'); if (bt) bt.textContent = on ? '캘린더 연동됨' : '캘린더 연동';
+      if (on) {
+        document.getElementById('calOptPush').checked = g.push !== false;
+        document.getElementById('calOptBusy').checked = g.busy !== false;
+        document.getElementById('calOptInitial').checked = g.names === 'initial';
+        document.getElementById('calShowTitles').checked = cs.showTitles !== false;
+        const at = cs.importedAt ? new Date(cs.importedAt) : null;
+        document.getElementById('calSyncState').textContent = at ? `${at.getMonth() + 1}/${at.getDate()} ${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}에 맞춤` : '';
+      }
+    }
+    function calMaybeAsk() {
+      // 처음 시간표를 열 때 한 번만 묻기. 허용 안 함을 누르면 다시 묻지 않고 '캘린더 연동' 버튼으로만 열어요
+      const cs = smCalSync();
+      const tab = document.getElementById('tab-schedule');
+      if (!_gcal || _gcal.on || _gcal.ready === false || cs.askedAt || !tab || tab.classList.contains('hidden')) return;
+      cs.askedAt = Date.now(); saveState();
+      openCalConsent();
+    }
+    (function calBind() {
+      const g = (id) => document.getElementById(id);
+      if (!g('calSyncPanel') || !g('calConsentModal')) return;
+      const openOrPanel = () => { if (_gcal && _gcal.on) g('calSyncPanel').scrollIntoView({ behavior: 'smooth', block: 'start' }); else openCalConsent(); };
+      g('scheduleCalBtn').onclick = openOrPanel;
+      g('calConnectBtn').onclick = openCalConsent;
+      g('closeCalConsentBtn').onclick = () => tdCloseModal('calConsentModal');
+      g('calConsentNo').onclick = () => { const cs = smCalSync(); cs.askedAt = cs.askedAt || Date.now(); saveState(); tdCloseModal('calConsentModal'); showToast('나중에 시간표 위 \'캘린더 연동\'에서 켤 수 있어요.', 'info'); };
+      g('calConsentYes').onclick = async () => {
+        const btn = g('calConsentYes'); btn.disabled = true;
+        const d = await gcalApi('start', { names: g('calConsentInitial').checked ? 'initial' : 'full' });
+        btn.disabled = false;
+        if (!d) return;
+        if (d.url) { location.href = d.url; return; } // 구글 동의 화면으로 갔다가 연동되면 이 화면으로 돌아와요
+        tdCloseModal('calConsentModal');
+        await gcalLoad(); await gcalPullEvents(true);
+        showToast('구글 캘린더와 연동했어요. 수업이 캘린더에 들어가요.', 'success');
+      };
+      const setOpt = async (patch, msg) => { const d = await gcalApi('settings', patch); if (d) { Object.assign(_gcal, patch); renderCalSyncPanel(); if (msg) showToast(msg, 'success'); } else renderCalSyncPanel(); };
+      g('calOptPush').onchange = (e) => setOpt({ push: e.target.checked }, e.target.checked ? '수업을 캘린더에 넣을게요.' : '캘린더에 넣은 수업을 뺐어요.');
+      g('calOptBusy').onchange = async (e) => { await setOpt({ busy: e.target.checked }); const cs = smCalSync(); if (!e.target.checked) { cs.events = []; saveState(); renderScheduleTab(); } else gcalPullEvents(true); };
+      g('calOptInitial').onchange = (e) => setOpt({ names: e.target.checked ? 'initial' : 'full' }, e.target.checked ? '캘린더에 이름 첫 글자만 보여요.' : '캘린더에 학생 이름이 보여요.');
+      g('calShowTitles').onchange = (e) => { smCalSync().showTitles = e.target.checked; saveState(); renderScheduleTab(); };
+      g('calSyncNowBtn').onclick = async () => { await gcalApi('sync', {}); await gcalPullEvents(false); };
+      g('calOffBtn').onclick = async () => {
+        if (!(await appConfirm('연동을 끊으면 캘린더에 넣은 수업이 빠지고, 내 일정도 시간표에서 사라져요. 끊을까요?', '연동 끊기'))) return;
+        const d = await gcalApi('off', {});
+        if (!d) return;
+        const cs = smCalSync(); cs.events = []; cs.importedAt = 0; saveState();
+        _gcal = { on: false }; renderScheduleTab(); showToast('구글 캘린더 연동을 끊었어요.', 'success');
+      };
+      // 구글 동의 화면에서 돌아왔을 때
+      const q = new URLSearchParams(location.search);
+      if (q.get('gcal')) {
+        const ok = q.get('gcal') === 'ok';
+        history.replaceState(null, '', location.pathname + location.hash);
+        setTimeout(() => { showToast(ok ? '구글 캘린더와 연동했어요. 수업이 캘린더에 들어가요.' : '캘린더 연동을 마치지 못했어요. 다시 해 주세요.', ok ? 'success' : 'warning'); if (ok) { try { switchTab('schedule'); } catch (e) {} gcalLoad().then(() => gcalPullEvents(true)); } }, 600);
+      }
+    })();
     // 보강 날짜 잡기 (사용자 요청 2026-12-12): stu.makeups=[{id,absId,date,time}], 남은 결석에만
     function mpPlans(stu) {
       const free = new Set(mkInfo(stu).free.map(a => a.id));
@@ -6740,7 +7079,7 @@
           for (let k = 0; k <= 8; k++) {
             const d = new Date(day0.getFullYear(), day0.getMonth(), day0.getDate() + k);
             const ds = ymd(d);
-            lessons.filter(l => l.d === d.getDay()).forEach(l => {
+            smDayLessons(s, ds).filter(x => x.kind === 'lesson' || x.kind === 'moved').forEach(l => {
               const m = String(l.t || '').match(/^(\d{2}):(\d{2})/);
               if (!m) return;
               const start = atOf(ds, Number(m[1]), Number(m[2]));
@@ -15527,7 +15866,7 @@
   </script>
 <script>
 (function(){
-  var CLIENT_APP_VERSION = 'v277'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
+  var CLIENT_APP_VERSION = 'v278'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
   try { window.__SM_APP_VERSION = CLIENT_APP_VERSION; } catch (e) {}
   var reloaded = false;
   // 새 버전은 버튼 없이 저절로 바꿈 (사용자 요청 2026-12-13). 단, 작성 중에는 절대 새로고침하지 않음 (사용자 요청 2026-12-12).
