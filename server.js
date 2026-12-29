@@ -648,11 +648,39 @@ app.get('/sw.js', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'sw.js'));
 });
 // 배포 버전 한 곳에서 관리: /api/health, /api/version, index.html의 CLIENT_APP_VERSION이 모두 이 값을 씀
-const APP_VERSION = 'v290';
+const APP_VERSION = 'v291';
 let CACHED_INDEX_RAW = null;
 let CACHED_INDEX_BR = null;
 let CACHED_INDEX_GZ = null;
 let CACHED_INDEX_ETAG = '"sm-v175"';
+// v291: 화면 코드·스타일을 index.html에서 꺼내 기능별 파일로 나눔(public/js/app/*.js, public/css/site.css).
+// 서버가 켜질 때 js 파일들을 이름 순서대로 그대로 이어 붙여 /app.js 하나로 보냄(예전 한 덩어리 스크립트와 똑같이 동작).
+// 주소에 내용 해시(?v=)를 붙여 1년 캐시 → 바뀐 배포에서만 새로 받음.
+const STATIC_BUNDLES = {};
+function buildStaticBundle(name, type, readRaw) {
+  try {
+    const rawStr = readRaw();
+    if (!rawStr) return;
+    const raw = Buffer.from(rawStr, 'utf8');
+    STATIC_BUNDLES[name] = {
+      type, raw,
+      br: typeof zlib.brotliCompressSync === 'function' ? zlib.brotliCompressSync(raw, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 11 } }) : null,
+      gz: zlib.gzipSync(raw, { level: 9 }),
+      hash: crypto.createHash('sha1').update(raw).digest('hex').slice(0, 12)
+    };
+  } catch (e) { console.error('[bundle]', name, e.message); }
+}
+buildStaticBundle('/app.js', 'application/javascript; charset=utf-8', () => {
+  const dir = path.join(__dirname, 'public', 'js', 'app');
+  if (!fs.existsSync(dir)) return '';
+  const files = fs.readdirSync(dir).filter(f => /^\d\d-[\w-]+\.js$/.test(f)).sort();
+  // index.html과 같은 방식으로 줄 앞 공백만 걷어 냄(줄바꿈은 그대로라 코드 의미는 같음)
+  return files.map(f => fs.readFileSync(path.join(dir, f), 'utf8')).join('').replace(/^[ \t]+/gm, '');
+});
+buildStaticBundle('/site.css', 'text/css; charset=utf-8', () => {
+  const f = path.join(__dirname, 'public', 'css', 'site.css');
+  return fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : '';
+});
 (function precompressIndexHtml() {
   try {
     const pubIdx = path.join(__dirname, 'public', 'index.html');
@@ -663,7 +691,9 @@ let CACHED_INDEX_ETAG = '"sm-v175"';
     // Safely trim leading spaces/tabs per line (preserves newlines & JS syntax)
     const minStr = rawStr.replace(/^[ \t]+/gm, '')
       .replace(/var CLIENT_APP_VERSION = '[^']*';/, "var CLIENT_APP_VERSION = '" + APP_VERSION + "';")
-      .replace(/var SM_TURNSTILE_SITE_KEY = '[^']*';/, "var SM_TURNSTILE_SITE_KEY = '" + (TURNSTILE_ON ? TURNSTILE_SITE_KEY : '') + "';");
+      .replace(/var SM_TURNSTILE_SITE_KEY = '[^']*';/, "var SM_TURNSTILE_SITE_KEY = '" + (TURNSTILE_ON ? TURNSTILE_SITE_KEY : '') + "';")
+      .replace(/\/app\.js\?v=APPJS/g, '/app.js?v=' + ((STATIC_BUNDLES['/app.js'] || {}).hash || APP_VERSION))
+      .replace(/\/site\.css\?v=SITECSS/g, '/site.css?v=' + ((STATIC_BUNDLES['/site.css'] || {}).hash || APP_VERSION));
     CACHED_INDEX_RAW = Buffer.from(minStr, 'utf8');
     if (typeof zlib.brotliCompressSync === 'function') {
       CACHED_INDEX_BR = zlib.brotliCompressSync(CACHED_INDEX_RAW, {
@@ -728,6 +758,20 @@ app.get('/app.css', (req, res, next) => {
   if (CACHED_APPCSS.br && accept.includes('br')) { res.setHeader('Content-Encoding', 'br'); return res.end(CACHED_APPCSS.br); }
   if (accept.includes('gzip')) { res.setHeader('Content-Encoding', 'gzip'); return res.end(CACHED_APPCSS.gz); }
   return res.end(CACHED_APPCSS.raw);
+});
+app.get(['/app.js', '/site.css'], (req, res, next) => {
+  const b = STATIC_BUNDLES[req.path];
+  if (!b) return next();
+  const etag = '"' + b.hash + '"';
+  res.setHeader('Content-Type', b.type);
+  res.setHeader('Vary', 'Accept-Encoding');
+  res.setHeader('ETag', etag);
+  res.setHeader('Cache-Control', req.query && req.query.v === b.hash ? 'public, max-age=31536000, immutable' : 'no-cache');
+  if (req.headers['if-none-match'] === etag) return res.status(304).end();
+  const accept = String(req.headers['accept-encoding'] || '');
+  if (b.br && accept.includes('br')) { res.setHeader('Content-Encoding', 'br'); return res.end(b.br); }
+  if (accept.includes('gzip')) { res.setHeader('Content-Encoding', 'gzip'); return res.end(b.gz); }
+  return res.end(b.raw);
 });
 // 정적 파일은 '/', '/index.html' 전용 Brotli·ETag 라우트 뒤에 등록해야 /index.html 직접 요청도 압축 캐시를 탑니다.
 app.use(express.static(path.join(__dirname, 'public'), {
@@ -6605,6 +6649,9 @@ const CACHED_MODELS = { vision: '', chat: '' };
 const MODEL_COOLDOWN_UNTIL = {};
 const MODEL_DAY_EXHAUSTED = {};
 const MODEL_400_STREAK = {}; // { 모델: 연속 400 횟수 }
+// v291: 생각 설정·응답 형식을 안 받는 모델을 기억해 두고 다음부터는 처음부터 빼고 보냄(400 한 번 더 보내는 시간과 API 1회를 아낌)
+const MODEL_NO_THINK = new Set();
+const MODEL_NO_SCHEMA = new Set();
 // 지금 바로 쓸 수 있는 Gemini 모델이 하나라도 있는지 (모델별 상태로 판단 — 여러 호출이 덮어쓰는 전역 쿨다운 값 대신)
 function geminiAnyModelReady() {
   const list = (CACHED_DISCOVERED_MODELS.list && CACHED_DISCOVERED_MODELS.list.length)
@@ -7173,10 +7220,10 @@ async function callGeminiWithFallback(apiKey, bodyObj, mode = 'vision') {
     if (/gemini-(?:1\.|2\.0)/.test(model) && reqBody.generationConfig && reqBody.generationConfig.maxOutputTokens > 8192) reqBody.generationConfig.maxOutputTokens = 8192;
     const customTb = cleanBaseBody._thinkBudget;
     delete reqBody._thinkBudget;
-    if (fastThink && /2\.5|3\./.test(model) && !opts.noThink) {
+    if (fastThink && /2\.5|3\./.test(model) && !opts.noThink && !MODEL_NO_THINK.has(model)) {
       reqBody.generationConfig = { ...(reqBody.generationConfig || {}), thinkingConfig: { thinkingBudget: typeof customTb === 'number' ? Math.min(384, customTb) : 256 } };
     }
-    if (opts.noSchema && reqBody.generationConfig) delete reqBody.generationConfig.responseSchema;
+    if ((opts.noSchema || MODEL_NO_SCHEMA.has(model)) && reqBody.generationConfig) delete reqBody.generationConfig.responseSchema;
     let text = '';
     try {
       const useSseNow = Boolean(onStreamProgress && !cleanBaseBody._forceNonSse);
@@ -7230,6 +7277,8 @@ async function callGeminiWithFallback(apiKey, bodyObj, mode = 'vision') {
         if (text) {
           CACHED_MODELS[mode] = model;
           MODEL_400_STREAK[model] = 0;
+          if (opts.learnThink) MODEL_NO_THINK.add(model);
+          if (opts.learnSchema) MODEL_NO_SCHEMA.add(model);
           return { text, model, error: '' };
         }
         errors.push(`${model}: 빈 응답`);
@@ -7244,13 +7293,13 @@ async function callGeminiWithFallback(apiKey, bodyObj, mode = 'vision') {
         if (r.status === 400 && reqBody.generationConfig && reqBody.generationConfig.thinkingConfig && !opts.noThink) {
           clearTimeout(timer);
           if (maxCapTimer) clearTimeout(maxCapTimer);
-          return await _tryModelExec(model, { ...opts, noThink: true });
+          return await _tryModelExec(model, { ...opts, noThink: true, learnThink: true });
         }
         // 응답 형식(responseSchema)을 안 받는 모델이면 형식 없이 한 번 더(앱은 문자열 항목도 받음)
         if (r.status === 400 && reqBody.generationConfig && reqBody.generationConfig.responseSchema && !opts.noSchema) {
           clearTimeout(timer);
           if (maxCapTimer) clearTimeout(maxCapTimer);
-          return await _tryModelExec(model, { ...opts, noSchema: true });
+          return await _tryModelExec(model, { ...opts, noSchema: true, learnSchema: true });
         }
         if (r.status === 400) {
           MODEL_400_STREAK[model] = (MODEL_400_STREAK[model] || 0) + 1;
@@ -7657,7 +7706,14 @@ ${feedbackText}`;
       _preferFast: true, _liteFirst: true, _fastThinking: true, _thinkBudget: 0, _reqTimeoutMs: 30000, _budgetMs: 60000, _maxTries: 3
     }, 'chat');
     if (!result.text) return res.json({ ok: false, reason: result.error });
-    const parsed = JSON.parse(String(result.text).replace(/^```(?:json)?\s*|\s*```$/g, ''));
+    // v291: 앞뒤에 설명 글이 붙어 와도 { … } 부분만 골라 읽음(형식 없이 다시 보낸 경우)
+    const rawEssay = String(result.text).replace(/^```(?:json)?\s*|\s*```$/g, '');
+    let parsed;
+    try { parsed = JSON.parse(rawEssay); } catch (pe) {
+      const a = rawEssay.indexOf('{'), b = rawEssay.lastIndexOf('}');
+      try { parsed = (a >= 0 && b > a) ? JSON.parse(rawEssay.slice(a, b + 1)) : null; } catch (pe2) { parsed = null; }
+      if (!parsed) return res.json({ ok: false, reason: 'AI 답이 끝까지 오지 않았어요. 한 번 더 눌러 주세요.' });
+    }
     // v283: 항목이 {quote, why, fix} 객체로 오면 한 줄 글로 합침(lite 모델도 인용·이유·고쳐 쓰기를 빠뜨리지 않게 구조로 받음)
     const toLine = (x, weak) => {
       if (x == null) return '';

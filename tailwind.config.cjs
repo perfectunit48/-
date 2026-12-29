@@ -6,6 +6,6 @@ const colors = {};
   K.forEach((k) => { colors[n][k] = `rgb(var(--c-${n}-${k}) / <alpha-value>)`; });
 });
 module.exports = {
-  content: ['./public/index.html', './server.js'],
+  content: ['./public/index.html', './public/js/app/*.js', './server.js'],
   theme: { extend: { colors } }
 };

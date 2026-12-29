@@ -1,4 +1,4 @@
-const SW_VERSION = 'v290';
+const SW_VERSION = 'v291';
 const CACHE_NAME = 'student-mgr-' + SW_VERSION;
 const PDF_CACHE_NAME = 'sm-pdf-cache-v1';
 
@@ -71,7 +71,7 @@ self.addEventListener('fetch', (event) => {
     }
     return;
   }
-  if (url.origin === self.location.origin && url.pathname === '/app.css') {
+  if (url.origin === self.location.origin && (url.pathname === '/app.css' || url.pathname === '/app.js' || url.pathname === '/site.css')) {
     // 화면 CSS는 오프라인에서도 열리도록 받아 둠 (?v= 가 바뀌면 새로 받음)
     event.respondWith((async () => {
       const cached = await caches.match(event.request);
