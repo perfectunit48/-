@@ -7694,7 +7694,7 @@ ${feedbackText}`;
           quote: String((f && f.quote) || '').replace(/^["“]|["”]$/g, '').replace(/\s+/g, ' ').trim().slice(0, 120),
           verdict: /틀/.test(String(f && f.verdict)) ? '틀림' : /맞/.test(String(f && f.verdict)) ? '맞음' : '확인 불가',
           reason: String((f && f.reason) || '').replace(/\s+/g, ' ').trim().slice(0, 300)
-        })).filter(f => { const q = squash(f.quote); return f.quote.length >= 4 && (essaySq.includes(q) || (q.length >= 14 && essaySq.includes(q.slice(0, 14)))); }) // v286: 끝말만 조금 바꿔 옮긴 인용도 받음(틀린 문장이 빠지던 문제).sort((a, b) => (a.verdict === '틀림' ? 0 : 1) - (b.verdict === '틀림' ? 0 : 1)).slice(0, 6) : []
+        })).filter(f => { const q = squash(f.quote); return f.quote.length >= 4 && (essaySq.includes(q) || (q.length >= 14 && essaySq.includes(q.slice(0, 14)))); }).sort((a, b) => (a.verdict === '틀림' ? 0 : 1) - (b.verdict === '틀림' ? 0 : 1)).slice(0, 6) : []
       };
       if (ESSAY_ANALYSIS_CACHE.size > 300) ESSAY_ANALYSIS_CACHE.delete(ESSAY_ANALYSIS_CACHE.keys().next().value);
       ESSAY_ANALYSIS_CACHE.set(essayKey, { at: Date.now(), result: out });
