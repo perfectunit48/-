@@ -4903,6 +4903,8 @@
       document.getElementById('resultStrengthsText').value = result.strengths.map(s => `• ${s}`).join('\n');
       document.getElementById('resultWeaknessesText').value = result.weaknesses.map(w => `• ${w}`).join('\n');
       document.getElementById('resultActionPlanText').value = result.actionPlan;
+      // v283: 장단점이 길어져 다섯 줄 칸에서 잘려 보이지 않게 내용 길이만큼 칸을 늘림
+      setTimeout(() => ['resultStrengthsText', 'resultWeaknessesText', 'resultActionPlanText'].forEach(id => { const ta = document.getElementById(id); if (!ta || !ta.offsetParent) return; ta.style.height = 'auto'; const h = ta.scrollHeight; if (h > 40) ta.style.height = Math.min(h + 4, 900) + 'px'; else ta.style.height = ''; }), 60);
       { // v270: 제시문과 맞는지 확인
         const fb = document.getElementById('factCheckBox'), fl = document.getElementById('factCheckList');
         const fcs = Array.isArray(result.factChecks) ? result.factChecks : [];
@@ -15967,7 +15969,7 @@
   </script>
 <script>
 (function(){
-  var CLIENT_APP_VERSION = 'v283'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
+  var CLIENT_APP_VERSION = 'v284'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
   try { window.__SM_APP_VERSION = CLIENT_APP_VERSION; } catch (e) {}
   var reloaded = false;
   // 새 버전은 버튼 없이 저절로 바꿈 (사용자 요청 2026-12-13). 단, 작성 중에는 절대 새로고침하지 않음 (사용자 요청 2026-12-12).

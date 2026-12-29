@@ -648,7 +648,7 @@ app.get('/sw.js', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'sw.js'));
 });
 // 배포 버전 한 곳에서 관리: /api/health, /api/version, index.html의 CLIENT_APP_VERSION이 모두 이 값을 씀
-const APP_VERSION = 'v283';
+const APP_VERSION = 'v284';
 let CACHED_INDEX_RAW = null;
 let CACHED_INDEX_BR = null;
 let CACHED_INDEX_GZ = null;
@@ -7176,6 +7176,7 @@ async function callGeminiWithFallback(apiKey, bodyObj, mode = 'vision') {
     if (fastThink && /2\.5|3\./.test(model) && !opts.noThink) {
       reqBody.generationConfig = { ...(reqBody.generationConfig || {}), thinkingConfig: { thinkingBudget: typeof customTb === 'number' ? Math.min(384, customTb) : 256 } };
     }
+    if (opts.noSchema && reqBody.generationConfig) delete reqBody.generationConfig.responseSchema;
     let text = '';
     try {
       const useSseNow = Boolean(onStreamProgress && !cleanBaseBody._forceNonSse);
@@ -7243,7 +7244,13 @@ async function callGeminiWithFallback(apiKey, bodyObj, mode = 'vision') {
         if (r.status === 400 && reqBody.generationConfig && reqBody.generationConfig.thinkingConfig && !opts.noThink) {
           clearTimeout(timer);
           if (maxCapTimer) clearTimeout(maxCapTimer);
-          return await _tryModelExec(model, { noThink: true });
+          return await _tryModelExec(model, { ...opts, noThink: true });
+        }
+        // 응답 형식(responseSchema)을 안 받는 모델이면 형식 없이 한 번 더(앱은 문자열 항목도 받음)
+        if (r.status === 400 && reqBody.generationConfig && reqBody.generationConfig.responseSchema && !opts.noSchema) {
+          clearTimeout(timer);
+          if (maxCapTimer) clearTimeout(maxCapTimer);
+          return await _tryModelExec(model, { ...opts, noSchema: true });
         }
         if (r.status === 400) {
           MODEL_400_STREAK[model] = (MODEL_400_STREAK[model] || 0) + 1;
@@ -7577,6 +7584,13 @@ app.post('/api/reflect-photos', async (req, res) => {
 });
 
 const ESSAY_ANALYSIS_CACHE = new Map();
+const ESSAY_ITEM_SCHEMA = { type: 'OBJECT', properties: { quote: { type: 'STRING' }, why: { type: 'STRING' }, fix: { type: 'STRING' } }, required: ['quote', 'why', 'fix'] };
+const ESSAY_SCHEMA = { type: 'OBJECT', properties: {
+  strengths: { type: 'ARRAY', items: ESSAY_ITEM_SCHEMA }, weaknesses: { type: 'ARRAY', items: ESSAY_ITEM_SCHEMA },
+  ownStrengths: { type: 'ARRAY', items: ESSAY_ITEM_SCHEMA }, ownWeaknesses: { type: 'ARRAY', items: ESSAY_ITEM_SCHEMA },
+  tags: { type: 'ARRAY', items: { type: 'STRING' } }, actionPlan: { type: 'STRING' },
+  factChecks: { type: 'ARRAY', items: { type: 'OBJECT', properties: { quote: { type: 'STRING' }, verdict: { type: 'STRING' }, reason: { type: 'STRING' } }, required: ['quote', 'verdict', 'reason'] } }
+}, required: ['strengths', 'weaknesses', 'ownStrengths', 'ownWeaknesses', 'tags', 'actionPlan', 'factChecks'] };
 app.post('/api/analyze-essay', async (req, res) => {
   if (!requireAuth(req, res)) return;
   if (!aiQuotaOk(req, res)) return;
@@ -7587,7 +7601,7 @@ app.post('/api/analyze-essay', async (req, res) => {
   const { studentText = '', feedbackText = '', promptSummary = '' } = req.body || {};
   if (!apiKey) return res.json({ ok: false, reason: 'NO_API_KEY' });
   // v264: 같은 글·첨삭은 저장해 둔 결과를 바로 돌려줌(API 0회, 사용자 요청 12-29 "api 사용량은 적되, 빠르게")
-  const essayKey = crypto.createHash('sha1').update(JSON.stringify(['essay-v283', String(studentText), String(feedbackText), String(promptSummary)])).digest('hex');
+  const essayKey = crypto.createHash('sha1').update(JSON.stringify(['essay-v283b', String(studentText), String(feedbackText), String(promptSummary)])).digest('hex');
   const cachedEssay = ESSAY_ANALYSIS_CACHE.get(essayKey);
   if (cachedEssay && Date.now() - cachedEssay.at < 24 * 3600 * 1000) return res.json({ ok: true, result: cachedEssay.result, cached: true });
   // v270: 사진에서 읽은 원문(판독 원문)도 함께 보내 학생 글이 제시문·문제와 맞는지 확인(사용자 요청 12-29)
@@ -7608,7 +7622,8 @@ app.post('/api/analyze-essay', async (req, res) => {
 3. 선생님 첨삭을 요약하는 데서 그치지 말고, 당신이 직접 [학생의 글]을 문장 단위로 끝까지 읽고 논술 채점자처럼 스스로 판단하세요.
    - strengths·weaknesses에는 첨삭에서 나온 내용을 먼저 쓰세요. 첨삭 항목도 한 줄 요약으로 끝내지 말고, 학생 글의 어느 부분 이야기인지와 왜 중요한지를 넣어 1~2문장으로 쓰세요. [선생님 첨삭]이 비어 있으면 둘 다 당신의 판단으로 채우세요(각 3~5개).
    - [선생님 첨삭]이 있으면 ownStrengths·ownWeaknesses를 반드시 각 3개 이상(최대 4개) 채우세요. 첨삭에 없는, 당신이 글을 읽고 새로 찾은 강점·약점을 쓰고, 첨삭과 같은 말을 되풀이하지 마세요. 짧은 글이라도 문장 연결, 개념어 사용, 근거와 결론의 거리, 논제 조건처럼 첨삭이 다루지 않은 부분을 찾으면 됩니다. [선생님 첨삭]이 비어 있을 때만 두 배열을 비워 두세요.
-   - 당신이 직접 판단한 항목(첨삭이 없을 때의 strengths·weaknesses, ownStrengths·ownWeaknesses)은 하나하나 반드시 다음 순서로 2~3문장에 쓰세요:
+   - strengths·weaknesses·ownStrengths·ownWeaknesses의 각 항목은 {quote, why, fix} 객체로 쓰세요. quote: 그 지적이 가리키는 학생 글 구절을 글자 그대로(15~40자). 직접 판단한 항목은 반드시 채우고, 첨삭에서 온 항목도 해당 구절이 있으면 채우세요. why: 왜 좋은지/왜 문제인지 2문장. fix: 약점이면 학생 글을 실제로 고쳐 쓴 예시 문장 한 개, 강점이면 이 장점을 글의 다른 곳에서 더 살리는 방법 한 문장.
+   - 당신이 직접 판단한 항목(첨삭이 없을 때의 strengths·weaknesses, ownStrengths·ownWeaknesses)의 내용은 하나하나 반드시 다음 순서를 따르세요:
      ① "학생 글의 구절을 큰따옴표로 그대로 인용" ② 그 부분이 왜 좋은지/왜 문제인지를 논제 조건·제시문 내용·채점 기준과 연결해 구체적으로(논제 충족, 제시문 이해의 정확성, 주장·근거 연결, 비교 기준, 문단 구조, 문장 호응, 어휘 중 해당하는 것) ③ 약점이면 고쳐 쓴 예시 문장이나 바로 할 수 있는 고치는 방법, 강점이면 이 장점을 글의 다른 부분에서 어떻게 더 살릴지.
      예: "왜냐하면 욕구는 끝이 없어서"라는 근거가 한 문장뿐이라 (나)를 지지하는 이유가 약함. 논제가 '(나)의 관점에서 평가'를 요구하므로 근거가 (나)의 개념과 이어져야 점수를 받음. "(나)의 말처럼 행복은 꾸준한 활동에서 오므로, 끝없는 욕구를 채우는 것보다 활동에 몰입하는 편이 낫다"처럼 한 문장을 더하면 좋음.
    - 큰따옴표 안의 인용은 [학생의 글]에 실제로 있는 글자 그대로만 쓰세요(15~40자 정도). 글에 없는 내용을 지어내거나 바꿔 쓰지 마세요.
@@ -7621,7 +7636,7 @@ app.post('/api/analyze-essay', async (req, res) => {
    - 일부만 맞고 일부가 원문과 어긋나면 "틀림"으로 쓰고 어긋난 부분을 reason에 밝히세요. 학생의 자기 의견·평가 문장은 고르지 마세요(단, 요약 문제에서 제시문에 없는 평가를 제시문 내용처럼 쓴 경우는 "틀림").
    - 확인할 원문이나 요약이 없으면 빈 배열로 두세요.
 
-키: strengths(문자열 배열 3~5개), weaknesses(문자열 배열 3~5개), ownStrengths(문자열 배열 0~4개), ownWeaknesses(문자열 배열 0~4개), tags(문자열 배열 2~4개), actionPlan(다음 수업 처방 두세 문장), factChecks(객체 배열 0~6개: {quote, verdict, reason}).
+키: strengths(항목 객체 배열 3~5개), weaknesses(항목 객체 배열 3~5개), ownStrengths(항목 객체 배열 0~4개), ownWeaknesses(항목 객체 배열 0~4개), tags(문자열 배열 2~4개), actionPlan(다음 수업 처방 두세 문장), factChecks(객체 배열 0~6개: {quote, verdict, reason}).
 
 [반영된 제시문·논제 요약]
 ${summaryPart.slice(0, 8000) || '(없음)'}
@@ -7636,13 +7651,24 @@ ${studentText}
 ${feedbackText}`;
     const result = await callGeminiWithFallback(apiKey, {
       contents: [{ parts: [{ text: prompt }] }],
-      generationConfig: { responseMimeType: 'application/json', temperature: 0.2 },
+      generationConfig: { responseMimeType: 'application/json', temperature: 0.2, responseSchema: ESSAY_SCHEMA },
       // v262: 분석이 몇 분씩 걸리던 것 막기(빠른 모델부터, 한 번에 25초, 전체 35초 안에서만)
       // v283: 한 번 15초는 긴 제시문·사진 글에서 시간 초과가 잦았음(사용자 12-29 오류 제보) → 한 번 30초, 전체 60초, 3개 모델까지
       _preferFast: true, _liteFirst: true, _fastThinking: true, _thinkBudget: 0, _reqTimeoutMs: 30000, _budgetMs: 60000, _maxTries: 3
     }, 'chat');
     if (!result.text) return res.json({ ok: false, reason: result.error });
     const parsed = JSON.parse(String(result.text).replace(/^```(?:json)?\s*|\s*```$/g, ''));
+    // v283: 항목이 {quote, why, fix} 객체로 오면 한 줄 글로 합침(lite 모델도 인용·이유·고쳐 쓰기를 빠뜨리지 않게 구조로 받음)
+    const toLine = (x, weak) => {
+      if (x == null) return '';
+      if (typeof x !== 'object') return String(x);
+      const qt = String(x.quote || '').replace(/^["“”]+|["“”]+$/g, '').trim();
+      const why = String(x.why || '').trim();
+      const fix = String(x.fix || '').trim().replace(/^["“]|["”]$/g, '');
+      return [qt ? `"${qt}"${why ? ':' : ''}` : '', why, fix ? (weak ? `→ 고쳐 쓰기: ${fix}` : `→ ${fix}`) : ''].filter(Boolean).join(' ');
+    };
+    ['strengths', 'ownStrengths'].forEach(k => { if (Array.isArray(parsed[k])) parsed[k] = parsed[k].map(x => toLine(x, false)); });
+    ['weaknesses', 'ownWeaknesses'].forEach(k => { if (Array.isArray(parsed[k])) parsed[k] = parsed[k].map(x => toLine(x, true)); });
     if (Array.isArray(parsed.strengths) && Array.isArray(parsed.weaknesses)) {
       // v261: 첨삭 요약에 더해 AI가 학생 글을 직접 읽고 판단한 장단점도 붙임(사용자 요청 12-28 "자체적으로도 판단해서 장단점도 써주고")
       const clean = (arr, n) => (Array.isArray(arr) ? arr : []).map(x => String(x == null ? '' : x).replace(/\s+/g, ' ').trim()).filter(Boolean).slice(0, n);
