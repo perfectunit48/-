@@ -648,7 +648,7 @@ app.get('/sw.js', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'sw.js'));
 });
 // 배포 버전 한 곳에서 관리: /api/health, /api/version, index.html의 CLIENT_APP_VERSION이 모두 이 값을 씀
-const APP_VERSION = 'v280';
+const APP_VERSION = 'v281';
 let CACHED_INDEX_RAW = null;
 let CACHED_INDEX_BR = null;
 let CACHED_INDEX_GZ = null;
@@ -1736,7 +1736,7 @@ function gcalWanted(state, names) {
       const ev = { summary: `${nm} ${what}`.slice(0, 120), description: ((s.grade ? s.grade + ' · ' : '') + (s.subject || '')).slice(0, 200),
         start: { dateTime: gcalKstIso(ymd, r[0], r[1]), timeZone: 'Asia/Seoul' }, end: { dateTime: gcalKstIso(ymd, r[2], r[3]), timeZone: 'Asia/Seoul' } };
       const id = gcalEventId(`${s.id}|${ymd}|${r.join(':')}|${x.kind}|${i}`);
-      out[id] = { ev, h: crypto.createHash('sha256').update(JSON.stringify(ev)).digest('hex').slice(0, 16), ymd };
+      out[id] = { ev, h: crypto.createHash('sha256').update(JSON.stringify(ev)).digest('hex').slice(0, 16), ymd, s: s.id, t: x.t, k: x.kind, mid: x.id || '' };
     }));
   }
   return out;
@@ -1778,12 +1778,12 @@ async function gcalSyncOnce(uid) {
   const cut = calYmdAdd(calKstYmd(Date.now()), -7);
   let changed = 0, n = 0, failed = 0, lastErr = '';
   for (const id of Object.keys(want)) { // 새로 넣기·바뀐 것만 고치기 (API 호출을 줄임). sent = { 이벤트id: { h: 내용 해시, d: 날짜 } }
-    if (sent[id] && sent[id].h === want[id].h) continue;
+    if (sent[id] && (sent[id].h === want[id].h || sent[id].gone)) continue; // gone: 캘린더 앱에서 지운 수업(앱이 그날 휴강으로 바꿀 때까지 다시 넣지 않음)
     if (++n > 150) break;
-    let r = await gcalApi(uid, 'PUT', `${base}/${id}`, want[id].ev);
+    let r = await gcalApi(uid, 'PUT', `${base}/${id}`, { ...want[id].ev, status: 'confirmed' });
     if (r.status === 404 || r.status === 410) r = await gcalApi(uid, 'POST', base, { id, ...want[id].ev });
     if (r.status === 409) r = await gcalApi(uid, 'PUT', `${base}/${id}`, { ...want[id].ev, status: 'confirmed' });
-    if (r.status === 200) { sent[id] = { h: want[id].h, d: want[id].ymd }; changed++; }
+    if (r.status === 200) { sent[id] = { h: want[id].h, d: want[id].ymd, s: want[id].s, t: want[id].t, k: want[id].k, mid: want[id].mid }; changed++; }
     else { failed++; lastErr = `${r.status} ${String((r.d && r.d.error && r.d.error.message) || '').slice(0, 120)}`; }
   }
   for (const id of Object.keys(sent)) {
@@ -1871,6 +1871,27 @@ app.post('/api/gcal/sync', async (req, res) => {
   try { const r = await gcalSync(u.uid); res.json({ ok: true, changed: r.changed }); }
   catch (e) { res.json({ ok: false, error: e && e.message === 'not-linked' ? '먼저 캘린더를 연동해 주세요.' : '구글 캘린더에 넣지 못했어요. 잠시 뒤 다시 해 주세요.' }); }
 });
+// 캘린더 앱에서 지운 수업 찾기(사용자 요청 2026-12-29 "캘린더 앱에서 지우면 그 요일 전부가 아닌 그날만 휴강"):
+// 앱이 만든 '과외 수업' 캘린더에서 지워진(cancelled) 일정 중 우리가 넣은 것을 앱에 알려 주면, 앱이 그날만 휴강으로 바꿔 저장함
+async function gcalFindDeleted(uid, rec) {
+  if (!rec.cal || rec.push === false) return [];
+  const sent = rec.sent || {};
+  const today = calKstYmd(Date.now());
+  const q = new URLSearchParams({ timeMin: today + 'T00:00:00+09:00', timeMax: calYmdAdd(today, 57) + 'T00:00:00+09:00', showDeleted: 'true', singleEvents: 'true', maxResults: '500' });
+  const r = await gcalApi(uid, 'GET', '/calendars/' + encodeURIComponent(rec.cal) + '/events?' + q.toString());
+  if (r.status !== 200 || !Array.isArray(r.d && r.d.items)) return []; // 실패·캘린더째 지움(404)이면 아무것도 휴강으로 안 바꿈
+  const acc = await dbGetAccount(uid);
+  const want = gcalWanted(acc && acc.state, rec.names); // 지금도 사이트에 있는 수업만(사이트가 스스로 지우거나 옮긴 건 제외)
+  const out = []; let mark = false;
+  r.d.items.forEach(e => {
+    const m = e && e.status === 'cancelled' && sent[e.id];
+    if (!m || !m.s || !m.d || m.d < today || !want[e.id]) return;
+    if (!m.gone) { m.gone = 1; mark = true; }
+    out.push({ stuId: m.s, date: m.d, t: m.t || '', kind: m.k || 'lesson', makeupId: m.mid || '' });
+  });
+  if (mark) await gcalSaveRow();
+  return out.slice(0, 100);
+}
 app.get('/api/gcal/events', async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   const u = requireAuth(req, res); if (!u) return;
@@ -1878,7 +1899,9 @@ app.get('/api/gcal/events', async (req, res) => {
   await gcalLoadRow();
   const rec = GCAL.byUid[u.uid];
   if (!rec) return res.json({ ok: false, error: '먼저 캘린더를 연동해 주세요.' });
-  if (rec.busy === false) return res.json({ ok: true, events: [], at: Date.now() });
+  let deleted = [];
+  try { deleted = await gcalFindDeleted(u.uid, rec); } catch (e) {}
+  if (rec.busy === false) return res.json({ ok: true, events: [], deleted, at: Date.now() });
   try {
     const today = calKstYmd(Date.now());
     const q = new URLSearchParams({ timeMin: calYmdAdd(today, -35) + 'T00:00:00+09:00', timeMax: calYmdAdd(today, 70) + 'T00:00:00+09:00', singleEvents: 'true', orderBy: 'startTime', maxResults: '500', timeZone: 'Asia/Seoul' });
@@ -1890,8 +1913,20 @@ app.get('/api/gcal/events', async (req, res) => {
       const a = kst(e.start.dateTime), z = kst(e.end && e.end.dateTime || e.start.dateTime);
       return { date: a.date, start: a.hm, end: z.date === a.date ? z.hm : '23:59', allDay: false, title: String(e.summary || '일정').slice(0, 80) };
     });
-    res.json({ ok: true, events, at: Date.now() });
-  } catch (e) { res.json({ ok: false, error: '내 일정을 읽지 못했어요. 잠시 뒤 다시 해 주세요.' }); }
+    res.json({ ok: true, events, deleted, at: Date.now() });
+  } catch (e) { res.json({ ok: false, error: '내 일정을 읽지 못했어요. 잠시 뒤 다시 해 주세요.', deleted }); }
+});
+// 캘린더 앱에서 지운 수업을 사이트에서 '휴강으로 안 바꿈'을 고르면 캘린더에 다시 넣음
+app.post('/api/gcal/restore', async (req, res) => {
+  const u = requireAuth(req, res); if (!u) return;
+  await gcalLoadRow();
+  const rec = GCAL.byUid[u.uid];
+  if (!rec) return res.json({ ok: false, error: '먼저 캘린더를 연동해 주세요.' });
+  const sent = rec.sent || {};
+  Object.keys(sent).forEach(id => { if (sent[id] && sent[id].gone) { delete sent[id].gone; sent[id].h = ''; } });
+  await gcalSaveRow();
+  gcalQueueSync(u.uid);
+  res.json({ ok: true });
 });
 app.post('/api/gcal/off', async (req, res) => {
   const u = requireAuth(req, res); if (!u) return;

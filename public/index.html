@@ -3456,7 +3456,9 @@
       <ul class="mt-3 space-y-1.5 text-xs text-slate-600 leading-relaxed">
         <li>· 수업·보강이 내 캘린더에 자동으로 들어가요. 폰 캘린더 앱에서도 보여요.</li>
         <li>· 내 다른 일정과 수업이 겹치면 시간표에 빨갛게 알려 드려요.</li>
-        <li>· 언제든 이 화면에서 끊을 수 있어요.</li>
+        <li>· 사이트에서 수업을 바꾸거나 지우면 캘린더에도 몇 초 안에 반영돼요.</li>
+        <li>· 캘린더 앱에서 수업을 지우면 그날만 휴강으로 바꿀지 물어봐요. 매주 수업은 그대로예요.</li>
+        <li>· 언제든 시간표에서 연동을 끊을 수 있어요.</li>
       </ul>
       <label class="mt-3 flex items-center gap-2 text-xs text-slate-700"><input type="checkbox" id="calConsentInitial" class="w-4 h-4 accent-indigo-600" /> 캘린더에는 학생 이름 첫 글자만</label>
       <div class="grid grid-cols-2 gap-2 mt-5">
@@ -3490,6 +3492,7 @@
         </div>
         <button type="button" id="loRevertBtn" class="hidden w-full px-3.5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-rose-600 text-sm font-semibold">원래대로 되돌리기</button>
         <button type="button" id="loWeeklyBtn" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-600 text-sm font-semibold">매주 수업 시간 고치기</button>
+        <button type="button" id="loDeleteBtn" class="w-full px-3.5 py-2.5 rounded-xl border border-rose-200 hover:bg-rose-50 text-rose-600 text-sm font-semibold">매주 수업에서 지우기</button>
       </div>
     </div>
   </div>
@@ -6468,7 +6471,7 @@
         const box = document.createElement('div');
         box.style.cssText = 'width:100%;max-width:360px;background:#fff;border-radius:18px;box-shadow:0 20px 50px rgba(15,23,42,.25);padding:20px';
         const msg = document.createElement('p');
-        msg.style.cssText = 'margin:0 0 16px;font-size:15px;line-height:1.55;color:#0f172a;font-weight:600;word-break:keep-all';
+        msg.style.cssText = 'margin:0 0 16px;font-size:15px;line-height:1.55;color:#0f172a;font-weight:600;word-break:keep-all;white-space:pre-line';
         msg.textContent = message;
         const row = document.createElement('div');
         row.style.cssText = 'display:flex;gap:8px;justify-content:flex-end';
@@ -6914,6 +6917,7 @@
       document.getElementById('loMoveBtn').classList.toggle('hidden', kind === 'cancel');
       document.getElementById('loMoveBtn').textContent = changed ? '옮길 날짜·시간 다시 정하기' : '이번만 날짜·시간 옮기기';
       document.getElementById('loRevertBtn').classList.toggle('hidden', !changed);
+      document.getElementById('loDeleteBtn').classList.toggle('hidden', kind === 'moved');
       document.getElementById('loMoveBox').classList.add('hidden');
       document.getElementById('loDate').value = (x.change && x.change.toDate) || ds;
       document.getElementById('loTime').value = (x.change && x.change.toTime) || (x.change ? x.change.t : t) || '';
@@ -6953,6 +6957,20 @@
       g('loRevertBtn').onclick = () => saveLessonOnce('revert');
       g('loMoveBtn').onclick = () => g('loMoveBox').classList.remove('hidden');
       g('loMoveSaveBtn').onclick = () => saveLessonOnce('move');
+      g('loDeleteBtn').onclick = async () => {
+        if (!_loCtx) return;
+        const stu = (state.students || []).find(s => s.id === _loCtx.stuId);
+        if (!stu) return;
+        const dow = smYmdDate(_loCtx.ds).getDay();
+        const t = _loCtx.change ? _loCtx.change.t : _loCtx.t;
+        tdCloseModal('lessonOnceModal');
+        if (!(await appConfirm(`${stu.name} 학생의 매주 ${TD_DAYS[dow]} ${t || '시간 미정'} 수업을 지울까요?\n앞으로의 수업이 시간표와 캘린더에서 모두 빠져요. 지난 출결 기록은 그대로예요.`, '지우기'))) return;
+        stu.lessons = tdLessons(stu).filter(l => !(l.d === dow && String(l.t || '') === String(t || '')));
+        stu.lessonChanges = smLessonChanges(stu).filter(c => !(String(c.t || '') === String(t || '') && smYmdDate(c.date).getDay() === dow));
+        saveState(); smCalFlush();
+        renderScheduleTab(); renderTodayTab();
+        showToast(`매주 ${TD_DAYS[dow]} ${t} 수업을 지웠어요. 다시 넣으려면 '매주 시간 고치기'를 눌러 주세요.`, 'success');
+      };
       g('loWeeklyBtn').onclick = () => { tdCloseModal('lessonOnceModal'); if (_loCtx) { tdSelectStudent(_loCtx.stuId); openScheduleEditor(); } };
     })();
     // 구글 캘린더 연동 (v278): 동의 창 → 구글 동의 화면 → 연동됨. 서버가 수업을 캘린더에 넣고 내 일정을 읽어 옴
@@ -6971,14 +6989,42 @@
       return null;
     }
     async function gcalLoad() { const d = await gcalApi('status'); _gcal = d || { on: false }; renderCalSyncPanel(); return _gcal; }
+    let _gcalLastPull = 0, _gcalAsking = false;
     async function gcalPullEvents(quiet) {
-      if (!_gcal || !_gcal.on || _gcal.busy === false) return;
+      if (!_gcal || !_gcal.on) return;
+      _gcalLastPull = Date.now();
       const d = await gcalApi('events');
       if (!d) return;
-      const cs = smCalSync(); cs.events = d.events || []; cs.importedAt = d.at || Date.now(); saveState();
+      const cs = smCalSync();
+      if (_gcal.busy !== false) { cs.events = d.events || []; cs.importedAt = d.at || Date.now(); saveState(); }
       renderScheduleTab();
-      if (!quiet) showToast(`내 일정 ${cs.events.length}개를 맞췄어요.`, 'success');
+      if (!quiet && _gcal.busy !== false) showToast(`내 일정 ${cs.events.length}개를 맞췄어요.`, 'success');
+      if (Array.isArray(d.deleted) && d.deleted.length) gcalApplyDeleted(d.deleted);
     }
+    // 캘린더 앱에서 지운 수업 → 묻고 그날만 휴강 (사용자 요청 2026-12-29). 매주 수업은 그대로
+    async function gcalApplyDeleted(list) {
+      if (_gcalAsking) return;
+      const stuById = {}; (state.students || []).forEach(s => { stuById[s.id] = s; });
+      const items = list.filter(x => stuById[x.stuId] && smDayLessons(stuById[x.stuId], x.date).some(y => smActive(y) && y.t === x.t));
+      if (!items.length) return;
+      const nm = (x) => { const dt = smYmdDate(x.date); return `${dt.getMonth() + 1}/${dt.getDate()}(${TD_DAYS[dt.getDay()]}) ${stuById[x.stuId].name} ${x.t}${x.kind === 'makeup' ? ' 보강' : ''}`; };
+      const lines = items.slice(0, 5).map(x => '· ' + nm(x)).join('\n') + (items.length > 5 ? `\n외 ${items.length - 5}개` : '');
+      _gcalAsking = true;
+      const ok = await appConfirm(`캘린더 앱에서 수업 ${items.length}개를 지우셨어요. 그날만 휴강으로 바꿀까요?\n${lines}\n\n매주 수업 시간은 그대로예요. 취소를 누르면 캘린더에 다시 넣어요.`, '그날만 휴강');
+      _gcalAsking = false;
+      if (!ok) { await gcalApi('restore', {}); showToast('지운 수업을 캘린더에 다시 넣을게요.', 'info'); return; }
+      items.forEach(x => {
+        const stu = stuById[x.stuId];
+        if (!Array.isArray(stu.lessonChanges)) stu.lessonChanges = [];
+        if (x.kind === 'makeup') { stu.makeups = (Array.isArray(stu.makeups) ? stu.makeups : []).filter(m => m.id !== x.makeupId); return; }
+        if (x.kind === 'moved') { const c = stu.lessonChanges.find(c => c.type === 'move' && c.toDate === x.date && String(c.toTime || c.t || '') === String(x.t)); if (c) { c.type = 'cancel'; delete c.toDate; delete c.toTime; } return; }
+        if (!stu.lessonChanges.some(c => c.date === x.date && String(c.t || '') === String(x.t))) stu.lessonChanges.push({ id: 'lc-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6), date: x.date, t: x.t, type: 'cancel' });
+      });
+      saveState(); smCalFlush();
+      renderScheduleTab(); renderTodayTab();
+      showToast(`수업 ${items.length}개를 그날만 휴강으로 바꿨어요. 수업을 누르면 되돌릴 수 있어요.`, 'success');
+    }
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && _gcal && _gcal.on && Date.now() - _gcalLastPull > 60000) gcalPullEvents(true); });
     function openCalConsent() {
       document.getElementById('calConsentInitial').checked = !!(_gcal && _gcal.names === 'initial');
       tdOpenModal('calConsentModal'); safeIcons();
@@ -6986,7 +7032,7 @@
     function renderCalSyncPanel() {
       const box = document.getElementById('calSyncPanel');
       if (!box) return;
-      if (_gcal === null && !box.dataset.loading) { box.dataset.loading = '1'; gcalLoad().then(() => { delete box.dataset.loading; calMaybeAsk(); }); }
+      if (_gcal === null && !box.dataset.loading) { box.dataset.loading = '1'; gcalLoad().then(() => { delete box.dataset.loading; calMaybeAsk(); if (_gcal && _gcal.on) gcalPullEvents(true); }); }
       const g = _gcal || { on: false };
       const cs = smCalSync();
       const on = !!g.on;
@@ -15884,7 +15930,7 @@
   </script>
 <script>
 (function(){
-  var CLIENT_APP_VERSION = 'v280'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
+  var CLIENT_APP_VERSION = 'v281'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
   try { window.__SM_APP_VERSION = CLIENT_APP_VERSION; } catch (e) {}
   var reloaded = false;
   // 새 버전은 버튼 없이 저절로 바꿈 (사용자 요청 2026-12-13). 단, 작성 중에는 절대 새로고침하지 않음 (사용자 요청 2026-12-12).
