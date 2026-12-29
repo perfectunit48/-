@@ -648,7 +648,7 @@ app.get('/sw.js', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'sw.js'));
 });
 // 배포 버전 한 곳에서 관리: /api/health, /api/version, index.html의 CLIENT_APP_VERSION이 모두 이 값을 씀
-const APP_VERSION = 'v285';
+const APP_VERSION = 'v286';
 let CACHED_INDEX_RAW = null;
 let CACHED_INDEX_BR = null;
 let CACHED_INDEX_GZ = null;
@@ -7601,7 +7601,7 @@ app.post('/api/analyze-essay', async (req, res) => {
   const { studentText = '', feedbackText = '', promptSummary = '' } = req.body || {};
   if (!apiKey) return res.json({ ok: false, reason: 'NO_API_KEY' });
   // v264: 같은 글·첨삭은 저장해 둔 결과를 바로 돌려줌(API 0회, 사용자 요청 12-29 "api 사용량은 적되, 빠르게")
-  const essayKey = crypto.createHash('sha1').update(JSON.stringify(['essay-v285', String(studentText), String(feedbackText), String(promptSummary)])).digest('hex');
+  const essayKey = crypto.createHash('sha1').update(JSON.stringify(['essay-v286', String(studentText), String(feedbackText), String(promptSummary)])).digest('hex');
   const cachedEssay = ESSAY_ANALYSIS_CACHE.get(essayKey);
   if (cachedEssay && Date.now() - cachedEssay.at < 24 * 3600 * 1000) return res.json({ ok: true, result: cachedEssay.result, cached: true });
   // v270: 사진에서 읽은 원문(판독 원문)도 함께 보내 학생 글이 제시문·문제와 맞는지 확인(사용자 요청 12-29)
@@ -7665,7 +7665,7 @@ ${feedbackText}`;
       const qt = String(x.quote || '').replace(/^["“”]+|["“”]+$/g, '').trim();
       const why = String(x.why || '').trim();
       const fix = String(x.fix || '').trim().replace(/^["“]|["”]$/g, '');
-      return [qt ? `"${qt}"${why ? ':' : ''}` : '', why, fix ? (weak ? `→ 고쳐 쓰기: ${fix}` : `→ ${fix}`) : ''].filter(Boolean).join(' ');
+      return [qt ? `"${qt}"${why ? ':' : ''}` : '', why, fix ? (weak ? `→ 고쳐 쓰기: ${fix}` : `→ 더 살리기: ${fix}`) : ''].filter(Boolean).join(' ');
     };
     ['strengths', 'ownStrengths'].forEach(k => { if (Array.isArray(parsed[k])) parsed[k] = parsed[k].map(x => toLine(x, false)); });
     ['weaknesses', 'ownWeaknesses'].forEach(k => { if (Array.isArray(parsed[k])) parsed[k] = parsed[k].map(x => toLine(x, true)); });
@@ -7694,7 +7694,7 @@ ${feedbackText}`;
           quote: String((f && f.quote) || '').replace(/^["“]|["”]$/g, '').replace(/\s+/g, ' ').trim().slice(0, 120),
           verdict: /틀/.test(String(f && f.verdict)) ? '틀림' : /맞/.test(String(f && f.verdict)) ? '맞음' : '확인 불가',
           reason: String((f && f.reason) || '').replace(/\s+/g, ' ').trim().slice(0, 300)
-        })).filter(f => f.quote.length >= 4 && essaySq.includes(squash(f.quote))).sort((a, b) => (a.verdict === '틀림' ? 0 : 1) - (b.verdict === '틀림' ? 0 : 1)).slice(0, 6) : []
+        })).filter(f => { const q = squash(f.quote); return f.quote.length >= 4 && (essaySq.includes(q) || (q.length >= 14 && essaySq.includes(q.slice(0, 14)))); }) // v286: 끝말만 조금 바꿔 옮긴 인용도 받음(틀린 문장이 빠지던 문제).sort((a, b) => (a.verdict === '틀림' ? 0 : 1) - (b.verdict === '틀림' ? 0 : 1)).slice(0, 6) : []
       };
       if (ESSAY_ANALYSIS_CACHE.size > 300) ESSAY_ANALYSIS_CACHE.delete(ESSAY_ANALYSIS_CACHE.keys().next().value);
       ESSAY_ANALYSIS_CACHE.set(essayKey, { at: Date.now(), result: out });
