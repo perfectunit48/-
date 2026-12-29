@@ -3457,7 +3457,7 @@
         <li>· 수업·보강이 내 캘린더에 자동으로 들어가요. 폰 캘린더 앱에서도 보여요.</li>
         <li>· 내 다른 일정과 수업이 겹치면 시간표에 빨갛게 알려 드려요.</li>
         <li>· 사이트에서 수업을 바꾸거나 지우면 캘린더에도 몇 초 안에 반영돼요.</li>
-        <li>· 캘린더 앱에서 수업을 지우면 그날만 휴강으로 바꿀지 물어봐요. 매주 수업은 그대로예요.</li>
+        <li>· 캘린더 앱에서 수업을 지우면 사이트에서도 그날만 휴강할지, 캘린더에서만 뺄지 물어봐요. 매주 수업은 그대로예요.</li>
         <li>· 언제든 시간표에서 연동을 끊을 수 있어요.</li>
       </ul>
       <label class="mt-3 flex items-center gap-2 text-xs text-slate-700"><input type="checkbox" id="calConsentInitial" class="w-4 h-4 accent-indigo-600" /> 캘린더에는 학생 이름 첫 글자만</label>
@@ -6494,6 +6494,37 @@
         yes.focus();
       });
     }
+    // 버튼 여러 개 중 고르기(v282). 바깥을 누르거나 Esc면 null
+    function appChoose(message, choices) {
+      return new Promise(resolve => {
+        const wrap = document.createElement('div');
+        wrap.setAttribute('role', 'dialog');
+        wrap.setAttribute('aria-modal', 'true');
+        wrap.style.cssText = 'position:fixed;inset:0;z-index:10050;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(15,23,42,.45)';
+        const box = document.createElement('div');
+        box.style.cssText = 'width:100%;max-width:380px;max-height:90vh;overflow-y:auto;background:#fff;border-radius:18px;box-shadow:0 20px 50px rgba(15,23,42,.25);padding:20px';
+        const msg = document.createElement('p');
+        msg.style.cssText = 'margin:0 0 16px;font-size:15px;line-height:1.55;color:#0f172a;font-weight:600;word-break:keep-all;white-space:pre-line';
+        msg.textContent = message;
+        const col = document.createElement('div');
+        col.style.cssText = 'display:grid;gap:8px';
+        const done = v => { document.removeEventListener('keydown', onKey, true); wrap.remove(); resolve(v); };
+        const onKey = e => { if (e.key === 'Escape') { e.preventDefault(); done(null); } };
+        choices.forEach(c => {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.style.cssText = 'text-align:left;min-height:46px;padding:10px 14px;border-radius:12px;font-size:14px;font-weight:700;border:1px solid ' + (c.primary ? '#7c3aed;background:#7c3aed;color:#fff' : '#e2e8f0;background:#fff;color:#334155');
+          b.textContent = c.label;
+          if (c.sub) { const sm = document.createElement('div'); sm.textContent = c.sub; sm.style.cssText = 'font-size:12px;font-weight:500;opacity:.8;margin-top:2px'; b.appendChild(sm); }
+          b.addEventListener('click', () => done(c.key));
+          col.appendChild(b);
+        });
+        box.append(msg, col); wrap.append(box);
+        wrap.addEventListener('click', e => { if (e.target === wrap) done(null); });
+        document.addEventListener('keydown', onKey, true);
+        document.body.appendChild(wrap);
+      });
+    }
     // v269: '받음'을 누르면 받은 금액·날짜(횟수마다는 수업 수도)를 확인하고 고칠 수 있게(할인·일부만 받은 경우, 늦게 적는 경우)
     function tuPayDialog({ title, amount, date, lessons, unit }) {
       return new Promise(resolve => {
@@ -7010,9 +7041,15 @@
       const nm = (x) => { const dt = smYmdDate(x.date); return `${dt.getMonth() + 1}/${dt.getDate()}(${TD_DAYS[dt.getDay()]}) ${stuById[x.stuId].name} ${x.t}${x.kind === 'makeup' ? ' 보강' : ''}`; };
       const lines = items.slice(0, 5).map(x => '· ' + nm(x)).join('\n') + (items.length > 5 ? `\n외 ${items.length - 5}개` : '');
       _gcalAsking = true;
-      const ok = await appConfirm(`캘린더 앱에서 수업 ${items.length}개를 지우셨어요. 그날만 휴강으로 바꿀까요?\n${lines}\n\n매주 수업 시간은 그대로예요. 취소를 누르면 캘린더에 다시 넣어요.`, '그날만 휴강');
+      const pick = await appChoose(`캘린더 앱에서 수업 ${items.length}개를 지우셨어요. 사이트에서는 어떻게 할까요?\n${lines}`, [
+        { key: 'cancel', label: '그날만 휴강', sub: '사이트에서도 그날만 휴강이 돼요. 매주 수업은 그대로예요.', primary: true },
+        { key: 'only', label: '캘린더에서만 지우기', sub: '사이트 수업은 그대로 두고, 캘린더에서만 빠져요.' },
+        { key: 'restore', label: '캘린더에 다시 넣기', sub: '잘못 지웠으면 캘린더에 다시 넣어요.' }
+      ]);
       _gcalAsking = false;
-      if (!ok) { await gcalApi('restore', {}); showToast('지운 수업을 캘린더에 다시 넣을게요.', 'info'); return; }
+      if (!pick) return; // 나중에 사이트를 다시 열면 또 물어봐요
+      if (pick === 'restore') { await gcalApi('restore', {}); showToast('지운 수업을 캘린더에 다시 넣을게요.', 'info'); return; }
+      if (pick === 'only') { await gcalApi('ack', {}); showToast('사이트 수업은 그대로 두고 캘린더에서만 뺐어요.', 'success'); return; }
       items.forEach(x => {
         const stu = stuById[x.stuId];
         if (!Array.isArray(stu.lessonChanges)) stu.lessonChanges = [];
@@ -15930,7 +15967,7 @@
   </script>
 <script>
 (function(){
-  var CLIENT_APP_VERSION = 'v281'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
+  var CLIENT_APP_VERSION = 'v282'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
   try { window.__SM_APP_VERSION = CLIENT_APP_VERSION; } catch (e) {}
   var reloaded = false;
   // 새 버전은 버튼 없이 저절로 바꿈 (사용자 요청 2026-12-13). 단, 작성 중에는 절대 새로고침하지 않음 (사용자 요청 2026-12-12).

@@ -648,7 +648,7 @@ app.get('/sw.js', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'sw.js'));
 });
 // 배포 버전 한 곳에서 관리: /api/health, /api/version, index.html의 CLIENT_APP_VERSION이 모두 이 값을 씀
-const APP_VERSION = 'v281';
+const APP_VERSION = 'v282';
 let CACHED_INDEX_RAW = null;
 let CACHED_INDEX_BR = null;
 let CACHED_INDEX_GZ = null;
@@ -1857,7 +1857,7 @@ app.post('/api/gcal/settings', async (req, res) => {
   const b = req.body || {};
   if (typeof b.push === 'boolean') rec.push = b.push;
   if (typeof b.busy === 'boolean') rec.busy = b.busy;
-  if (b.names === 'full' || b.names === 'initial') { if (rec.names !== b.names) rec.sent = {}; rec.names = b.names; }
+  if (b.names === 'full' || b.names === 'initial') { if (rec.names !== b.names) Object.values(rec.sent || {}).forEach(x => { if (x) x.h = ''; }); rec.names = b.names; }
   await gcalSaveRow();
   try {
     if (rec.push === false && rec.cal) { await gcalApi(u.uid, 'DELETE', '/calendars/' + encodeURIComponent(rec.cal)); rec.cal = ''; rec.sent = {}; await gcalSaveRow(); }
@@ -1885,7 +1885,7 @@ async function gcalFindDeleted(uid, rec) {
   const out = []; let mark = false;
   r.d.items.forEach(e => {
     const m = e && e.status === 'cancelled' && sent[e.id];
-    if (!m || !m.s || !m.d || m.d < today || !want[e.id]) return;
+    if (!m || !m.s || !m.d || m.d < today || !want[e.id] || m.keep) return; // keep: '캘린더에서만 지우기'를 고른 것
     if (!m.gone) { m.gone = 1; mark = true; }
     out.push({ stuId: m.s, date: m.d, t: m.t || '', kind: m.k || 'lesson', makeupId: m.mid || '' });
   });
@@ -1923,9 +1923,20 @@ app.post('/api/gcal/restore', async (req, res) => {
   const rec = GCAL.byUid[u.uid];
   if (!rec) return res.json({ ok: false, error: '먼저 캘린더를 연동해 주세요.' });
   const sent = rec.sent || {};
-  Object.keys(sent).forEach(id => { if (sent[id] && sent[id].gone) { delete sent[id].gone; sent[id].h = ''; } });
+  Object.keys(sent).forEach(id => { if (sent[id] && sent[id].gone && !sent[id].keep) { delete sent[id].gone; sent[id].h = ''; } });
   await gcalSaveRow();
   gcalQueueSync(u.uid);
+  res.json({ ok: true });
+});
+// '캘린더에서만 지우기': 사이트 수업은 두고, 캘린더에 다시 넣지 않으며 다시 묻지 않음
+app.post('/api/gcal/ack', async (req, res) => {
+  const u = requireAuth(req, res); if (!u) return;
+  await gcalLoadRow();
+  const rec = GCAL.byUid[u.uid];
+  if (!rec) return res.json({ ok: false, error: '먼저 캘린더를 연동해 주세요.' });
+  const sent = rec.sent || {};
+  Object.keys(sent).forEach(id => { if (sent[id] && sent[id].gone) sent[id].keep = 1; });
+  await gcalSaveRow();
   res.json({ ok: true });
 });
 app.post('/api/gcal/off', async (req, res) => {
