@@ -684,3 +684,5 @@
 .sm-start-list li.is-done{opacity:.7}
 .sm-start-list li.is-done .sm-start-n{background:#dcfce7;color:#16a34a}
 #tab-progress>.sm-seg,#tab-homework>.sm-seg{margin-bottom:2px}
+/* v292: 휴대폰 위쪽 줄을 학생 선택·공지·설정·로그아웃만 남기고, 나머지는 더보기 '앱 · 도움'으로 옮김. 떠 있는 건의사항 버튼은 글을 가려서 더보기로 */
+@media (max-width:767px){#quickSaveAllBtn,#openInstallModalBtn,#openUserGuideBtn,#openDebugLogBtn,#studentMetaBar,#openSuggestionBtn{display:none!important}}

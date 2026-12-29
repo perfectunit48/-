@@ -142,6 +142,16 @@
 
     // v292: 진도·과제 위쪽 '진도 | 과제' 버튼
     document.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('[data-seg-tab]'); if (b) switchTab(b.dataset.segTab); });
+    // v292: 더보기의 '앱 · 도움' 칸은 위쪽 버튼을 대신 눌러 줌(휴대폰에선 위쪽 버튼을 숨김). 관리자 전용 버튼은 원래 버튼이 보일 때만
+    document.addEventListener('click', (e) => {
+      if (e.target.closest && e.target.closest('#mobileMoreBtn')) {
+        document.querySelectorAll('[data-more-proxy]').forEach(p => { const o = document.getElementById(p.dataset.moreProxy); p.classList.toggle('hidden', !o || o.classList.contains('hidden')); });
+      }
+      const p = e.target.closest && e.target.closest('[data-more-proxy]');
+      if (!p) return;
+      const close = document.getElementById('closeMobileMoreBtn'); if (close) close.click();
+      const o = document.getElementById(p.dataset.moreProxy); if (o) setTimeout(() => o.click(), 30);
+    }, true);
 
     function updateSubjectExamMode() {
       const stu = (typeof getActiveStudent === 'function') ? getActiveStudent() : null;
