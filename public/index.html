@@ -4873,9 +4873,9 @@
       let result = null;
       if (USE_LOCAL_NODE_SERVER) {
         try {
-          // v262: 45초 안에 답이 없으면 기다리지 않고 기본 분석으로 보여 줌
+          // v262: 답이 없으면 기다리지 않고 기본 분석으로 보여 줌. v283: 서버가 60초까지 모델 3개를 시도하므로 70초까지 기다림
           const ac = new AbortController();
-          const acTimer = setTimeout(() => ac.abort(), 45000);
+          const acTimer = setTimeout(() => ac.abort(), 70000);
           const r = await fetch('/api/analyze-essay', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -15967,7 +15967,7 @@
   </script>
 <script>
 (function(){
-  var CLIENT_APP_VERSION = 'v282'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
+  var CLIENT_APP_VERSION = 'v283'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
   try { window.__SM_APP_VERSION = CLIENT_APP_VERSION; } catch (e) {}
   var reloaded = false;
   // 새 버전은 버튼 없이 저절로 바꿈 (사용자 요청 2026-12-13). 단, 작성 중에는 절대 새로고침하지 않음 (사용자 요청 2026-12-12).
