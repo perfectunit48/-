@@ -648,7 +648,7 @@ app.get('/sw.js', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'sw.js'));
 });
 // 배포 버전 한 곳에서 관리: /api/health, /api/version, index.html의 CLIENT_APP_VERSION이 모두 이 값을 씀
-const APP_VERSION = 'v278';
+const APP_VERSION = 'v279';
 let CACHED_INDEX_RAW = null;
 let CACHED_INDEX_BR = null;
 let CACHED_INDEX_GZ = null;
@@ -1943,6 +1943,23 @@ app.get(`/${INDEXNOW_KEY}.txt`, (req, res) => {
   res.type('text/plain').send(INDEXNOW_KEY);
 });
 
+// v279 개인정보 처리방침 주소(구글 앱 게시·검토에 필요, 사용자 요청 2026-12-29). 내용은 index.html의 #privacyModal과 같은 글을 씀
+let PRIVACY_HTML_CACHE = '';
+app.get('/privacy', (req, res) => {
+  try {
+    if (!PRIVACY_HTML_CACHE) {
+      const src = fs.readFileSync(path.join(__dirname, 'public', 'index.html'), 'utf8');
+      const a = src.indexOf('<div class="sm-privacy');
+      const b = src.indexOf('</div>', a);
+      const inner = src.slice(src.indexOf('>', a) + 1, b);
+      PRIVACY_HTML_CACHE = `<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>개인정보 처리방침 · 과외 학생 관리</title>
+<style>body{font-family:system-ui,-apple-system,'Apple SD Gothic Neo','Noto Sans KR',sans-serif;max-width:720px;margin:0 auto;padding:24px 18px 48px;color:#334155;line-height:1.7;font-size:15px}h1{font-size:22px;color:#0f172a}h4{font-size:16px;color:#0f172a;margin:22px 0 6px}ul{padding-left:20px}li{margin:4px 0}b{color:#0f172a}a{color:#4f46e5}</style></head>
+<body><p><a href="/">← 과외 학생 관리</a></p><h1>개인정보 처리방침</h1>${inner}</body></html>`;
+    }
+    res.setHeader('Cache-Control', 'public, max-age=600');
+    res.type('html').send(PRIVACY_HTML_CACHE);
+  } catch (e) { res.status(500).send('잠시 후 다시 열어 주세요.'); }
+});
 app.get('/robots.txt', (req, res) => {
   res.setHeader('Content-Type', 'text/plain; charset=utf-8');
   res.send(`User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /s/\nSitemap: https://student-manager-0rsy.onrender.com/sitemap.xml\n`);
