@@ -648,7 +648,7 @@ app.get('/sw.js', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'sw.js'));
 });
 // 배포 버전 한 곳에서 관리: /api/health, /api/version, index.html의 CLIENT_APP_VERSION이 모두 이 값을 씀
-const APP_VERSION = 'v284';
+const APP_VERSION = 'v285';
 let CACHED_INDEX_RAW = null;
 let CACHED_INDEX_BR = null;
 let CACHED_INDEX_GZ = null;
@@ -7586,7 +7586,7 @@ app.post('/api/reflect-photos', async (req, res) => {
 const ESSAY_ANALYSIS_CACHE = new Map();
 const ESSAY_ITEM_SCHEMA = { type: 'OBJECT', properties: { quote: { type: 'STRING' }, why: { type: 'STRING' }, fix: { type: 'STRING' } }, required: ['quote', 'why', 'fix'] };
 const ESSAY_SCHEMA = { type: 'OBJECT', properties: {
-  strengths: { type: 'ARRAY', items: ESSAY_ITEM_SCHEMA }, weaknesses: { type: 'ARRAY', items: ESSAY_ITEM_SCHEMA },
+  strengths: { type: 'ARRAY', items: ESSAY_ITEM_SCHEMA, minItems: 3 }, weaknesses: { type: 'ARRAY', items: ESSAY_ITEM_SCHEMA, minItems: 3 },
   ownStrengths: { type: 'ARRAY', items: ESSAY_ITEM_SCHEMA }, ownWeaknesses: { type: 'ARRAY', items: ESSAY_ITEM_SCHEMA },
   tags: { type: 'ARRAY', items: { type: 'STRING' } }, actionPlan: { type: 'STRING' },
   factChecks: { type: 'ARRAY', items: { type: 'OBJECT', properties: { quote: { type: 'STRING' }, verdict: { type: 'STRING' }, reason: { type: 'STRING' } }, required: ['quote', 'verdict', 'reason'] } }
@@ -7601,7 +7601,7 @@ app.post('/api/analyze-essay', async (req, res) => {
   const { studentText = '', feedbackText = '', promptSummary = '' } = req.body || {};
   if (!apiKey) return res.json({ ok: false, reason: 'NO_API_KEY' });
   // v264: 같은 글·첨삭은 저장해 둔 결과를 바로 돌려줌(API 0회, 사용자 요청 12-29 "api 사용량은 적되, 빠르게")
-  const essayKey = crypto.createHash('sha1').update(JSON.stringify(['essay-v283b', String(studentText), String(feedbackText), String(promptSummary)])).digest('hex');
+  const essayKey = crypto.createHash('sha1').update(JSON.stringify(['essay-v285', String(studentText), String(feedbackText), String(promptSummary)])).digest('hex');
   const cachedEssay = ESSAY_ANALYSIS_CACHE.get(essayKey);
   if (cachedEssay && Date.now() - cachedEssay.at < 24 * 3600 * 1000) return res.json({ ok: true, result: cachedEssay.result, cached: true });
   // v270: 사진에서 읽은 원문(판독 원문)도 함께 보내 학생 글이 제시문·문제와 맞는지 확인(사용자 요청 12-29)
@@ -7622,7 +7622,7 @@ app.post('/api/analyze-essay', async (req, res) => {
 3. 선생님 첨삭을 요약하는 데서 그치지 말고, 당신이 직접 [학생의 글]을 문장 단위로 끝까지 읽고 논술 채점자처럼 스스로 판단하세요.
    - strengths·weaknesses에는 첨삭에서 나온 내용을 먼저 쓰세요. 첨삭 항목도 한 줄 요약으로 끝내지 말고, 학생 글의 어느 부분 이야기인지와 왜 중요한지를 넣어 1~2문장으로 쓰세요. [선생님 첨삭]이 비어 있으면 둘 다 당신의 판단으로 채우세요(각 3~5개).
    - [선생님 첨삭]이 있으면 ownStrengths·ownWeaknesses를 반드시 각 3개 이상(최대 4개) 채우세요. 첨삭에 없는, 당신이 글을 읽고 새로 찾은 강점·약점을 쓰고, 첨삭과 같은 말을 되풀이하지 마세요. 짧은 글이라도 문장 연결, 개념어 사용, 근거와 결론의 거리, 논제 조건처럼 첨삭이 다루지 않은 부분을 찾으면 됩니다. [선생님 첨삭]이 비어 있을 때만 두 배열을 비워 두세요.
-   - strengths·weaknesses·ownStrengths·ownWeaknesses의 각 항목은 {quote, why, fix} 객체로 쓰세요. quote: 그 지적이 가리키는 학생 글 구절을 글자 그대로(15~40자). 직접 판단한 항목은 반드시 채우고, 첨삭에서 온 항목도 해당 구절이 있으면 채우세요. why: 왜 좋은지/왜 문제인지 2문장. fix: 약점이면 학생 글을 실제로 고쳐 쓴 예시 문장 한 개, 강점이면 이 장점을 글의 다른 곳에서 더 살리는 방법 한 문장.
+   - strengths·weaknesses·ownStrengths·ownWeaknesses의 각 항목은 {quote, why, fix} 객체로 쓰세요. quote: 그 지적이 가리키는 학생 글 구절을 글자 그대로(15~40자). 직접 판단한 항목은 반드시 채우고, 첨삭에서 온 항목도 해당 구절이 있으면 채우세요. why: 왜 좋은지/왜 문제인지 2문장. fix: 약점이면 "~해야 합니다" 같은 설명이 아니라 학생 글의 그 구절을 실제로 고쳐 쓴 문장 그 자체 한 개, 강점이면 이 장점을 글의 다른 곳에서 더 살리는 방법 한 문장.
    - 당신이 직접 판단한 항목(첨삭이 없을 때의 strengths·weaknesses, ownStrengths·ownWeaknesses)의 내용은 하나하나 반드시 다음 순서를 따르세요:
      ① "학생 글의 구절을 큰따옴표로 그대로 인용" ② 그 부분이 왜 좋은지/왜 문제인지를 논제 조건·제시문 내용·채점 기준과 연결해 구체적으로(논제 충족, 제시문 이해의 정확성, 주장·근거 연결, 비교 기준, 문단 구조, 문장 호응, 어휘 중 해당하는 것) ③ 약점이면 고쳐 쓴 예시 문장이나 바로 할 수 있는 고치는 방법, 강점이면 이 장점을 글의 다른 부분에서 어떻게 더 살릴지.
      예: "왜냐하면 욕구는 끝이 없어서"라는 근거가 한 문장뿐이라 (나)를 지지하는 이유가 약함. 논제가 '(나)의 관점에서 평가'를 요구하므로 근거가 (나)의 개념과 이어져야 점수를 받음. "(나)의 말처럼 행복은 꾸준한 활동에서 오므로, 끝없는 욕구를 채우는 것보다 활동에 몰입하는 편이 낫다"처럼 한 문장을 더하면 좋음.
