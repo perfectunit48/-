@@ -145,6 +145,31 @@
           pdfViewerRenderAll(box, box.dataset.proxyUrl);
         });
       }
+      function pdfViewerSetChunkBar(box, total, chunk) {
+        let bar = box.querySelector('.pdfjs-chunk');
+        if (!bar) {
+          bar = document.createElement('div');
+          bar.className = 'pdfjs-chunk px-3 py-2 bg-white border-b border-slate-200 flex flex-wrap gap-1.5';
+          const head = box.querySelector('.pdfjs-status') && box.querySelector('.pdfjs-status').parentElement;
+          if (head) head.insertAdjacentElement('afterend', bar); else box.prepend(bar);
+          const parts = [];
+          for (let st = 0; st < total; st += chunk) parts.push(`<button type="button" data-range="${st}" class="px-2.5 py-1 rounded-lg border text-[11px] font-semibold">${st + 1}~${Math.min(total, st + chunk)}쪽</button>`);
+          bar.innerHTML = parts.join('');
+          bar.addEventListener('click', (e) => {
+            const b = e.target.closest('[data-range]');
+            if (!b || b.dataset.range === (box.dataset.range || '0')) return;
+            box.dataset.range = b.dataset.range;
+            const pe = box.querySelector('.pdfjs-pages'); if (pe) pe.scrollTop = 0;
+            pdfViewerRenderAll(box, box.dataset.proxyUrl);
+          });
+        }
+        const cur = box.dataset.range || '0';
+        bar.querySelectorAll('[data-range]').forEach(b => {
+          const on = b.dataset.range === cur;
+          b.className = 'px-2.5 py-1 rounded-lg border text-[11px] font-semibold ' + (on ? 'bg-indigo-600 border-indigo-600 text-white' : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50');
+        });
+      }
+
       async function pdfViewerRenderAll(box, proxyUrl) {
         const pdf = box._pdf;
         const statusEl = box.querySelector('.pdfjs-status');
@@ -153,7 +178,7 @@
         const zoom = Number(box.dataset.zoom || 1);
         // 같은 PDF·같은 확대 단계는 딱 한 번만: 빠르게 한 번 그리고 고화질로 한 번 바꾸면 끝(그리는 중이거나 이미 끝났으면 다시 시작 안 함)
         const onlyQ = box.dataset.only === 'questions';
-        const drawKey = `${proxyUrl}|${zoom}|${onlyQ ? 'q' : 'all'}|${box.dataset.sess || ''}`;
+        const drawKey = `${proxyUrl}|${zoom}|${onlyQ ? 'q' : 'all'}|${box.dataset.sess || ''}|${box.dataset.range || ''}`;
         if (box._drawKey === drawKey) return;
         box._drawKey = drawKey;
         const runId = (box._renderRun = (box._renderRun || 0) + 1);
@@ -171,6 +196,13 @@
           if (ss) pageList = pageList.filter(n => ss.pages.includes(n));
         }
         if (!pageList || !pageList.length) pageList = Array.from({ length: pdf.numPages }, (_, i) => i + 1);
+        // v296: 쪽이 많은 파일(모집요강)은 data-chunk 쪽씩 나눠 그림(폰 메모리 넘치지 않게). 위 '1~15쪽' 버튼으로 넘김
+        const chunk = Number(box.dataset.chunk || 0);
+        if (chunk > 0 && pageList.length > chunk) {
+          pdfViewerSetChunkBar(box, pageList.length, chunk);
+          const st = Math.max(0, Math.min(pageList.length - 1, Number(box.dataset.range || 0)));
+          pageList = pageList.slice(st, st + chunk);
+        }
         const zt = box.querySelector('.pdfjs-zoom-t');
         if (zt) zt.textContent = `${Math.round(zoom * 100)}%`;
         // 가운데 정렬은 유지하면서 확대했을 때 왼쪽이 잘리지 않게 블록 배치 + 가로 스크롤

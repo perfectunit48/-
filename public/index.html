@@ -103,7 +103,7 @@
   <link rel="preload" href="/app.js?v=APPJS" as="script" />
   <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-2857484634759539" crossorigin="anonymous"></script>
   <!-- 미리 만든 Tailwind CSS (tools/build-css.sh). 예전 CDN처럼 head 맨 끝에 둬서 기존 스타일 우선순위 유지 -->
-  <link rel="stylesheet" href="/app.css?v=3489b942c1" />
+  <link rel="stylesheet" href="/app.css?v=ff00d9076c" />
 </head>
 <body class="min-h-screen flex flex-col" style="word-break:keep-all;overflow-wrap:break-word;">
 <div id="iosInAppBanner" class="hidden fixed top-0 inset-x-0 z-[120] bg-amber-50 border-b border-amber-300 px-3 py-2 text-xs text-amber-950 flex items-center justify-between gap-2 shadow-sm">
@@ -1068,6 +1068,10 @@
           <i data-lucide="book-marked" class="w-4 h-4 shrink-0"></i>
           <span id="desktopExamsTabLabel">논술 기출</span>
         </button>
+        <button class="tab-btn w-full justify-start whitespace-nowrap inline-flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-sm font-semibold text-slate-600 hover:bg-slate-100 transition" data-tab="guides">
+          <i data-lucide="file-text" class="w-4 h-4 shrink-0"></i>
+          <span>모집요강</span>
+        </button>
         <button id="studioDesktopTabBtn" class="hidden tab-btn w-full justify-start whitespace-nowrap inline-flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-sm font-semibold text-purple-700 bg-purple-50 hover:bg-purple-100 transition" data-tab="studio">
           <i data-lucide="sparkles" class="w-4 h-4 shrink-0"></i>
           <span>자료 제작</span>
@@ -1970,6 +1974,24 @@
     </section>
 
     <!-- TAB 6: Past Exams (2019~2026 Humanities Essay) -->
+    <!-- v296: 모집요강 (사용자 요청 2026-12-30: 대학만 고르면 그 대학 수시 모집요강이 보이게) -->
+    <section id="tab-guides" class="tab-panel hidden space-y-6 animate-fade-in">
+      <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 shadow-sm space-y-4">
+        <div>
+          <h2 class="text-base sm:text-lg font-bold text-slate-900 flex items-center gap-2">
+            <i data-lucide="file-text" class="w-5 h-5 text-indigo-600"></i>
+            논술 대학 수시 모집요강
+          </h2>
+          <p class="text-xs sm:text-sm text-slate-500 mt-0.5">논술 기출이 있는 26개 대학의 가장 최근 수시 모집요강이에요. 대학만 고르면 바로 떠요.</p>
+        </div>
+        <div>
+          <label for="guideUnivSelect" class="block text-xs font-semibold text-slate-700 mb-1">대학 선택</label>
+          <select id="guideUnivSelect" class="w-full sm:max-w-md rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-semibold text-slate-800 focus:ring-2 focus:ring-indigo-500 outline-none"></select>
+        </div>
+      </div>
+      <div id="guideResultArea"></div>
+    </section>
+
     <section id="tab-exams" class="tab-panel hidden space-y-6 animate-fade-in">
       <div id="essayExamPanel" class="space-y-6">
       <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 shadow-sm space-y-5">
@@ -2745,6 +2767,10 @@
       <button class="mobile-tab-btn flex items-center gap-2.5 px-3.5 py-3 rounded-xl bg-slate-100 text-sm font-semibold text-slate-700" data-tab="exams">
         <span class="mobile-tab-pill"><i data-lucide="book-marked" class="w-4 h-4"></i></span>
         <span id="mobileExamsTabLabel">기출</span>
+      </button>
+      <button class="mobile-tab-btn flex items-center gap-2.5 px-3.5 py-3 rounded-xl bg-slate-100 text-sm font-semibold text-slate-700" data-tab="guides">
+        <span class="mobile-tab-pill"><i data-lucide="file-text" class="w-4 h-4"></i></span>
+        <span>모집요강</span>
       </button>
       <p class="ap-more-h">앱 · 도움</p>
       <button class="mobile-tab-btn flex items-center gap-2.5 px-3.5 py-3 rounded-xl bg-slate-100 text-sm font-semibold text-slate-700" data-tab="guide">
@@ -3625,7 +3651,7 @@
   </script>
 <script>
 (function(){
-  var CLIENT_APP_VERSION = 'v295'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
+  var CLIENT_APP_VERSION = 'v296'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
   try { window.__SM_APP_VERSION = CLIENT_APP_VERSION; } catch (e) {}
   var reloaded = false;
   // 새 버전은 버튼 없이 저절로 바꿈 (사용자 요청 2026-12-13). 단, 작성 중에는 절대 새로고침하지 않음 (사용자 요청 2026-12-12).

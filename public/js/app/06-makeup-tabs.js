@@ -76,7 +76,7 @@
     var _lrPlanAbs = '';
     // 메뉴 정리 (2026-12-12): 선생님이 안 쓰는 메뉴를 꺼 둠. state.hiddenTabs 에 저장(다른 기기와 함께 맞춰짐)
     // v292: 진도·과제는 메뉴 하나로 합침(위쪽 '진도 | 과제' 버튼으로 오감) → 숨기기도 같이
-    const SM_TOGGLE_TABS = [['schedule', '시간표'], ['progress', '진도·과제'], ['attendance', '출결'], ['sms', '학부모 문자'], ['consult', '상담'], ['tuition', '수업료'], ['exams', '기출'], ['guide', '설명']];
+    const SM_TOGGLE_TABS = [['schedule', '시간표'], ['progress', '진도·과제'], ['attendance', '출결'], ['sms', '학부모 문자'], ['consult', '상담'], ['tuition', '수업료'], ['exams', '기출'], ['guides', '모집요강'], ['guide', '설명']];
     function smHiddenTabs() { return Array.isArray(state && state.hiddenTabs) ? state.hiddenTabs.filter(t => SM_TOGGLE_TABS.some(x => x[0] === t)) : []; }
     function applyHiddenTabs() {
       const hid = smHiddenTabs();
@@ -137,7 +137,7 @@
       if (tabName === 'tuition') renderTuitionTab();
       if (tabName === 'schedule') renderScheduleTab();
       const _moreBtn = document.getElementById('mobileMoreBtn');
-      if (_moreBtn) _moreBtn.classList.toggle('active', ['essay', 'history', 'progress', 'homework', 'exams', 'consult', 'tuition', 'guide'].includes(tabName));
+      if (_moreBtn) _moreBtn.classList.toggle('active', ['essay', 'history', 'progress', 'homework', 'exams', 'guides', 'consult', 'tuition', 'guide'].includes(tabName));
     }
 
     // v292: 진도·과제 위쪽 '진도 | 과제' 버튼

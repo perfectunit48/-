@@ -648,7 +648,7 @@ app.get('/sw.js', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'sw.js'));
 });
 // 배포 버전 한 곳에서 관리: /api/health, /api/version, index.html의 CLIENT_APP_VERSION이 모두 이 값을 씀
-const APP_VERSION = 'v295';
+const APP_VERSION = 'v296';
 let CACHED_INDEX_RAW = null;
 let CACHED_INDEX_BR = null;
 let CACHED_INDEX_GZ = null;
@@ -2126,7 +2126,7 @@ function renderSeoSubPage({ title, description, canonicalUrl, badge, h1, bodyHtm
   <meta property="og:url" content="${esc(canonicalUrl)}" />
   <meta property="og:site_name" content="과외 학생 관리 · 학생관리" />
   <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-2857484634759539" crossorigin="anonymous"></script>
-  <link rel="stylesheet" href="/app.css?v=3489b942c1" />
+  <link rel="stylesheet" href="/app.css?v=ff00d9076c" />
 </head>
 <body class="bg-slate-50 text-slate-800 antialiased min-h-screen flex flex-col">
   <header class="bg-white border-b border-slate-200 sticky top-0 z-20">
@@ -2465,6 +2465,67 @@ app.get('/api/essay-pdf-find', async (req, res) => {
   ESSAY_PDF_FIND_CACHE.set(key, { ...found, at: Date.now() });
   res.json({ ok: Boolean(found.url), url: found.url, kind: found.kind });
 });
+
+// v296: 모집요강 탭(사용자 요청 2026-12-30 "기출 아래에 모집요강 탭 … 년도는 안 정해도 돼, 대학만 선택하면 돼").
+// 대학마다 가장 최근 수시 모집요강 PDF 주소를 찾아 돌려줌(공식 입학처 주소 → 어디가 자료 저장소 순).
+// 화면은 그 주소를 /api/pdf-proxy로 보여 주고, 서버는 받은 파일을 data/guide_pdfs에 저장해 두고 다시 씀.
+const GUIDE_YEARS = [2027, 2026];
+const GUIDE_OFFICIAL = {
+  yonsei: 'https://admission.yonsei.ac.kr/seoul/upload/guide/20260529204109T8NZNJ.PDF',
+  korea: 'https://oku.korea.ac.kr/attach/202607/1783652032558_0.pdf',
+  sogang: 'https://admission.sogang.ac.kr/upload/GUIDES/20260529153528M49GH8.pdf'
+};
+const GUIDE_EXTRA_NAMES = {
+  dankook: ['단국대학교(죽전)'], catholic: ['가톨릭대학교(성심)'], knu: ['경북대학교(대구)'], hufs: ['한국외국어대학교(서울)'],
+  konkuk: ['건국대학교(서울)'], cau: ['중앙대학교(서울)'], khu: ['경희대학교(서울)'], sejong: [], inha: [], yonseimirae: ['연세대학교 미래캠퍼스']
+};
+function guidePdfCandidates(univId) {
+  const n = ESSAY_UNIV_NAMES[univId];
+  if (!n) return [];
+  const enc = encodeURIComponent;
+  const fulls = [...new Set([...n.full, ...(GUIDE_EXTRA_NAMES[univId] || [])])];
+  const out = [];
+  GUIDE_YEARS.forEach(Y => {
+    if (Y === 2027 && GUIDE_OFFICIAL[univId]) out.push({ year: Y, url: GUIDE_OFFICIAL[univId] });
+    fulls.forEach(full => [`univ_info${Y - 1}`, 'univ_info2'].forEach(dir => out.push({ year: Y, url: `https://cdn013.negagea.net/dgsmidc/omr/seoul/web/${dir}/${enc(full)}/${enc(`${full}_${Y}학년도_수시모집요강`)}.pdf` })));
+  });
+  return out;
+}
+const GUIDE_FIND_CACHE = new Map();
+const GUIDE_FOUND_URLS = new Set();
+app.get('/api/admission-guide-find', async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  // 정해 둔 공개 주소만 확인하고 주소 글자만 돌려줌(로그인 없이도 되지만 IP당 횟수 제한). 파일 보기는 로그인한 사람만(/api/pdf-proxy)
+  const univ = String(req.query.univ || '');
+  if (!ESSAY_UNIV_NAMES[univ]) return res.status(400).json({ ok: false });
+  const hit = GUIDE_FIND_CACHE.get(univ);
+  if (hit && Date.now() - hit.at < (hit.url ? 7 * 86400000 : 6 * 3600000)) return res.json({ ok: Boolean(hit.url), url: hit.url || '', year: hit.year || 0 });
+  if (!checkRateLimit(`guidefind::${getClientIp(req)}`, 40, 10 * 60 * 1000)) return res.status(429).json({ ok: false });
+  const cands = guidePdfCandidates(univ);
+  const results = await Promise.all(cands.map(c => probePdfUrl(c.url).catch(() => '')));
+  const idx = results.findIndex(Boolean);
+  const found = idx >= 0 ? { url: cands[idx].url, year: cands[idx].year } : { url: '', year: 0 };
+  if (found.url) GUIDE_FOUND_URLS.add(found.url);
+  GUIDE_FIND_CACHE.set(univ, { ...found, at: Date.now() });
+  res.json({ ok: Boolean(found.url), url: found.url, year: found.year });
+});
+function guideDiskPath(url) {
+  const dir = path.join(__dirname, 'data', 'guide_pdfs');
+  try { if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true }); } catch (e) {}
+  return path.join(dir, crypto.createHash('sha1').update(String(url)).digest('hex').slice(0, 24) + '.pdf');
+}
+async function getGuidePdfBuffer(url) {
+  const fp = guideDiskPath(url);
+  try {
+    if (fs.existsSync(fp)) {
+      const buf = fs.readFileSync(fp);
+      if (buf && buf.length > 1000 && looksLikePdf(buf)) return buf;
+    }
+  } catch (e) {}
+  const buf = await getKoreanPdfBuffer('', '', '', url);
+  try { fs.writeFileSync(fp, buf); } catch (e) {}
+  return buf;
+}
 
 // 3. PDF 프록시 & 즉시 다운로드 (?download=1 이면 사이트 이동 없이 바로 .pdf 파일 다운로드)
 const httpMod = require('http');
@@ -6540,7 +6601,7 @@ app.get('/api/pdf-proxy', async (req, res) => {
     // 국어 기출은 여러 사람이 함께 쓰는 저장본이라, 화면이 보낸 주소 대신 서버가 직접 찾은 주소만 씀(다른 PDF로 바꿔치기 못 하게)
     const buf = isKorean
       ? await getKoreanPdfBuffer(year, type, kind, knownKoreanPdfUrl(year, type, kind))
-      : await getKoreanPdfBuffer('', '', '', targetUrl);
+      : (GUIDE_FOUND_URLS.has(targetUrl) ? await getGuidePdfBuffer(targetUrl) : await getKoreanPdfBuffer('', '', '', targetUrl));
     return sendPdfBuffer(req, res, buf, isDownload, fileName);
   } catch (err) {
     console.error('[PDF Proxy]', targetUrl, err.message);
