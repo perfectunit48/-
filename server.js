@@ -648,7 +648,7 @@ app.get('/sw.js', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'sw.js'));
 });
 // 배포 버전 한 곳에서 관리: /api/health, /api/version, index.html의 CLIENT_APP_VERSION이 모두 이 값을 씀
-const APP_VERSION = 'v296';
+const APP_VERSION = 'v297';
 let CACHED_INDEX_RAW = null;
 let CACHED_INDEX_BR = null;
 let CACHED_INDEX_GZ = null;
@@ -2246,7 +2246,7 @@ app.get('/manifest.json', (req, res) => {
     scope: '/',
     display: 'standalone',
     background_color: '#f6f4fe',
-    theme_color: '#6553e0',
+    theme_color: '#ffffff', // v297: 아래 홈·뒤로가기 줄이 파랗게 나와 누르기 불편하다고 해서(사용자 요청 2026-12-30) 흰색으로
     related_applications: [{ platform: 'webapp', url: 'https://student-manager-0rsy.onrender.com/manifest.json?v=7' }],
     icons: [
       { src: '/icon-192.png?v=7', sizes: '192x192', type: 'image/png', purpose: 'any' },
@@ -2469,26 +2469,31 @@ app.get('/api/essay-pdf-find', async (req, res) => {
 // v296: 모집요강 탭(사용자 요청 2026-12-30 "기출 아래에 모집요강 탭 … 년도는 안 정해도 돼, 대학만 선택하면 돼").
 // 대학마다 가장 최근 수시 모집요강 PDF 주소를 찾아 돌려줌(공식 입학처 주소 → 어디가 자료 저장소 순).
 // 화면은 그 주소를 /api/pdf-proxy로 보여 주고, 서버는 받은 파일을 data/guide_pdfs에 저장해 두고 다시 씀.
-const GUIDE_YEARS = [2027, 2026];
+// 사용자 요청 2026-12-30 "최대한 28학년도로": 2028 수시 모집요강(나오면) → 2028 입학전형 시행계획 → 2027 수시 모집요강 순으로 모두 찾아 보여 줌.
 const GUIDE_OFFICIAL = {
-  yonsei: 'https://admission.yonsei.ac.kr/seoul/upload/guide/20260529204109T8NZNJ.PDF',
-  korea: 'https://oku.korea.ac.kr/attach/202607/1783652032558_0.pdf',
-  sogang: 'https://admission.sogang.ac.kr/upload/GUIDES/20260529153528M49GH8.pdf'
+  yonsei: { 2027: 'https://admission.yonsei.ac.kr/seoul/upload/guide/20260529204109T8NZNJ.PDF', plan2028: 'https://www2.yonsei.ac.kr/entrance/plan/2028_plan.pdf' },
+  korea: { 2027: 'https://oku.korea.ac.kr/attach/202607/1783652032558_0.pdf' },
+  sogang: { 2027: 'https://admission.sogang.ac.kr/upload/GUIDES/20260529153528M49GH8.pdf' }
 };
 const GUIDE_EXTRA_NAMES = {
   dankook: ['단국대학교(죽전)'], catholic: ['가톨릭대학교(성심)'], knu: ['경북대학교(대구)'], hufs: ['한국외국어대학교(서울)'],
-  konkuk: ['건국대학교(서울)'], cau: ['중앙대학교(서울)'], khu: ['경희대학교(서울)'], sejong: [], inha: [], yonseimirae: ['연세대학교 미래캠퍼스']
+  konkuk: ['건국대학교(서울)'], cau: ['중앙대학교(서울)'], khu: ['경희대학교(서울)'], yonseimirae: ['연세대학교 미래캠퍼스']
 };
-function guidePdfCandidates(univId) {
+// 문서 종류: yogang = 수시 모집요강, plan = 대학입학전형 시행계획
+const GUIDE_DOCS = [
+  { key: 'y2028', kind: 'yogang', year: 2028, file: '수시모집요강', dirs: ['univ_info2027', 'univ_info2'] },
+  { key: 'p2028', kind: 'plan', year: 2028, file: '대학입학전형계획', dirs: ['univ_info2026', 'univ_info2'], official: 'plan2028' },
+  { key: 'y2027', kind: 'yogang', year: 2027, file: '수시모집요강', dirs: ['univ_info2026', 'univ_info2'], official: 2027 }
+];
+function guideDocCandidates(univId, doc) {
   const n = ESSAY_UNIV_NAMES[univId];
   if (!n) return [];
   const enc = encodeURIComponent;
   const fulls = [...new Set([...n.full, ...(GUIDE_EXTRA_NAMES[univId] || [])])];
   const out = [];
-  GUIDE_YEARS.forEach(Y => {
-    if (Y === 2027 && GUIDE_OFFICIAL[univId]) out.push({ year: Y, url: GUIDE_OFFICIAL[univId] });
-    fulls.forEach(full => [`univ_info${Y - 1}`, 'univ_info2'].forEach(dir => out.push({ year: Y, url: `https://cdn013.negagea.net/dgsmidc/omr/seoul/web/${dir}/${enc(full)}/${enc(`${full}_${Y}학년도_수시모집요강`)}.pdf` })));
-  });
+  const off = GUIDE_OFFICIAL[univId] && doc.official ? GUIDE_OFFICIAL[univId][doc.official] : '';
+  if (off) out.push(off);
+  fulls.forEach(full => doc.dirs.forEach(dir => out.push(`https://cdn013.negagea.net/dgsmidc/omr/seoul/web/${dir}/${enc(full)}/${enc(`${full}_${doc.year}학년도_${doc.file}`)}.pdf`)));
   return out;
 }
 const GUIDE_FIND_CACHE = new Map();
@@ -2499,15 +2504,18 @@ app.get('/api/admission-guide-find', async (req, res) => {
   const univ = String(req.query.univ || '');
   if (!ESSAY_UNIV_NAMES[univ]) return res.status(400).json({ ok: false });
   const hit = GUIDE_FIND_CACHE.get(univ);
-  if (hit && Date.now() - hit.at < (hit.url ? 7 * 86400000 : 6 * 3600000)) return res.json({ ok: Boolean(hit.url), url: hit.url || '', year: hit.year || 0 });
+  if (hit && Date.now() - hit.at < (hit.docs.length ? 86400000 : 6 * 3600000)) return res.json({ ok: hit.docs.length > 0, docs: hit.docs });
   if (!checkRateLimit(`guidefind::${getClientIp(req)}`, 40, 10 * 60 * 1000)) return res.status(429).json({ ok: false });
-  const cands = guidePdfCandidates(univ);
-  const results = await Promise.all(cands.map(c => probePdfUrl(c.url).catch(() => '')));
-  const idx = results.findIndex(Boolean);
-  const found = idx >= 0 ? { url: cands[idx].url, year: cands[idx].year } : { url: '', year: 0 };
-  if (found.url) GUIDE_FOUND_URLS.add(found.url);
-  GUIDE_FIND_CACHE.set(univ, { ...found, at: Date.now() });
-  res.json({ ok: Boolean(found.url), url: found.url, year: found.year });
+  const docs = (await Promise.all(GUIDE_DOCS.map(async (d) => {
+    const cands = guideDocCandidates(univ, d);
+    const results = await Promise.all(cands.map(u => probePdfUrl(u).catch(() => '')));
+    const i = results.findIndex(Boolean);
+    return i >= 0 ? { kind: d.kind, year: d.year, url: cands[i] } : null;
+  }))).filter(Boolean);
+  // 2028 모집요강이 나오면 그보다 앞선 문서는 뒤로(맨 앞이 가장 최신·가장 정확한 문서)
+  docs.forEach(d => GUIDE_FOUND_URLS.add(d.url));
+  GUIDE_FIND_CACHE.set(univ, { docs, at: Date.now() });
+  res.json({ ok: docs.length > 0, docs });
 });
 function guideDiskPath(url) {
   const dir = path.join(__dirname, 'data', 'guide_pdfs');

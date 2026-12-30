@@ -1,4 +1,4 @@
-# 과외 학생 관리 (Student Manager) - 프로젝트 지침 (현재 기준: v296)
+# 과외 학생 관리 (Student Manager) - 프로젝트 지침 (현재 기준: v297)
 
 ## 1. 아키텍처 및 파일 구조
 - **배포/DB**: Render (`https://student-manager-0rsy.onrender.com`), Supabase (`tutor_accounts` 테이블)
