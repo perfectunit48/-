@@ -401,7 +401,7 @@
 
         btn.disabled = true;
         outBox.classList.remove('hidden');
-        outArea.value = totalImgs ? '사진 속 글자를 읽고 정리하는 중이에요. 사진 한두 장이면 보통 20~40초 걸려요...' : '붙여 넣은 제시문·논제를 정리하는 중이에요. 보통 20~40초 걸려요...';
+        outArea.value = (passageImages.length + guideImages.length) ? '사진 속 글자를 읽고 정리하는 중이에요. 사진 한두 장이면 보통 20~40초 걸려요...' : '붙여 넣은 제시문·논제를 정리하는 중이에요. 보통 20~40초 걸려요...';
         btn.innerHTML = '<i data-lucide="loader-2" class="w-4 h-4 animate-spin"></i><span>사진 읽는 중...</span>';
         safeIcons();
 
