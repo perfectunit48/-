@@ -648,7 +648,7 @@ app.get('/sw.js', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'sw.js'));
 });
 // 배포 버전 한 곳에서 관리: /api/health, /api/version, index.html의 CLIENT_APP_VERSION이 모두 이 값을 씀
-const APP_VERSION = 'v300';
+const APP_VERSION = 'v301';
 let CACHED_INDEX_RAW = null;
 let CACHED_INDEX_BR = null;
 let CACHED_INDEX_GZ = null;
@@ -2030,10 +2030,10 @@ app.use((req, res, next) => {
 app.get('/llms.txt', (req, res) => {
   res.setHeader('Content-Type', 'text/plain; charset=utf-8');
   res.send(`# 과외 학생 관리 (학생관리) · 대입 인문논술 기출 보고서
-> 주요 13개 대학(연세대학교, 고려대학교, 서강대학교, 성균관대학교, 한양대학교, 중앙대학교, 경희대학교, 한국외국어대학교, 건국대학교, 동국대학교, 홍익대학교, 숙명여자대학교, 이화여자대학교)의 인문논술 출제 경향과 2026학년도 논술 문제 무료 열람 및 과외 학생 통합 관리 플랫폼
+> 13개 대학(연세대학교, 고려대학교, 서강대학교, 성균관대학교, 한양대학교, 중앙대학교, 경희대학교, 한국외국어대학교, 건국대학교, 동국대학교, 홍익대학교, 숙명여자대학교, 이화여자대학교)의 인문논술 출제 경향과 2026학년도 논술 문제 무료 열람 및 과외 학생 통합 관리 플랫폼
 
 ## 공개 기능 (로그인 없이 이용 가능)
-- 2026학년도 주요 13개 대학 인문논술 문제·제시문 미리보기: https://student-manager-0rsy.onrender.com/
+- 2026학년도 13개 대학 인문논술 문제·제시문 미리보기: https://student-manager-0rsy.onrender.com/
 - 대학별 출제 경향 및 대비 포인트: 연세대, 고려대, 서강대, 성균관대, 한양대, 중앙대, 경희대, 한국외대, 건국대, 동국대, 홍익대, 숙명여대, 이화여대
 
 ## 선생님 전용 기능 (로그인 후 이용 가능)

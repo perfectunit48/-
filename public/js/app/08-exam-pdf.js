@@ -51,7 +51,7 @@
         const univSel = document.getElementById('examUnivSelect');
         if (!univSel) return;
         const opt = u => `<option value="${u.id}">${u.name}</option>`;
-        univSel.innerHTML = `<optgroup label="주요 13개 대학">${EXAM_UNIV_DATA.filter(u => u.group !== 'more').map(opt).join('')}</optgroup><optgroup label="더 많은 대학">${EXAM_UNIV_DATA.filter(u => u.group === 'more').map(opt).join('')}</optgroup>`;
+        univSel.innerHTML = EXAM_UNIV_DATA.map(opt).join(''); // 사용자 요청 2026-12-30: '주요 13개 대학·더 많은 대학' 묶음 이름 빼기
       }
 
 
@@ -97,7 +97,7 @@
                 if (pr && pr.total > 0 && /불러오는 중|다시 받아|받는 중/.test(statusEl.textContent)) statusEl.textContent = `PDF 받는 중 ${Math.min(99, Math.round(pr.loaded / pr.total * 100))}%`;
               };
               const stallTimer = setInterval(() => {
-                if (Date.now() - lastTick > 8000) { clearInterval(stallTimer); try { loadingTask.destroy(); } catch (de) {} }
+                if (Date.now() - lastTick > (rangeOk ? 45000 : 8000)) { clearInterval(stallTimer); try { loadingTask.destroy(); } catch (de) {} } // 부분 받기는 받는 소식이 드물게 와서 넉넉히
               }, 1000);
               let pdf;
               try { pdf = await loadingTask.promise; } finally { clearInterval(stallTimer); }
