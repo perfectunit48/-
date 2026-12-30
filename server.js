@@ -648,7 +648,7 @@ app.get('/sw.js', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'sw.js'));
 });
 // 배포 버전 한 곳에서 관리: /api/health, /api/version, index.html의 CLIENT_APP_VERSION이 모두 이 값을 씀
-const APP_VERSION = 'v308';
+const APP_VERSION = 'v309';
 let CACHED_INDEX_RAW = null;
 let CACHED_INDEX_BR = null;
 let CACHED_INDEX_GZ = null;
@@ -7625,7 +7625,7 @@ async function callGeminiWithFallback(apiKey, bodyObj, mode = 'vision') {
 const REFLECT_CACHE = new Map();
 let REFLECT_CACHE_LOADED = false;
 const REFLECT_CACHE_MAX = 40;
-const REFLECT_PROMPT_VER = 'r6';
+const REFLECT_PROMPT_VER = 'r7';
 async function reflectCacheLoad() {
   if (REFLECT_CACHE_LOADED) return;
   REFLECT_CACHE_LOADED = true;
@@ -7701,6 +7701,7 @@ ${safeNote}`}
 - 1) 개요 (짧은 구절로)
   · 주장: 글쓴이의 중심 주장 한 문장. 주장이 한 문장으로 직접 쓰여 있지 않고 여러 문단을 이어 읽어야 나오면 끝에 (유추)라고 붙입니다.
   · 대비: 제시문이 실제로 맞세운 두 개념이 있을 때만 "개념 A ↔ 개념 B"로 씁니다. 맞세운 개념이 없으면 이 줄을 쓰지 마세요(억지로 만들지 않음).
+  · 주장과 대비에는 제시문이 든 예(나라 이름, 시대, 특정 제도·인물)를 올리지 말고, 그 예들을 묶는 제시문의 상위 개념을 씁니다. 예: 제시문이 '절대군주제'를 '착취적 정치 제도'의 한 예로 들었다면 대비는 "착취적 정치 제도 ↔ 포용적 정치 제도"이고, 절대군주제는 근거나 예로만 씁니다. 상위 개념은 제시문에 쓰인 말 그대로 씁니다.
   · 근거 ①, 근거 ②, (근거 ③): 제시문이 실제로 든 사례·실험·이론·수치·논리를 번호를 붙여 따로 씁니다. 원인과 결과로 이어지면 "원인 → 결과"로, 대비가 있으면 양쪽을 "/"로 나란히 씁니다(예: 소수에게 집중 → 쇠락 / 다수에게 분배 → 번영). 제시문에 근거가 둘 이상 있으면 반드시 두 개 이상(많으면 세 개까지), 하나뿐이면 하나만 씁니다. 제시문에 없는 근거를 지어내지 마세요. 사례나 인용된 남의 말을 제시문의 주장으로 착각하지 마세요(글쓴이가 비판하려고 소개한 견해는 "글쓴이가 비판하는 견해"라고 밝힘).
 - 2) 분석 (개요를 바탕으로 따지기)
   · 첫 문장: 첫 문장이 글의 중심 문장(주장)인지 "중심 문장임" 또는 "중심 문장 아님"으로 먼저 답하고, 아니면 첫 문장이 하는 역할(도입·전제·개념 정의·배경 등)과 중심 생각이 실제로 드러나는 곳(몇째 문단, 어떤 내용)을 밝힙니다.
