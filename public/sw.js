@@ -1,4 +1,4 @@
-const SW_VERSION = 'v301';
+const SW_VERSION = 'v302';
 const CACHE_NAME = 'student-mgr-' + SW_VERSION;
 const PDF_CACHE_NAME = 'sm-pdf-cache-v1';
 
@@ -26,6 +26,21 @@ self.addEventListener('fetch', (event) => {
   if (url.pathname === '/api/pdf-proxy') {
     event.respondWith((async () => {
       const cache = await caches.open(PDF_CACHE_NAME);
+      const range = event.request.headers.get('range');
+      // v302: 모집요강은 필요한 부분만(Range) 받음. 저장해 둔 파일이 있으면 그 부분만 잘라 바로 주고, 없으면 서버에서 받음
+      if (range) {
+        const whole = await cache.match(new Request(event.request.url));
+        const m = /^bytes=(\d+)-(\d*)$/.exec(range);
+        if (whole && m) {
+          const buf = await whole.arrayBuffer();
+          const start = Number(m[1]);
+          const end = m[2] ? Math.min(Number(m[2]), buf.byteLength - 1) : buf.byteLength - 1;
+          if (start < buf.byteLength) {
+            return new Response(buf.slice(start, end + 1), { status: 206, headers: { 'Content-Type': 'application/pdf', 'Accept-Ranges': 'bytes', 'Content-Range': `bytes ${start}-${end}/${buf.byteLength}`, 'Content-Length': String(end - start + 1) } });
+          }
+        }
+        return fetch(event.request);
+      }
       const cached = await cache.match(event.request);
       if (cached) return cached;
       const res = await fetch(event.request);

@@ -13,6 +13,131 @@
         };
         fillUnivs();
         document.addEventListener('click', (e) => { if (e.target.closest && e.target.closest('[data-tab="guides"]')) setTimeout(fillUnivs, 0); });
+        // v302: 모집요강 보기(사용자 요청 2026-12-30 "몇 페이지로 이동은 넣어 주고, 페이지별로 나누지 않되 빠르게").
+        // 처음부터 끝까지 이어진 한 줄로 보여 주되, 화면 가까이 온 쪽만 그때 그림(파일도 필요한 부분만 받음). 멀어진 쪽 그림은 비워 폰 메모리를 아낌.
+        const GV_MAX_PX = 9000000;
+        function openGuideViewer(box) {
+          if (!box) return;
+          const statusEl = box.querySelector('.gv-status');
+          const pagesEl = box.querySelector('.gv-pages');
+          const jumpForm = box.querySelector('.gv-jump');
+          const jumpIn = box.querySelector('.gv-jump-in');
+          const totalEl = box.querySelector('.gv-total');
+          const proxyUrl = box.dataset.proxyUrl;
+          (async () => {
+            for (let w = 0; w < 40 && !window.pdfjsLib; w++) await new Promise(r => setTimeout(r, 200));
+            if (!window.pdfjsLib) { statusEl.textContent = 'PDF 보기 도구를 못 불러왔어요. 위 [PDF 열기 · 받기]를 눌러 주세요.'; return; }
+            window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+            let pdf = null, lastErr = null;
+            for (let attempt = 0; attempt < 2 && !pdf; attempt++) {
+              try {
+                const task = window.pdfjsLib.getDocument({ url: attempt ? proxyUrl + '&retry=1' : proxyUrl, disableRange: attempt > 0, disableStream: attempt === 0, disableAutoFetch: true, rangeChunkSize: 524288, cMapUrl: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/cmaps/', cMapPacked: true });
+                task.onProgress = (pr) => { if (pr && pr.total > 0 && !pdf) statusEl.textContent = `PDF 받는 중 ${Math.min(99, Math.round(pr.loaded / pr.total * 100))}%`; };
+                pdf = await task.promise;
+              } catch (e) { lastErr = e; }
+            }
+            if (!document.body.contains(box)) return;
+            if (!pdf) {
+              statusEl.textContent = '미리보기를 불러오지 못했어요. 대학을 다시 고르거나 위 [PDF 열기 · 받기]를 눌러 주세요.';
+              if (typeof recordDebugLog === 'function') recordDebugLog('ERROR', '모집요강 미리보기', lastErr && lastErr.message ? lastErr.message : String(lastErr));
+              return;
+            }
+            const N = pdf.numPages;
+            const first = await pdf.getPage(1);
+            const vp1 = first.getViewport({ scale: 1 });
+            const ratio = vp1.height / vp1.width;
+            const width = () => Math.max(260, Math.floor((pagesEl.clientWidth || 600) - 24));
+            const slots = [];
+            for (let i = 1; i <= N; i++) {
+              const d = document.createElement('div');
+              d.className = 'gv-page relative bg-white shadow-sm rounded border border-slate-200 mx-auto mb-3 overflow-hidden';
+              d.style.width = width() + 'px';
+              d.style.height = Math.round(width() * ratio) + 'px';
+              d.dataset.n = String(i);
+              d.innerHTML = `<span class="absolute inset-0 flex items-center justify-center text-[11px] text-slate-300 font-semibold">${i}쪽</span>`;
+              pagesEl.appendChild(d);
+              slots.push(d);
+            }
+            totalEl.textContent = `/ ${N}쪽`;
+            jumpIn.max = String(N);
+            jumpForm.classList.remove('hidden');
+            statusEl.textContent = `총 ${N}쪽 · 넘기면 그 쪽을 바로 그려요`;
+            const dpr = Math.max(1, window.devicePixelRatio || 1);
+            const near = new Set();
+            const queue = [];
+            let busy = false;
+            async function draw(slot) {
+              const n = Number(slot.dataset.n);
+              const page = await pdf.getPage(n);
+              const base = page.getViewport({ scale: 1 });
+              const cssW = parseFloat(slot.style.width) || width();
+              // 그림으로 바꾸는 단계 없이 바로 화면 캔버스에 그림(빠름). 글자가 또렷하게 화면 화소의 2배로
+              let sc = (cssW / base.width) * dpr * 2;
+              const area = base.width * base.height * sc * sc;
+              if (area > GV_MAX_PX) sc *= Math.sqrt(GV_MAX_PX / area);
+              const vp = page.getViewport({ scale: sc });
+              const cv = document.createElement('canvas');
+              cv.width = Math.floor(vp.width); cv.height = Math.floor(vp.height);
+              cv.className = 'block w-full h-full';
+              cv.style.filter = 'contrast(1.18)';
+              const ctx = cv.getContext('2d');
+              ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, cv.width, cv.height);
+              await page.render({ canvasContext: ctx, viewport: vp }).promise;
+              if (!near.has(slot)) { cv.width = cv.height = 0; return; } // 그리는 사이 멀어짐
+              slot.querySelectorAll('canvas').forEach(x => { x.width = x.height = 0; x.remove(); });
+              slot.appendChild(cv);
+              slot.dataset.drawn = '1';
+              const h = Math.round(cssW * (base.height / base.width));
+              if (Math.abs(h - parseFloat(slot.style.height)) > 2) slot.style.height = h + 'px';
+            }
+            async function pump() {
+              if (busy) return;
+              busy = true;
+              try {
+                while (queue.length) {
+                  // 지금 화면 한가운데에 가까운 쪽부터
+                  const mid = pagesEl.scrollTop + pagesEl.clientHeight / 2;
+                  queue.sort((a, b) => Math.abs(a.offsetTop - mid) - Math.abs(b.offsetTop - mid));
+                  const slot = queue.shift();
+                  if (!near.has(slot) || slot.dataset.drawn === '1') continue;
+                  try { await draw(slot); } catch (e) {}
+                  if (!document.body.contains(box)) return;
+                }
+              } finally { busy = false; }
+            }
+            const io = new IntersectionObserver((ents) => {
+              ents.forEach((en) => {
+                const slot = en.target;
+                if (en.isIntersecting) {
+                  near.add(slot);
+                  if (slot.dataset.drawn !== '1' && !queue.includes(slot)) queue.push(slot);
+                } else {
+                  near.delete(slot);
+                  if (slot.dataset.drawn === '1') {
+                    slot.querySelectorAll('canvas').forEach(x => { x.width = x.height = 0; x.remove(); });
+                    slot.dataset.drawn = '';
+                  }
+                }
+              });
+              pump();
+            }, { root: pagesEl, rootMargin: '120% 0px' });
+            slots.forEach(s => io.observe(s));
+            let curShown = 0;
+            pagesEl.addEventListener('scroll', () => {
+              const mid = pagesEl.scrollTop + 40;
+              let cur = 1;
+              for (const s of slots) { if (s.offsetTop <= mid) cur = Number(s.dataset.n); else break; }
+              if (cur !== curShown) { curShown = cur; statusEl.textContent = `${cur}쪽 / 총 ${N}쪽`; }
+            }, { passive: true });
+            jumpForm.addEventListener('submit', (e) => {
+              e.preventDefault();
+              const n = Math.max(1, Math.min(N, Math.round(Number(jumpIn.value) || 1)));
+              jumpIn.value = String(n);
+              pagesEl.scrollTop = slots[n - 1].offsetTop - 12;
+              jumpIn.blur();
+            });
+          })();
+        }
         let run = 0;
         async function showGuide() {
           const id = sel.value;
@@ -49,15 +174,20 @@
                 </div>
                 <button type="button" class="guide-open-btn inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition" data-url="${escapeHtml(d.url)}" data-doc="${escapeHtml(title)}">PDF 열기 · 받기</button>
               </div>
-              <div id="${vid}" class="pdfjs-inline-viewer rounded-xl border border-slate-200 bg-slate-100 overflow-hidden" data-proxy-url="/api/pdf-proxy?url=${encodeURIComponent(d.url)}&name=${encodeURIComponent(title)}" data-chunk="15" data-range-ok="1">
-                <div class="px-3 py-2 bg-white border-b border-slate-200 flex items-center justify-between gap-2 text-xs">
-                  <span class="pdfjs-status font-semibold text-slate-600">PDF 불러오는 중... (파일이 커서 처음엔 조금 걸려요)</span>
+              <div id="${vid}" class="guide-viewer rounded-xl border border-slate-200 bg-slate-100 overflow-hidden" data-proxy-url="/api/pdf-proxy?url=${encodeURIComponent(d.url)}&name=${encodeURIComponent(title)}">
+                <div class="px-3 py-2 bg-white border-b border-slate-200 flex flex-wrap items-center gap-2 text-xs">
+                  <span class="gv-status font-semibold text-slate-600 basis-full sm:basis-auto sm:flex-1 min-w-0">PDF 불러오는 중...</span>
+                  <form class="gv-jump hidden flex items-center gap-1.5 ml-auto">
+                    <input type="number" inputmode="numeric" min="1" class="gv-jump-in w-16 rounded-lg border border-slate-300 px-2 py-1 text-xs" aria-label="이동할 쪽" />
+                    <span class="gv-total text-slate-500"></span>
+                    <button type="submit" class="px-2.5 py-1 rounded-lg bg-indigo-600 text-white font-semibold">쪽으로 이동</button>
+                  </form>
                 </div>
-                <div class="pdfjs-pages p-3 space-y-3 max-h-[640px] overflow-y-auto custom-scrollbar flex flex-col items-center"></div>
+                <div class="gv-pages relative p-3 max-h-[70vh] overflow-y-auto custom-scrollbar"></div>
               </div>
             </div>`;
             safeIcons();
-            if (window.smMountPdfViewers) window.smMountPdfViewers();
+            openGuideViewer(document.getElementById(vid));
           };
           area._guideDraw = draw;
           draw(0);
