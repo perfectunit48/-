@@ -199,7 +199,6 @@
       if (essayPanel) essayPanel.classList.toggle('hidden', isKor);
       if (korPanel) korPanel.classList.toggle('hidden', !isKor);
 
-      const ugEssay = document.getElementById('userGuideEssayBody');
       const essStudio = document.getElementById('essayStudioPanel');
       const korStudio = document.getElementById('koreanStudioPanel');
       const allowKorStudio = isKor && isJace;
@@ -209,20 +208,6 @@
         korStudio.style.display = allowKorStudio ? '' : 'none';
       }
 
-      const ugKor = document.getElementById('userGuideKoreanBody');
-      const setUgTab = (korMode) => {
-        if (ugEssay) ugEssay.classList.toggle('hidden', korMode);
-        if (ugKor) ugKor.classList.toggle('hidden', !korMode);
-        const eb = document.getElementById('ugSwitchEssayBtn');
-        const kb = document.getElementById('ugSwitchKoreanBtn');
-        if (eb) eb.className = !korMode ? 'px-2.5 py-1 rounded-lg bg-indigo-600 text-white text-xs font-bold transition' : 'px-2.5 py-1 rounded-lg text-slate-600 hover:text-slate-900 text-xs font-bold transition';
-        if (kb) kb.className = korMode ? 'px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-xs font-bold transition' : 'px-2.5 py-1 rounded-lg text-slate-600 hover:text-slate-900 text-xs font-bold transition';
-      };
-      setUgTab(isKor);
-      const ugeBtn = document.getElementById('ugSwitchEssayBtn');
-      const ugkBtn = document.getElementById('ugSwitchKoreanBtn');
-      if (ugeBtn && !ugeBtn.dataset.bound) { ugeBtn.dataset.bound = '1'; ugeBtn.addEventListener('click', () => setUgTab(false)); }
-      if (ugkBtn && !ugkBtn.dataset.bound) { ugkBtn.dataset.bound = '1'; ugkBtn.addEventListener('click', () => setUgTab(true)); }
 
       const tabEssay = document.getElementById('tab-essay');
       if (isKor && tabEssay && !tabEssay.classList.contains('hidden') && typeof switchTab === 'function') {

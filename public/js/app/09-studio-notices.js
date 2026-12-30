@@ -821,17 +821,7 @@
         }
       });
 
-      const userGuideModal = document.getElementById('userGuideModal');
       document.getElementById('openUserGuideBtn').addEventListener('click', () => switchTab('guide'));
-      const _guideMore = document.getElementById('guideMoreBtn');
-      if (_guideMore) _guideMore.addEventListener('click', () => {
-        userGuideModal.classList.remove('hidden');
-        userGuideModal.classList.add('flex');
-      });
-      document.getElementById('closeUserGuideBtn').addEventListener('click', () => {
-        userGuideModal.classList.add('hidden');
-        userGuideModal.classList.remove('flex');
-      });
 
       const devSettingsModal = document.getElementById('devSettingsModal');
       const devModeModal = document.getElementById('devModeModal');

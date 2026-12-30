@@ -1859,46 +1859,8 @@
     </section>
 
     <!-- TAB: 사용 설명 (사용자 요청 2026-12-12: 처음 쓰는 사람용) -->
-    <section id="tab-guide" class="tab-panel hidden space-y-5 animate-fade-in">
-      <div class="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-sm space-y-2">
-        <h2 class="text-lg sm:text-xl font-bold text-slate-900">처음 쓰는 분을 위한 사용 설명</h2>
-        <p class="text-sm text-slate-600 leading-relaxed">아래 1~4번만 한 번 해 두면, 그다음부터는 <strong>오늘</strong> 탭만 열어도 그날 수업과 할 일이 정리돼요. 나머지는 필요할 때 하나씩 쓰시면 돼요.</p>
-      </div>
-      <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm">
-        <h3 class="text-base font-bold text-slate-900 mb-1">처음 한 번만</h3>
-        <div class="ap-rows">
-          <div class="ap-row"><span class="ap-guide-n">1</span><div class="flex-1 min-w-0"><div class="ap-row-t">학생 추가</div><p class="text-xs sm:text-sm text-slate-500 leading-relaxed">맨 위 학생 이름 옆 <strong>▾</strong>를 눌러 <strong>새 학생 등록하기</strong>를 고르세요. 과목을 인문논술로 하면 첨삭 메뉴가, 수능 국어로 하면 성적·기출 메뉴가 나와요.</p></div><button type="button" data-guide-go="student" class="ap-guide-go">학생 목록</button></div>
-          <div class="ap-row"><span class="ap-guide-n">2</span><div class="flex-1 min-w-0"><div class="ap-row-t">수업 시간 정하기</div><p class="text-xs sm:text-sm text-slate-500 leading-relaxed"><strong>시간표</strong> 탭에서 학생마다 수업 요일과 시간을 넣어요. 그러면 수업 날마다 오늘 탭에 그 학생이 떠요.</p></div><button type="button" data-guide-go="schedule" class="ap-guide-go">시간표</button></div>
-          <div class="ap-row"><span class="ap-guide-n">3</span><div class="flex-1 min-w-0"><div class="ap-row-t">진도 계획 넣기</div><p class="text-xs sm:text-sm text-slate-500 leading-relaxed"><strong>진도</strong> 탭에 앞으로 나갈 단원이나 기출을 순서대로 넣어 두세요. 다음에 할 진도가 표시돼요.</p></div><button type="button" data-guide-go="progress" class="ap-guide-go">진도</button></div>
-          <div class="ap-row"><span class="ap-guide-n">4</span><div class="flex-1 min-w-0"><div class="ap-row-t">수업료 방식 정하기</div><p class="text-xs sm:text-sm text-slate-500 leading-relaxed"><strong>수업료</strong> 탭에서 월마다 받는지, 몇 회마다 받는지 정해요. 받을 차례가 되면 알려 드려요.</p></div><button type="button" data-guide-go="tuition" class="ap-guide-go">수업료</button></div>
-        </div>
-      </div>
-      <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm">
-        <h3 class="text-base font-bold text-slate-900 mb-1">수업할 때마다</h3>
-        <div class="ap-rows">
-          <div class="ap-row"><span class="ap-guide-n">5</span><div class="flex-1 min-w-0"><div class="ap-row-t">수업 끝나면 '수업 기록' 한 번</div><p class="text-xs sm:text-sm text-slate-500 leading-relaxed"><strong>오늘</strong> 탭에서 학생 옆 <strong>수업 기록</strong>을 누르면 출결, 오늘 나간 진도, 과제 확인, 새 과제, 메모를 한 번에 저장해요. 저장하고 바로 학부모 문자도 쓸 수 있어요.</p></div><button type="button" data-guide-go="today" class="ap-guide-go">오늘</button></div>
-          <div class="ap-row"><span class="ap-guide-n">6</span><div class="flex-1 min-w-0"><div class="ap-row-t">결석과 보강</div><p class="text-xs sm:text-sm text-slate-500 leading-relaxed">결석으로 기록한 수업이 있어야 보강을 기록할 수 있어요. <strong>시간표</strong> 탭 아래 <strong>보강 날짜 잡기</strong>에서 날짜를 정해 두면 그날 오늘 탭에 보강 수업으로 떠요.</p></div><button type="button" data-guide-go="schedule" class="ap-guide-go">보강 잡기</button></div>
-          <div class="ap-row"><span class="ap-guide-n">7</span><div class="flex-1 min-w-0"><div class="ap-row-t">과제</div><p class="text-xs sm:text-sm text-slate-500 leading-relaxed"><strong>과제</strong> 탭에서 시작일과 마감일을 함께 정해요. 마감이 지난 과제는 오늘 탭 '확인할 과제'에 떠요.</p></div><button type="button" data-guide-go="homework" class="ap-guide-go">과제</button></div>
-          <div class="ap-row"><span class="ap-guide-n">8</span><div class="flex-1 min-w-0"><div class="ap-row-t">첨삭과 성적</div><p class="text-xs sm:text-sm text-slate-500 leading-relaxed">논술 학생은 <strong>첨삭 &amp; 분석</strong>에서 글과 첨삭을 넣으면 약점이 쌓여요. 국어 학생은 <strong>성적 데이터</strong>에 모의고사나 기타 성적을 넣으면 그래프와 성적표가 만들어져요.</p></div><button type="button" data-guide-go="history" class="ap-guide-go">성적·글</button></div>
-        </div>
-      </div>
-      <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm">
-        <h3 class="text-base font-bold text-slate-900 mb-1">학부모와 연락할 때</h3>
-        <div class="ap-rows">
-          <div class="ap-row"><span class="ap-guide-n">9</span><div class="flex-1 min-w-0"><div class="ap-row-t">학부모 문자</div><p class="text-xs sm:text-sm text-slate-500 leading-relaxed">수업 내용과 과제로 문자 초안을 만들어 줘요. 보내기 전에 고쳐 쓸 수 있어요.</p></div><button type="button" data-guide-go="sms" class="ap-guide-go">문자</button></div>
-          <div class="ap-row"><span class="ap-guide-n">10</span><div class="flex-1 min-w-0"><div class="ap-row-t">학부모 보기 링크</div><p class="text-xs sm:text-sm text-slate-500 leading-relaxed">맨 위 학생 목록(▾) 안의 <strong>학부모 보기 링크</strong>로 진도·과제·출결을 읽기 전용 페이지로 보낼 수 있어요. 링크는 언제든 끌 수 있어요.</p></div><button type="button" data-guide-go="student" class="ap-guide-go">학생 목록</button></div>
-          <div class="ap-row"><span class="ap-guide-n">11</span><div class="flex-1 min-w-0"><div class="ap-row-t">상담 기록</div><p class="text-xs sm:text-sm text-slate-500 leading-relaxed">상담 내용과 다음에 연락할 날을 남겨 두면, 그날 오늘 탭 '연락할 일'에 떠요.</p></div><button type="button" data-guide-go="consult" class="ap-guide-go">상담</button></div>
-          <div class="ap-row"><span class="ap-guide-n">12</span><div class="flex-1 min-w-0"><div class="ap-row-t">기록 내려받기</div><p class="text-xs sm:text-sm text-slate-500 leading-relaxed">맨 위 <strong>설정</strong>(톱니)에서 <strong>학생 기록 내려받기</strong>를 누르면 모든 학생 기록이 엑셀 파일로 저장돼요. 가끔 받아 두면 따로 보관할 수 있어요.</p></div><button type="button" data-guide-go="export" class="ap-guide-go">내려받기</button></div>
-        </div>
-      </div>
-      <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm space-y-3">
-        <h3 class="text-base font-bold text-slate-900">알아 두면 편한 것</h3>
-        <ul class="text-sm text-slate-600 leading-relaxed space-y-1.5 list-disc pl-5">
-          <li>휴대폰에서는 아래 탭 5개와 <strong>더보기</strong>에 모든 메뉴가 있어요.</li>
-          <li>기록은 계정에 저장돼서, 다른 기기에서 같은 아이디로 로그인해도 그대로 보여요.</li>
-        </ul>
-        <button type="button" id="guideMoreBtn" class="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-semibold">과목별 기능 자세히 보기</button>
-      </div>
+    <section id="tab-guide" class="tab-panel hidden animate-fade-in">
+      <div id="helpRoot" class="hp-root"></div>
     </section>
 
     <!-- TAB 5: Parent SMS -->
@@ -3072,70 +3034,6 @@
   </div>
 
   <!-- Modal: User Guide (Non-jace48) -->
-  <div id="userGuideModal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-[65] hidden items-center justify-center p-4">
-    <div class="bg-white rounded-2xl max-w-2xl w-full max-h-[85vh] flex flex-col p-5 sm:p-6 shadow-xl">
-      <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
-        <div class="flex items-center gap-2">
-          <i data-lucide="book-open" class="w-5 h-5 text-indigo-600"></i>
-          <h3 class="text-base sm:text-lg font-bold text-slate-900">학생관리 사용 설명서</h3>
-        </div>
-        <div class="flex items-center gap-2">
-          <div class="inline-flex items-center p-0.5 rounded-xl bg-slate-100 border border-slate-200">
-            <button type="button" id="ugSwitchEssayBtn" class="px-2.5 py-1 rounded-lg bg-indigo-600 text-white text-xs font-bold transition">인문논술</button>
-            <button type="button" id="ugSwitchKoreanBtn" class="px-2.5 py-1 rounded-lg text-slate-600 hover:text-slate-900 text-xs font-bold transition">수능 국어</button>
-          </div>
-          <button type="button" id="closeUserGuideBtn" class="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500" aria-label="닫기">
-            <i data-lucide="x" class="w-5 h-5"></i>
-          </button>
-        </div>
-      </div>
-      <div id="userGuideEssayBody" class="mt-4 flex-1 overflow-y-auto space-y-3.5 text-xs sm:text-sm text-slate-700 leading-relaxed custom-scrollbar pr-1">
-        <div class="rounded-xl bg-slate-50 border border-slate-200 p-3.5">
-          <div class="font-bold text-slate-900 mb-1">1. 학생 추가 · 삭제</div>
-          <p>상단의 학생 이름(<strong>▾</strong>) 목록을 눌러 <strong>+ 새 학생 등록하기</strong>에서 과목을 선택해 학생을 추가할 수 있고, 목록 내 각 학생 이름 옆 <strong>✕</strong> 버튼을 눌러 삭제할 수 있습니다.</p>
-        </div>
-        <div class="rounded-xl bg-slate-50 border border-slate-200 p-3.5">
-          <div class="font-bold text-slate-900 mb-1">2. 첨삭 &amp; 분석 · 사진 반영하기</div>
-          <p>논술 제시문·해설 스크린샷을 첨부하고 <strong>사진 반영하기</strong>를 누르면 핵심 개념어와 논제 조건이 요약됩니다. 이후 학생 글과 선생님 첨삭을 입력해 <strong>강점 · 약점 포인트 요약하기</strong>를 누르면 반영된 논점까지 연결해 분석하고 약점 태그를 자유롭게 추가·삭제할 수 있습니다.</p>
-        </div>
-        <div class="rounded-xl bg-slate-50 border border-slate-200 p-3.5">
-          <div class="font-bold text-slate-900 mb-1">3. 누적 글 데이터 · 맞춤 성적표(PDF·인쇄)</div>
-          <p><strong>누적 글 데이터</strong> 탭에서 회차별 종합 성장 요약을 확인하고, <strong>맞춤 성적표 (PDF·인쇄)</strong> 버튼을 눌러 원하는 항목을 체크·드래그로 순서 배치한 뒤 화면 그대로 PDF 저장 및 인쇄할 수 있습니다.</p>
-        </div>
-        <div class="rounded-xl bg-slate-50 border border-slate-200 p-3.5">
-          <div class="font-bold text-slate-900 mb-1">4. 진도(과제 체크) · 출결 · 학부모 문자</div>
-          <p>PC·태블릿 왼쪽 사이드바에서 <strong>진도 관리</strong>(과제 완료·부분완료·미완료 체크), <strong>출결 관리</strong>(결석 수정 시 보강 전환), <strong>학부모 문자</strong>(저장된 양식에 성적·과제 현황 자동 반영)를 한곳에서 관리할 수 있습니다.</p>
-        </div>
-        <div class="rounded-xl bg-slate-50 border border-slate-200 p-3.5">
-          <div class="font-bold text-slate-900 mb-1">5. 논술 기출 · 공지사항 · 문의하기</div>
-          <p><strong>논술 기출</strong> 탭에서 인문논술 26개 대학의 2019~2026학년도 문제·제시문을 볼 수 있으며, 상단 <strong>확성기 아이콘</strong>(공지사항)과 화면 <strong>오른쪽 아래 편지 아이콘</strong>(오류 제보·문의하기)을 바로 이용할 수 있습니다.</p>
-        </div>
-      </div>
-      <div id="userGuideKoreanBody" class="hidden mt-4 flex-1 overflow-y-auto space-y-3.5 text-xs sm:text-sm text-slate-700 leading-relaxed custom-scrollbar pr-1">
-        <div class="rounded-xl bg-slate-50 border border-slate-200 p-3.5">
-          <div class="font-bold text-slate-900 mb-1">1. 학생 추가 · 삭제</div>
-          <p>상단의 학생 이름(<strong>▾</strong>) 목록을 눌러 <strong>+ 새 학생 등록하기</strong>에서 과목을 선택해 학생을 추가할 수 있고, 목록 내 각 학생 이름 옆 <strong>✕</strong> 버튼을 눌러 삭제할 수 있습니다.</p>
-        </div>
-        <div class="rounded-xl bg-slate-50 border border-slate-200 p-3.5">
-          <div class="font-bold text-slate-900 mb-1">2. 성적 추이 그래프 · 등급 기록 · 맞춤 성적표 제작</div>
-          <p><strong>성적 데이터</strong> 탭에서 원점수·표준점수·백분위와 함께 <strong>등급(1~9등급)</strong>까지 입력할 수 있습니다. 그래프는 입력된 항목만 점수 범위에 맞춰 Y축을 자동 확대해 보여주며, 성적 데이터가 1개 이상 누적되면 하단 <strong>맞춤 성적표 제작</strong> 버튼이 활성화되어 항목 체크 및 드래그 순서 배치 후 PDF 저장·인쇄할 수 있습니다.</p>
-        </div>
-        <div class="rounded-xl bg-slate-50 border border-slate-200 p-3.5">
-          <div class="font-bold text-slate-900 mb-1">3. 모의고사 입력 · 개별 입력 · 누적 기록 분리 조회</div>
-          <p>성적 입력 영역 왼쪽 상단 <strong>?</strong> 버튼에서 입력 안내를 확인할 수 있습니다. <strong>모의고사 입력</strong>(선택 과목 있음/없음)과 <strong>개별 입력</strong>(총 문제·맞춘·틀린 개수)을 구분해 저장한 뒤, 하단 <strong>누적 모의고사 성적 기록 / 기타 성적 기록</strong> 버튼으로 분리 조회할 수 있습니다.</p>
-        </div>
-        <div class="rounded-xl bg-slate-50 border border-slate-200 p-3.5">
-          <div class="font-bold text-slate-900 mb-1">4. 국어 기출(2017~2027) · 공식 원점수 등급컷 · AI 해설</div>
-          <p><strong>국어 기출</strong> 탭에서 2017~2027학년도 6월·9월·수능 문제지 PDF와 홀수형 공식 정답표, 원점수 1~3등급 컷을 즉시 확인할 수 있습니다. 아래 AI 질문 창에서 지문·선지 근거도 바로 질문하세요.</p>
-        </div>
-        <div class="rounded-xl bg-slate-50 border border-slate-200 p-3.5">
-          <div class="font-bold text-slate-900 mb-1">5. 진도(과제 체크) · 출결(보강 전환) · 학부모 문자 · 공지 · 문의</div>
-          <p>PC·태블릿 왼쪽 사이드바에서 <strong>진도 관리</strong>(과제 완료·부분완료·미완료 체크), <strong>출결 관리</strong>(보강 전환), <strong>학부모 문자</strong>(성적 요약·과제 현황 자동 반영)를 관리할 수 있습니다. 상단 <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-amber-50 text-amber-700 font-bold align-middle"><i data-lucide="megaphone" class="w-3.5 h-3.5"></i> 공지사항</span>과 오른쪽 아래 <strong>편지 아이콘(문의하기)</strong>으로 소식 확인 및 기능 건의를 보내실 수 있습니다.</p>
-        </div>
-      </div></div>
-    </div>
-  </div>
-
   <!-- Modal: jace48 Settings (Developer Mode & Maintenance) -->
   <div id="devSettingsModal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-[65] hidden items-center justify-center p-4">
     <div class="bg-white rounded-2xl max-w-md w-full p-5 shadow-xl space-y-4">
@@ -3651,7 +3549,7 @@
   </script>
 <script>
 (function(){
-  var CLIENT_APP_VERSION = 'v302'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
+  var CLIENT_APP_VERSION = 'v303'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
   try { window.__SM_APP_VERSION = CLIENT_APP_VERSION; } catch (e) {}
   var reloaded = false;
   // 새 버전은 버튼 없이 저절로 바꿈 (사용자 요청 2026-12-13). 단, 작성 중에는 절대 새로고침하지 않음 (사용자 요청 2026-12-12).
