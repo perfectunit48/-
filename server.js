@@ -648,7 +648,7 @@ app.get('/sw.js', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'sw.js'));
 });
 // 배포 버전 한 곳에서 관리: /api/health, /api/version, index.html의 CLIENT_APP_VERSION이 모두 이 값을 씀
-const APP_VERSION = 'v299';
+const APP_VERSION = 'v300';
 let CACHED_INDEX_RAW = null;
 let CACHED_INDEX_BR = null;
 let CACHED_INDEX_GZ = null;
@@ -2504,7 +2504,7 @@ app.get('/api/admission-guide-find', async (req, res) => {
   const univ = String(req.query.univ || '');
   if (!ESSAY_UNIV_NAMES[univ]) return res.status(400).json({ ok: false });
   const hit = GUIDE_FIND_CACHE.get(univ);
-  if (hit && Date.now() - hit.at < (hit.docs.length ? 86400000 : 6 * 3600000)) return res.json({ ok: hit.docs.length > 0, docs: hit.docs });
+  if (hit && Date.now() - hit.at < (hit.docs.length ? 86400000 : 6 * 3600000)) { if (hit.docs[0]) getGuidePdfBuffer(hit.docs[0].url).catch(() => {}); return res.json({ ok: hit.docs.length > 0, docs: hit.docs }); }
   if (!checkRateLimit(`guidefind::${getClientIp(req)}`, 40, 10 * 60 * 1000)) return res.status(429).json({ ok: false });
   const docs = (await Promise.all(GUIDE_DOCS.map(async (d) => {
     const cands = guideDocCandidates(univ, d);
@@ -2515,6 +2515,8 @@ app.get('/api/admission-guide-find', async (req, res) => {
   // 2028 모집요강이 나오면 그보다 앞선 문서는 뒤로(맨 앞이 가장 최신·가장 정확한 문서)
   docs.forEach(d => GUIDE_FOUND_URLS.add(d.url));
   GUIDE_FIND_CACHE.set(univ, { docs, at: Date.now() });
+  // 사용자 요청 2026-12-30 "불러오는 시간 많이 단축": 화면이 PDF를 달라고 하기 전에 첫 문서를 미리 받아 둠(이미 받아 둔 건 디스크에서)
+  if (docs[0]) getGuidePdfBuffer(docs[0].url).catch(() => {});
   res.json({ ok: docs.length > 0, docs });
 });
 function guideDiskPath(url) {
@@ -2522,12 +2524,21 @@ function guideDiskPath(url) {
   try { if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true }); } catch (e) {}
   return path.join(dir, crypto.createHash('sha1').update(String(url)).digest('hex').slice(0, 24) + '.pdf');
 }
-async function getGuidePdfBuffer(url) {
+const GUIDE_INFLIGHT = new Map();
+function getGuidePdfBuffer(url) {
+  if (GUIDE_INFLIGHT.has(url)) return GUIDE_INFLIGHT.get(url);
+  const job = _getGuidePdfBuffer(url).finally(() => GUIDE_INFLIGHT.delete(url));
+  GUIDE_INFLIGHT.set(url, job);
+  return job;
+}
+async function _getGuidePdfBuffer(url) {
+  const mem = pdfMemGet(`g:${url}`);
+  if (mem) return mem;
   const fp = guideDiskPath(url);
   try {
     if (fs.existsSync(fp)) {
       const buf = fs.readFileSync(fp);
-      if (buf && buf.length > 1000 && looksLikePdf(buf)) return buf;
+      if (buf && buf.length > 1000 && looksLikePdf(buf)) { pdfMemPut(`g:${url}`, buf); return buf; }
     }
   } catch (e) {}
   const buf = await getKoreanPdfBuffer('', '', '', url);
@@ -6481,6 +6492,22 @@ function knownKoreanPdfUrl(year, type, kind) {
     : (known.q || cached.questionPdfUrl || preset.questionPdfUrl || '');
   return u && isSafePublicPdfUrl(u) ? u : '';
 }
+function sendPdfRange(req, res, buf) {
+  const m = /^bytes=(\d*)-(\d*)$/.exec(String(req.headers.range || '').trim());
+  const size = buf.length;
+  let start = m && m[1] !== '' ? Number(m[1]) : NaN;
+  let end = m && m[2] !== '' ? Number(m[2]) : size - 1;
+  if (m && m[1] === '' && m[2] !== '') { start = Math.max(0, size - Number(m[2])); end = size - 1; }
+  if (!m || !Number.isFinite(start) || start >= size || end < start) { res.setHeader('Content-Range', `bytes */${size}`); return res.status(416).end(); }
+  end = Math.min(end, size - 1);
+  res.status(206);
+  res.setHeader('Cache-Control', 'private, max-age=604800');
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Accept-Ranges', 'bytes');
+  res.setHeader('Content-Range', `bytes ${start}-${end}/${size}`);
+  res.setHeader('Content-Length', String(end - start + 1));
+  return res.end(buf.subarray(start, end + 1));
+}
 function sendPdfBuffer(req, res, buf, isDownload, fileName) {
   const tag = `"pdfu-${crypto.createHash('sha1').update(buf).digest('hex').slice(0, 16)}"`;
   res.setHeader('Cache-Control', 'private, max-age=604800');
@@ -6610,6 +6637,9 @@ app.get('/api/pdf-proxy', async (req, res) => {
     const buf = isKorean
       ? await getKoreanPdfBuffer(year, type, kind, knownKoreanPdfUrl(year, type, kind))
       : (GUIDE_FOUND_URLS.has(targetUrl) ? await getGuidePdfBuffer(targetUrl) : await getKoreanPdfBuffer('', '', '', targetUrl));
+    // 모집요강처럼 큰 파일은 필요한 부분만 나눠 보내 첫 쪽이 빨리 뜨게(Range 요청)
+    if (!isDownload && GUIDE_FOUND_URLS.has(targetUrl) && req.headers.range) return sendPdfRange(req, res, buf);
+    if (GUIDE_FOUND_URLS.has(targetUrl)) res.setHeader('Accept-Ranges', 'bytes');
     return sendPdfBuffer(req, res, buf, isDownload, fileName);
   } catch (err) {
     console.error('[PDF Proxy]', targetUrl, err.message);

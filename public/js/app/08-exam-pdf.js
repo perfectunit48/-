@@ -87,7 +87,8 @@
             }
             const url = attempt ? proxyUrl + (proxyUrl.includes('?') ? '&' : '?') + 'retry=' + attempt : proxyUrl;
             try {
-              const loadingTask = window.pdfjsLib.getDocument({ url, disableRange: true, disableAutoFetch: true, cMapUrl: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/cmaps/', cMapPacked: true }); // 한글 글자 읽기(문제 쪽 찾기)에 필요
+              const rangeOk = box.dataset.rangeOk === '1'; // v299: 모집요강은 필요한 부분만 받아 첫 쪽부터 빨리
+              const loadingTask = window.pdfjsLib.getDocument({ url, disableRange: !rangeOk, disableAutoFetch: true, rangeChunkSize: 524288, disableStream: rangeOk, cMapUrl: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/cmaps/', cMapPacked: true }); // 한글 글자 읽기(문제 쪽 찾기)에 필요
               box._pdfTask = loadingTask; // 대체 주소로 바꿀 때 이전 다운로드를 끊어 같은 PDF를 두 번 받지 않게 (Render 대역폭)
               // 받는 도중 멈추면(8초 동안 한 바이트도 안 오면) 끊고 다시 받음. 느리게라도 오고 있으면 끊지 않음.
               let lastTick = Date.now();

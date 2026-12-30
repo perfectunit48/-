@@ -49,7 +49,7 @@
                 </div>
                 <button type="button" class="guide-open-btn inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition" data-url="${escapeHtml(d.url)}" data-doc="${escapeHtml(title)}">PDF 열기 · 받기</button>
               </div>
-              <div id="${vid}" class="pdfjs-inline-viewer rounded-xl border border-slate-200 bg-slate-100 overflow-hidden" data-proxy-url="/api/pdf-proxy?url=${encodeURIComponent(d.url)}&name=${encodeURIComponent(title)}" data-chunk="15">
+              <div id="${vid}" class="pdfjs-inline-viewer rounded-xl border border-slate-200 bg-slate-100 overflow-hidden" data-proxy-url="/api/pdf-proxy?url=${encodeURIComponent(d.url)}&name=${encodeURIComponent(title)}" data-chunk="15" data-range-ok="1">
                 <div class="px-3 py-2 bg-white border-b border-slate-200 flex items-center justify-between gap-2 text-xs">
                   <span class="pdfjs-status font-semibold text-slate-600">PDF 불러오는 중... (파일이 커서 처음엔 조금 걸려요)</span>
                 </div>
