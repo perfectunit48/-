@@ -648,7 +648,7 @@ app.get('/sw.js', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'sw.js'));
 });
 // 배포 버전 한 곳에서 관리: /api/health, /api/version, index.html의 CLIENT_APP_VERSION이 모두 이 값을 씀
-const APP_VERSION = 'v306';
+const APP_VERSION = 'v307';
 let CACHED_INDEX_RAW = null;
 let CACHED_INDEX_BR = null;
 let CACHED_INDEX_GZ = null;
@@ -7625,7 +7625,7 @@ async function callGeminiWithFallback(apiKey, bodyObj, mode = 'vision') {
 const REFLECT_CACHE = new Map();
 let REFLECT_CACHE_LOADED = false;
 const REFLECT_CACHE_MAX = 40;
-const REFLECT_PROMPT_VER = 'r4';
+const REFLECT_PROMPT_VER = 'r5';
 async function reflectCacheLoad() {
   if (REFLECT_CACHE_LOADED) return;
   REFLECT_CACHE_LOADED = true;
@@ -7697,10 +7697,10 @@ ${safeNote}`}
 - 제시문과 논제를 관통하는 주요 개념어 8~12개 (쉼표로 구분)
 
 [제시문별 상세 요약]
-- (가), (나), (다) 등 각 제시문마다 [중심 주장] 한 문장, [근거] 제시문이 실제로 든 사례·실험·이론·수치, [결론·함의]를 나눠 씁니다. 사례나 인용된 남의 말을 제시문의 주장으로 착각하지 마세요(글쓴이가 비판하려고 소개한 견해는 "글쓴이가 비판하는 견해"라고 밝힘).
+- (가), (나), (다) 등 각 제시문마다 [중심 주장] 한 문장, [근거], [결론·함의]를 나눠 씁니다.
+- [근거]는 제시문이 실제로 든 사례·실험·이론·수치·논리를 ① ② 처럼 번호를 붙여 따로 씁니다. 제시문에 근거가 둘 이상 있으면 반드시 두 개 이상(많으면 세 개까지) 쓰고, 제시문에 근거가 하나뿐이면 하나만 씁니다. 제시문에 없는 근거를 지어내지 마세요. 사례나 인용된 남의 말을 제시문의 주장으로 착각하지 마세요(글쓴이가 비판하려고 소개한 견해는 "글쓴이가 비판하는 견해"라고 밝힘).
 - 제시문에 없는 배경지식·평가·예시를 덧붙이지 마세요. 요약은 제시문이 말한 것만, 제시문이 쓴 개념어 그대로 씁니다. 수치·고유명사는 원문과 똑같이 씁니다.
 - 핵심 개념어가 제시문 안에서 어떤 뜻으로 쓰였는지(정의·구분)가 있으면 함께 적습니다.
-- 각 제시문에서 논제 풀이에 꼭 쓰이는 핵심 문장 1~2개를 원문 그대로 "따옴표"로 인용합니다.
 - 논제가 특정 제시문을 기준(관점)으로 삼으라고 하면, 그 제시문 요약 끝에 "이 논제에서 쓰일 곳: ~"을 한 줄 덧붙입니다.
 
 [제시문 간 관계 및 대립·연결 구도]
