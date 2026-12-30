@@ -57,7 +57,7 @@
               </div>
             </div>`;
             safeIcons();
-            mountPdfJsViewers();
+            if (window.smMountPdfViewers) window.smMountPdfViewers();
           };
           area._guideDraw = draw;
           draw(0);
@@ -67,7 +67,7 @@
           const sw = e.target.closest('[data-guide-doc]');
           if (sw && typeof area._guideDraw === 'function') { area._guideDraw(Number(sw.dataset.guideDoc)); return; }
           const b = e.target.closest('.guide-open-btn');
-          if (b) handlePdfLinkClick(e, b.dataset.url, b.dataset.doc);
+          if (b && window.smOpenPdfLink) window.smOpenPdfLink(e, b.dataset.url, b.dataset.doc);
         });
       }
       if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', setupGuideTab); else setupGuideTab();

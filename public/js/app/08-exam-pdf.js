@@ -1,3 +1,6 @@
+      // v298: 모집요강 탭(13-guides.js, 이 묶음 밖)에서 쓰도록 PDF 보기·열기 함수를 밖으로 내보냄
+      window.smMountPdfViewers = function () { return mountPdfJsViewers(); };
+      window.smOpenPdfLink = function (e, u, d) { return handlePdfLinkClick(e, u, d); };
       function handlePdfLinkClick(e, targetUrl, docName) {
         if (!targetUrl || targetUrl === '#') return;
         e.preventDefault();
