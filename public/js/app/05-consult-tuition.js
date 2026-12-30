@@ -827,7 +827,14 @@
         const el = document.getElementById('calSyncState');
         el.textContent = g.lastFail ? `${hm(new Date(g.lastFail.at))}에 일부 수업을 캘린더에 못 넣었어요. '지금 맞추기'를 눌러 주세요.` : (st ? `${hm(st)}에 맞춤${g.events ? ` · 캘린더에 ${g.events}개` : ''}` : '');
         el.classList.toggle('text-rose-600', !!g.lastFail);
+        const em = document.getElementById('calAppleEmail'); if (em) em.textContent = g.email ? `연동한 구글 계정(${g.email})` : '여기 연동한 구글 계정';
+        const ab = document.getElementById('calAppleBox'); if (ab && !ab.dataset.init) { ab.dataset.init = '1'; if (smIsApple()) ab.open = true; }
       }
+    }
+    // v304: 아이폰·아이패드·맥에서 열면 애플 캘린더 안내를 펼쳐 둠(아이패드는 맥처럼 보일 때도 있어 터치로 한 번 더 봄)
+    function smIsApple() {
+      const ua = navigator.userAgent || '';
+      return /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && !/Android/.test(ua));
     }
     function calMaybeAsk() {
       // 처음 시간표를 열 때 한 번만 묻기. 허용 안 함을 누르면 다시 묻지 않고 '캘린더 연동' 버튼으로만 열어요
@@ -873,7 +880,7 @@
       if (q.get('gcal')) {
         const ok = q.get('gcal') === 'ok';
         history.replaceState(null, '', location.pathname + location.hash);
-        setTimeout(() => { showToast(ok ? '구글 캘린더와 연동했어요. 수업이 캘린더에 들어가요.' : '캘린더 연동을 마치지 못했어요. 다시 해 주세요.', ok ? 'success' : 'warning'); if (ok) { try { switchTab('schedule'); } catch (e) {} gcalLoad().then(() => gcalPullEvents(true)); } }, 600);
+        setTimeout(() => { showToast(ok ? '구글 캘린더와 연동했어요. 수업이 캘린더에 들어가요.' : '캘린더 연동을 마치지 못했어요. 다시 해 주세요.', ok ? 'success' : 'warning'); if (ok) { try { switchTab('schedule'); } catch (e) {} if (smIsApple()) setTimeout(() => { const ab = document.getElementById('calAppleBox'); if (ab) { ab.open = true; ab.scrollIntoView({ behavior: 'smooth', block: 'center' }); } }, 900); gcalLoad().then(() => gcalPullEvents(true)); } }, 600);
       }
     })();
     // 보강 날짜 잡기 (사용자 요청 2026-12-12): stu.makeups=[{id,absId,date,time}], 남은 결석에만

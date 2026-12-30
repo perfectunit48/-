@@ -1854,6 +1854,23 @@
             <button type="button" id="calOffBtn" class="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-rose-600 text-xs font-semibold">연동 끊기</button>
             <span id="calSyncState" class="text-xs text-slate-500"></span>
           </div>
+          <!-- v304: 애플 캘린더(사용자 요청 2026-12-30 "캘린더 연동 애플에서도 되게 해줘" → 1번: 아이폰에 구글 계정 추가 안내) -->
+          <details id="calAppleBox" class="cal-apple">
+            <summary><span class="cal-apple-t"><b>아이폰·아이패드·맥 캘린더에서도 보기</b><span>구글 계정을 한 번 추가하면 애플 캘린더 앱에도 수업이 떠요</span></span><span class="hp-chev" aria-hidden="true"></span></summary>
+            <div class="cal-apple-body">
+              <p class="cal-apple-h">아이폰 · 아이패드</p>
+              <ol>
+                <li><b>설정</b> 앱에서 <b>앱</b> → <b>캘린더</b> → <b>캘린더 계정</b> → <b>계정 추가</b> → <b>Google</b>을 눌러요.</li>
+                <li><b id="calAppleEmail">여기 연동한 구글 계정</b>으로 로그인하고, <b>캘린더</b>를 켠 채로 <b>저장</b>해요.</li>
+                <li>캘린더 앱 아래 <b>캘린더</b>를 눌러 <b>과외 수업</b>에 체크돼 있는지 봐요.</li>
+              </ol>
+              <p class="cal-apple-h">맥</p>
+              <ol>
+                <li><b>캘린더</b> 앱 위 메뉴에서 <b>캘린더</b> → <b>계정 추가</b> → <b>Google</b>을 골라 같은 계정으로 로그인해요.</li>
+              </ol>
+              <p class="cal-apple-note">애플 캘린더에서 수업을 지우면 구글을 거쳐 사이트가 알아채고, 그날만 휴강할지 다시 넣을지 물어봐요. 과외 수업이 안 보이면 컴퓨터에서 <a href="https://calendar.google.com/calendar/syncselect" target="_blank" rel="noopener">구글 캘린더 동기화 설정</a>을 열어 과외 수업에 체크하고 저장해 주세요.</p>
+            </div>
+          </details>
         </div>
       </div>
     </section>
@@ -3549,7 +3566,7 @@
   </script>
 <script>
 (function(){
-  var CLIENT_APP_VERSION = 'v303'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
+  var CLIENT_APP_VERSION = 'v304'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
   try { window.__SM_APP_VERSION = CLIENT_APP_VERSION; } catch (e) {}
   var reloaded = false;
   // 새 버전은 버튼 없이 저절로 바꿈 (사용자 요청 2026-12-13). 단, 작성 중에는 절대 새로고침하지 않음 (사용자 요청 2026-12-12).

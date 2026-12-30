@@ -723,3 +723,19 @@
 #appMain .hp-foot span{font-size:14px;color:#3a3a3c}
 @media (max-width:639px){#appMain .hp-body{padding-left:14px}#appMain .hp-card{padding:14px}}
 #appMain .hp-ic svg{width:18px;height:18px}
+/* v304: 애플 캘린더 안내 */
+#appMain .cal-apple{border-radius:14px;background:#f8f8fa;overflow:hidden}
+#appMain .cal-apple[open]{background:#f3f1fd}
+#appMain .cal-apple summary{list-style:none;display:flex;align-items:center;gap:12px;padding:12px;cursor:pointer;min-height:52px}
+#appMain .cal-apple summary::-webkit-details-marker{display:none}
+#appMain .cal-apple[open] .hp-chev{transform:rotate(225deg);margin:4px 6px 0 0}
+#appMain .cal-apple-t{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+#appMain .cal-apple-t b{font-size:14px;font-weight:700;color:#1d1d1f}
+#appMain .cal-apple-t span{font-size:12px;color:#6e6e73;line-height:1.45}
+#appMain .cal-apple-body{padding:0 14px 14px}
+#appMain .cal-apple-h{font-size:12px;font-weight:700;color:#8e8e93;margin:6px 0 4px}
+#appMain .cal-apple-body ol{margin:0 0 6px;padding-left:18px;display:grid;gap:5px;list-style:decimal}
+#appMain .cal-apple-body li{font-size:13.5px;color:#3a3a3c;line-height:1.55}
+#appMain .cal-apple-body b{color:#1d1d1f;font-weight:700}
+#appMain .cal-apple-note{font-size:12.5px;color:#6e6e73;line-height:1.55;margin:8px 0 0}
+#appMain .cal-apple-note a{color:var(--tint);font-weight:600;text-decoration:underline}
