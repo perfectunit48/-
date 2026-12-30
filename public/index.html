@@ -1189,7 +1189,7 @@
         </div>
 
         <div class="flex flex-col sm:flex-row gap-2.5">
-          <textarea id="promptNoteInput" rows="2" placeholder="(선택) 이미지 대신 PDF 제시문·논제 텍스트를 여기에 바로 붙여넣거나 메모를 적으면 즉시 요약됩니다" class="flex-1 rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:ring-2 focus:ring-indigo-500 outline-none resize-y"></textarea>
+          <textarea id="promptNoteInput" rows="2" placeholder="(선택) 사진 대신 제시문·논제 글을 여기에 붙여 넣어도 돼요. 붙여 넣고 아래 버튼을 누르면 사진처럼 정리해요" class="flex-1 rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:ring-2 focus:ring-indigo-500 outline-none resize-y"></textarea>
           <button id="summarizePromptBtn" type="button" class="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-bold transition whitespace-nowrap">
             <i data-lucide="sparkles" class="w-4 h-4"></i>
             <span>사진 반영하기</span>
@@ -1199,7 +1199,7 @@
         <div id="promptSummaryBox" class="hidden rounded-xl bg-indigo-50/60 border border-indigo-200 p-3.5 space-y-1.5">
           <div class="flex items-center justify-between">
             <span class="text-xs font-bold text-indigo-900">제시문 · 질문 요구사항 요약</span>
-            <span class="text-[11px] text-indigo-600 font-medium">직접 수정 가능</span>
+            <span class="flex items-center gap-2"><span class="text-[11px] text-indigo-600 font-medium">직접 수정 가능</span><button type="button" class="ocr-btn" data-copy-from="promptSummaryOutput"><i data-lucide="copy" class="w-3.5 h-3.5"></i><span>복사</span></button></span>
           </div>
           <textarea id="promptSummaryOutput" rows="10" class="w-full rounded-lg bg-white border border-indigo-200 p-2.5 text-xs sm:text-sm text-slate-800 leading-relaxed focus:ring-2 focus:ring-indigo-500 outline-none"></textarea>
         </div>
@@ -1234,11 +1234,16 @@
             <div class="flex items-center justify-between mb-1.5">
               <label for="studentEssayInput" class="text-xs sm:text-sm font-bold text-slate-800 flex items-center gap-1.5">
                 <span class="w-2 h-2 rounded-full bg-blue-500"></span>
-                1. 과외 학생의 글 (복사 · 붙여넣기)
+                1. 과외 학생의 글
               </label>
               <span id="studentEssayStats" class="text-xs text-slate-500">0자 · 0문장</span>
             </div>
-            <textarea id="studentEssayInput" rows="10" placeholder="학생이 작성한 글을 여기에 붙여넣으세요..." class="w-full rounded-xl border border-slate-300 bg-slate-50/50 p-3.5 text-sm leading-relaxed focus:bg-white focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none resize-y"></textarea>
+            <div class="ocr-tools">
+              <label class="ocr-btn ocr-btn-main"><input type="file" accept="image/*" multiple class="hidden" data-ocr-file="essay" /><i data-lucide="image-plus" class="w-3.5 h-3.5"></i><span>사진으로 넣기</span></label>
+              <button type="button" class="ocr-btn" data-copy-from="studentEssayInput"><i data-lucide="copy" class="w-3.5 h-3.5"></i><span>복사</span></button>
+              <span class="ocr-status" data-ocr-status="essay">글을 붙여 넣거나, 사진을 올리면 글자를 읽어 넣어요</span>
+            </div>
+            <textarea id="studentEssayInput" rows="10" placeholder="학생이 쓴 글을 붙여 넣거나, 위 '사진으로 넣기'로 답안 사진을 올리세요. 캡처 사진을 여기에 바로 붙여 넣어도 돼요." class="w-full rounded-xl border border-slate-300 bg-slate-50/50 p-3.5 text-sm leading-relaxed focus:bg-white focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none resize-y"></textarea>
           </div>
 
           <!-- Teacher Feedback Input -->
@@ -1246,11 +1251,16 @@
             <div class="flex items-center justify-between mb-1.5">
               <label for="teacherFeedbackInput" class="text-xs sm:text-sm font-bold text-slate-800 flex items-center gap-1.5">
                 <span class="w-2 h-2 rounded-full bg-indigo-600"></span>
-                2. 선생님 첨삭 내용 (복사 · 붙여넣기)
+                2. 선생님 첨삭 내용
               </label>
               <span id="teacherFeedbackStats" class="text-xs text-slate-500">0자 · 0줄</span>
             </div>
-            <textarea id="teacherFeedbackInput" rows="10" placeholder="첨삭한 텍스트를 붙여넣으세요. (예: [강점] 주장이 명확함 / [보완] 근거 문장이 추상적임 -> 구체적 사례 추가 필요)" class="w-full rounded-xl border border-slate-300 bg-slate-50/50 p-3.5 text-sm leading-relaxed focus:bg-white focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none resize-y"></textarea>
+            <div class="ocr-tools">
+              <label class="ocr-btn ocr-btn-main"><input type="file" accept="image/*" multiple class="hidden" data-ocr-file="feedback" /><i data-lucide="image-plus" class="w-3.5 h-3.5"></i><span>사진으로 넣기</span></label>
+              <button type="button" class="ocr-btn" data-copy-from="teacherFeedbackInput"><i data-lucide="copy" class="w-3.5 h-3.5"></i><span>복사</span></button>
+              <span class="ocr-status" data-ocr-status="feedback">글을 붙여 넣거나, 사진을 올리면 글자를 읽어 넣어요</span>
+            </div>
+            <textarea id="teacherFeedbackInput" rows="10" placeholder="첨삭을 붙여 넣거나, 위 '사진으로 넣기'로 첨삭한 답안 사진을 올리세요. (예: [강점] 주장이 명확함 / [보완] 근거 문장이 추상적임 -> 구체적 사례 추가 필요)" class="w-full rounded-xl border border-slate-300 bg-slate-50/50 p-3.5 text-sm leading-relaxed focus:bg-white focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none resize-y"></textarea>
           </div>
         </div>
 
@@ -3566,7 +3576,7 @@
   </script>
 <script>
 (function(){
-  var CLIENT_APP_VERSION = 'v304'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
+  var CLIENT_APP_VERSION = 'v305'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
   try { window.__SM_APP_VERSION = CLIENT_APP_VERSION; } catch (e) {}
   var reloaded = false;
   // 새 버전은 버튼 없이 저절로 바꿈 (사용자 요청 2026-12-13). 단, 작성 중에는 절대 새로고침하지 않음 (사용자 요청 2026-12-12).

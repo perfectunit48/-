@@ -108,7 +108,7 @@ test('같은 곳에서 여러 아이디로 돌려 가며 틀려도 사람 확인
 });
 
 test('로그인 안 한 사람은 AI 기능을 못 씀', async () => {
-  for (const u of ['/api/korean-explain', '/api/korean-parse-answers', '/api/analyze-essay', '/api/reflect-photos']) {
+  for (const u of ['/api/korean-explain', '/api/korean-parse-answers', '/api/analyze-essay', '/api/reflect-photos', '/api/ocr-text']) {
     const r = await api(srv.base, 'POST', u, { body: {} });
     assert.ok([400, 401, 403].includes(r.status), `${u} → ${r.status}`);
   }

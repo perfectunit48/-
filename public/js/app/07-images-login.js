@@ -316,6 +316,79 @@
         return sections.join('\n\n') || '인식된 내용이 없습니다.';
       }
 
+      // v305: 학생 글·첨삭 칸 사진 글자 읽기(사용자 요청 12-30 "사진만으로도 학생이 쓴 글이나 문제 텍스트 인식도 되게 하고 텍스트로도 가능하게, 복붙 가능하게")
+      // 읽은 글은 칸에 그대로 들어가서 고치거나 복사할 수 있음. 칸에 글이 있으면 그 아래에 이어 붙임.
+      const OCR_TARGET = { essay: 'studentEssayInput', feedback: 'teacherFeedbackInput' };
+      const ocrBusy = {};
+      function ocrSetStatus(kind, msg, tone) {
+        const el = document.querySelector(`[data-ocr-status="${kind}"]`);
+        if (!el) return;
+        el.textContent = msg;
+        el.classList.toggle('is-err', tone === 'err');
+        el.classList.toggle('is-ok', tone === 'ok');
+      }
+      async function ocrFilesToBox(kind, files) {
+        const list = Array.from(files || []).filter(f => f && /^image\//.test(f.type)).slice(0, 8);
+        if (!list.length) return;
+        if (ocrBusy[kind]) { showToast('사진을 읽는 중이에요. 끝나면 다시 올려 주세요.', 'info'); return; }
+        if (!USE_LOCAL_NODE_SERVER) { showToast('사진 글자 읽기는 로그인한 뒤 쓸 수 있어요.', 'warning'); return; }
+        ocrBusy[kind] = true;
+        const ta = document.getElementById(OCR_TARGET[kind]);
+        ocrSetStatus(kind, `사진 ${list.length}장의 글자를 읽는 중이에요. 보통 10~30초 걸려요...`);
+        try {
+          const images = [];
+          for (const f of list) {
+            const raw = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(f); });
+            const c = await compressImageDataUrl(raw, 2400, true);
+            images.push({ dataUrl: c.dataUrl, mimeType: c.mimeType });
+          }
+          const r = await fetch('/api/ocr-text', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind, images }) });
+          const d = await r.json().catch(() => null);
+          if (!r.ok || !d || !d.ok || !d.text) {
+            const why = (d && d.reason) || `HTTP ${r.status}`;
+            recordDebugLog('ERROR', '사진 글자 읽기', why);
+            ocrSetStatus(kind, `글자를 읽지 못했어요. ${why}`, 'err');
+            return;
+          }
+          if (ta) {
+            const cur = ta.value.trim();
+            ta.value = cur ? `${cur}\n\n${d.text}` : d.text;
+            ta.dispatchEvent(new Event('input', { bubbles: true }));
+          }
+          const unsure = (d.text.match(/\[\?/g) || []).length;
+          ocrSetStatus(kind, unsure ? `글자를 넣었어요. [?] 표시 ${unsure}곳은 사진을 보고 고쳐 주세요.` : '글자를 넣었어요. 틀린 글자가 있으면 칸에서 바로 고치면 돼요.', 'ok');
+          if (d.cached) showToast('전에 읽은 같은 사진이라 저장된 결과를 넣었어요. AI는 다시 쓰지 않았어요.', 'info');
+        } catch (e) {
+          recordDebugLog('ERROR', '사진 글자 읽기', e.message || String(e));
+          ocrSetStatus(kind, '글자를 읽지 못했어요. 인터넷 연결을 확인하고 다시 올려 주세요.', 'err');
+        } finally {
+          ocrBusy[kind] = false;
+        }
+      }
+      document.querySelectorAll('[data-ocr-file]').forEach(inp => inp.addEventListener('change', (e) => { ocrFilesToBox(inp.dataset.ocrFile, e.target.files); e.target.value = ''; }));
+      // 캡처한 사진을 칸에 바로 붙여 넣어도 글자를 읽음(글은 평소처럼 붙여 넣어짐)
+      Object.entries(OCR_TARGET).forEach(([kind, id]) => {
+        const ta = document.getElementById(id);
+        if (!ta) return;
+        ta.addEventListener('paste', (e) => {
+          const items = Array.from((e.clipboardData && e.clipboardData.files) || []).filter(f => /^image\//.test(f.type));
+          if (!items.length) return;
+          if ((e.clipboardData.getData('text') || '').trim()) return;
+          e.preventDefault();
+          ocrFilesToBox(kind, items);
+        });
+      });
+      // 복사 버튼: 칸의 글을 그대로 복사
+      document.addEventListener('click', async (e) => {
+        const b = e.target.closest && e.target.closest('[data-copy-from]');
+        if (!b) return;
+        const el = document.getElementById(b.dataset.copyFrom);
+        const v = el ? el.value : '';
+        if (!v.trim()) { showToast('복사할 글이 없어요.', 'info'); return; }
+        try { await navigator.clipboard.writeText(v); showToast('복사했어요.', 'success'); }
+        catch (err) { try { el.focus(); el.select(); document.execCommand('copy'); showToast('복사했어요.', 'success'); } catch (e2) { showToast('복사하지 못했어요. 글을 길게 눌러 복사해 주세요.', 'warning'); } }
+      });
+
       document.getElementById('summarizePromptBtn').addEventListener('click', async () => {
         const note = document.getElementById('promptNoteInput').value.trim();
         if (passageImages.length === 0 && guideImages.length === 0 && !note) {
@@ -328,7 +401,7 @@
 
         btn.disabled = true;
         outBox.classList.remove('hidden');
-        outArea.value = '사진 속 글자를 읽고 정리하는 중이에요. 사진 한두 장이면 보통 20~40초 걸려요...';
+        outArea.value = totalImgs ? '사진 속 글자를 읽고 정리하는 중이에요. 사진 한두 장이면 보통 20~40초 걸려요...' : '붙여 넣은 제시문·논제를 정리하는 중이에요. 보통 20~40초 걸려요...';
         btn.innerHTML = '<i data-lucide="loader-2" class="w-4 h-4 animate-spin"></i><span>사진 읽는 중...</span>';
         safeIcons();
 
@@ -337,7 +410,8 @@
         const totalImgs = passageImages.length + guideImages.length;
 
         let serverAiError = '';
-        if (USE_LOCAL_NODE_SERVER && totalImgs > 0) {
+        // v305: 사진 없이 글만 붙여 넣어도 서버 AI가 정리(예전엔 낱말 세기 요약만 돼서 논제 분석이 틀리거나 요약이 아쉬웠음)
+        if (USE_LOCAL_NODE_SERVER && (totalImgs > 0 || note.length >= 20)) {
           try {
             const r = await fetch('/api/reflect-photos', {
               method: 'POST',
@@ -362,7 +436,7 @@
             recordDebugLog('ERROR', '서버 사진인식', serverAiError);
           }
         }
-        if (!summaryText && serverAiError) {
+        if (!summaryText && serverAiError && totalImgs > 0) {
           outArea.value = `[서버 AI 인식 오류] ${serverAiError}\n\n• API 키는 연결되어 있으나 모델 호출 중 오류가 발생했습니다. 잠시 후 다시 시도하거나 상단 벌레 아이콘 로그를 확인해 주세요.`;
           showToast('서버 AI 연결 상태를 확인해 주세요 (상단 벌레 아이콘 참고).', 'warning');
           btn.disabled = false;

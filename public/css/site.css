@@ -739,3 +739,12 @@
 #appMain .cal-apple-body b{color:#1d1d1f;font-weight:700}
 #appMain .cal-apple-note{font-size:12.5px;color:#6e6e73;line-height:1.55;margin:8px 0 0}
 #appMain .cal-apple-note a{color:var(--tint);font-weight:600;text-decoration:underline}
+/* v305: 학생 글·첨삭 칸 사진 글자 읽기 */
+#appMain .ocr-tools{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0 0 6px}
+#appMain .ocr-btn{display:inline-flex;align-items:center;gap:4px;padding:6px 10px;border-radius:9px;background:#f2f2f5;color:#1d1d1f;font-size:12px;font-weight:600;cursor:pointer;min-height:32px;white-space:nowrap}
+#appMain .ocr-btn:hover{background:#e8e8ed}
+#appMain .ocr-btn-main{background:rgba(101,83,224,.10);color:var(--tint)}
+#appMain .ocr-btn-main:hover{background:rgba(101,83,224,.16)}
+#appMain .ocr-status{flex:1 1 180px;min-width:0;font-size:11.5px;color:#8e8e93;line-height:1.4}
+#appMain .ocr-status.is-ok{color:#1e8e3e}
+#appMain .ocr-status.is-err{color:#d93025}

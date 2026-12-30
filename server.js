@@ -648,7 +648,7 @@ app.get('/sw.js', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'sw.js'));
 });
 // 배포 버전 한 곳에서 관리: /api/health, /api/version, index.html의 CLIENT_APP_VERSION이 모두 이 값을 씀
-const APP_VERSION = 'v304';
+const APP_VERSION = 'v305';
 let CACHED_INDEX_RAW = null;
 let CACHED_INDEX_BR = null;
 let CACHED_INDEX_GZ = null;
@@ -7625,7 +7625,7 @@ async function callGeminiWithFallback(apiKey, bodyObj, mode = 'vision') {
 const REFLECT_CACHE = new Map();
 let REFLECT_CACHE_LOADED = false;
 const REFLECT_CACHE_MAX = 40;
-const REFLECT_PROMPT_VER = 'r3';
+const REFLECT_PROMPT_VER = 'r4';
 async function reflectCacheLoad() {
   if (REFLECT_CACHE_LOADED) return;
   REFLECT_CACHE_LOADED = true;
@@ -7660,7 +7660,9 @@ app.post('/api/reflect-photos', async (req, res) => {
     ...(Array.isArray(passageImages) ? passageImages : []).map(img => ({ img, kind: '제시문·논제' })),
     ...(Array.isArray(guideImages) ? guideImages : []).map(img => ({ img, kind: '해설·채점기준' }))
   ].filter(x => x.img && typeof x.img.dataUrl === 'string' && x.img.dataUrl.includes(',')).slice(0, 12);
-  const safeNote = String(note || '').slice(0, 2000);
+  // v305: 사진 없이 제시문·논제 글만 붙여 넣어도 AI가 정리(예전엔 브라우저의 단순 낱말 세기 요약이라 아쉬웠음)
+  const safeNote = String(note || '').slice(0, 14000);
+  if (!imgs.length && safeNote.trim().length < 20) return res.json({ ok: false, reason: '제시문·논제 사진을 넣거나 글을 붙여 넣어 주세요.' });
   const h = crypto.createHash('sha256').update(REFLECT_PROMPT_VER + '\u0000' + safeNote);
   imgs.forEach(x => h.update('\u0000' + x.kind + '\u0000' + x.img.dataUrl.split(',')[1]));
   const cacheKey = h.digest('hex');
@@ -7676,9 +7678,12 @@ app.post('/api/reflect-photos', async (req, res) => {
   try {
     const parts = [{
       text: `당신은 대한민국 최상위권 대입 인문논술 전문 선생님 보조입니다.
-첨부 이미지는 순서대로 각각 [제시문·논제] 또는 [해설·채점기준] 표시가 앞에 붙어 있습니다. 선생님 메모: "${safeNote}"
+${imgs.length ? `첨부 이미지는 순서대로 각각 [제시문·논제] 또는 [해설·채점기준] 표시가 앞에 붙어 있습니다. 선생님 메모: "${safeNote}"` : `사진은 없고, 선생님이 붙여 넣은 제시문·논제(또는 해설) 글이 아래 [붙여 넣은 글]에 있습니다. [판독 원문]에는 이 글을 그대로 옮기고, 이미지 표시 대신 [붙여 넣은 글]이라고 붙이세요.
 
-먼저 이미지의 글을 정확히 옮겨 적고, 그다음 수업·첨삭용으로 정리하세요. 반드시 아래 두 제목을 그대로 쓰고 이 순서로 출력하세요.
+[붙여 넣은 글]
+${safeNote}`}
+
+먼저 글을 정확히 옮겨 적고, 그다음 수업·첨삭용으로 정리하세요. 반드시 아래 두 제목을 그대로 쓰고 이 순서로 출력하세요.
 
 [판독 원문]
 - 이미지 속 글을 한 글자도 바꾸지 말고 그대로 옮겨 적습니다. 요약·의역 금지. (가)(나) 표시, 문제 번호, 각주, 표·그래프의 수치, 밑줄 표시를 빠짐없이 적습니다.
@@ -7692,17 +7697,25 @@ app.post('/api/reflect-photos', async (req, res) => {
 - 제시문과 논제를 관통하는 주요 개념어 8~12개 (쉼표로 구분)
 
 [제시문별 상세 요약]
-- (가), (나), (다) 등 각 제시문마다 중심 주장, 논거(사례·실험·이론·수치), 전제와 결론을 3~5문장으로 씁니다.
+- (가), (나), (다) 등 각 제시문마다 [중심 주장] 한 문장, [근거] 제시문이 실제로 든 사례·실험·이론·수치, [결론·함의]를 나눠 씁니다. 사례나 인용된 남의 말을 제시문의 주장으로 착각하지 마세요(글쓴이가 비판하려고 소개한 견해는 "글쓴이가 비판하는 견해"라고 밝힘).
+- 제시문에 없는 배경지식·평가·예시를 덧붙이지 마세요. 요약은 제시문이 말한 것만, 제시문이 쓴 개념어 그대로 씁니다. 수치·고유명사는 원문과 똑같이 씁니다.
+- 핵심 개념어가 제시문 안에서 어떤 뜻으로 쓰였는지(정의·구분)가 있으면 함께 적습니다.
 - 각 제시문에서 논제 풀이에 꼭 쓰이는 핵심 문장 1~2개를 원문 그대로 "따옴표"로 인용합니다.
+- 논제가 특정 제시문을 기준(관점)으로 삼으라고 하면, 그 제시문 요약 끝에 "이 논제에서 쓰일 곳: ~"을 한 줄 덧붙입니다.
 
 [제시문 간 관계 및 대립·연결 구도]
 - 공통점·차이점, 대립 축, 한 제시문이 다른 제시문을 설명·비판·보완하는 방식을 구조적으로 정리합니다.
 
 [질문(논제) 요구사항 및 작성 조건]
-- 문항별([문제 1], [문제 2] 등) 요구 행위(요약, 비교·대조, 비판·평가, 적용 등), 글자 수, 배점, 세부 조건을 빠짐없이 정리합니다.
+- 문항마다 먼저 논제 문장을 원문 그대로 "따옴표"로 옮긴 뒤 분석합니다. 논제에 없는 요구를 지어내지 마세요.
+- 요구 행위는 논제의 서술어로 판단합니다: 요약하시오(제시문 내용만 압축, 자기 의견 금지) / 설명하시오(제시문 개념·논리로 풀이) / 비교·대조하시오(같은 기준을 세워 공통점·차이점) / 분석하시오 / 적용하시오(한 제시문의 원리로 다른 자료를 해석) / 평가·비판하시오(정해진 관점이나 기준으로 타당성·한계 판단) / 논하시오 / 견해를 밝히시오.
+- "논하시오"는 제시문의 논지와 개념을 근거로 논제가 묻는 쟁점을 논리적으로 따져 서술하라는 뜻입니다. 논제에 '자신의 견해(생각·입장)를 밝히시오/제시하시오'처럼 직접 쓰여 있지 않으면 "자기 생각을 쓰는 문제"로 분석하지 마세요. 이때 답안의 중심은 제시문 논리이고, 제시문 밖 개인 경험·배경지식 위주로 쓰면 감점 위험이 있다고 적습니다. "(가)의 관점에서 (나)를 논하시오"는 (가)의 논리로 (나)를 설명·평가하라는 뜻입니다.
+- 논제가 자신의 견해를 명시적으로 요구할 때만 "자기 견해 제시"를 요구 행위에 넣고, 그때도 제시문을 근거로 써야 한다는 조건을 적습니다.
+- 한 문항에 요구 행위가 둘 이상이면(예: "비교하고, 평가하시오") 순서대로 모두 적습니다. 제시문 활용 범위("(가)~(다)를 모두 활용", "(나)를 근거로"), 글자 수, 배점, 세부 조건을 빠짐없이 정리합니다.
+- 논제 문장이 사진에서 잘 안 읽혀 요구 행위를 확정할 수 없으면 추측하지 말고 "논제 원문 확인 필요"라고 씁니다.
 
 [논제별 답안 구성안]
-- 문항마다 문단 순서대로 무엇을 쓰면 되는지 3~5단계 개요로 씁니다(완성 답안은 쓰지 않음).
+- 문항마다 문단 순서대로 무엇을 쓰면 되는지 3~5단계 개요로 씁니다(완성 답안은 쓰지 않음). 개요는 위에서 정리한 요구 행위와 순서를 그대로 따르고, 각 단계에 쓸 제시문을 (가)(나)처럼 밝힙니다.
 
 [해설 및 채점기준 핵심 포인트]
 - 해설·채점기준 이미지가 있으면: 모범 답안의 논리 전개, 반드시 들어가야 할 논점, 감점 주의사항.
@@ -7722,10 +7735,68 @@ app.post('/api/reflect-photos', async (req, res) => {
     }, 'vision');
     if (result.text) {
       const summary = splitReflectOutput(result.text);
-      if (imgs.length > 0) reflectCacheSave(cacheKey, summary, result.model).catch(() => {});
+      reflectCacheSave(cacheKey, summary, result.model).catch(() => {});
       return res.json({ ok: true, summary, model: result.model });
     }
     res.json({ ok: false, reason: result.error || 'AI 모델 응답 실패' });
+  } catch (e) {
+    res.json({ ok: false, reason: e.message || '서버 처리 오류' });
+  }
+});
+
+// v305: 학생 글·선생님 첨삭 칸에도 사진으로 글자 읽어 넣기(사용자 요청 12-30 "제시문 확인하는 것처럼 ocr 등의 기능을 넣어서, 사진만으로도 학생이 쓴 글이나 문제 텍스트 인식도 되게")
+// 같은 사진은 저장해 둔 결과를 다시 씀(메모리에 최근 80개). 로그인·AI 하루 한도·요청 수 제한은 다른 AI 기능과 같음.
+const OCR_TEXT_CACHE = new Map();
+const OCR_TEXT_PROMPTS = {
+  essay: `첨부 사진은 학생이 쓴 대입 논술 답안입니다(손글씨, 원고지, 인쇄물, 화면 캡처 모두 가능). 학생이 쓴 글만 한 글자도 바꾸지 말고 그대로 옮겨 적으세요.
+- 맞춤법·띄어쓰기·비문이 틀려도 고치지 마세요. 채점할 글이라 틀린 그대로 있어야 합니다.
+- 원고지 칸과 줄은 무시하고 문장을 이어 씁니다. 줄 끝에서 끊긴 단어는 이어 씁니다. 새 문단(들여쓰기)이 시작되는 곳에서만 줄을 바꿉니다.
+- 학생이 두 줄로 긋거나 지운 글은 빼고, 고쳐 쓴 글을 넣습니다. 선생님이 빨간펜 등으로 덧쓴 첨삭·밑줄·기호·점수는 옮기지 마세요.
+- 문제 번호나 답안 시작 표시([문제 1] 등)가 있으면 그대로 적습니다. 이름·수험번호 칸은 옮기지 마세요.
+- 흐리거나 기울거나 어두워도 끝까지 읽습니다. 앞뒤 문맥상 하나로 분명하면 그 글자로 적고, 확실하지 않은 글자는 [?], 읽을 수 없는 줄은 [?줄]로 표시합니다.
+- 사진이 여러 장이면 순서대로 이어 붙입니다. 설명·제목·인사말 없이 옮긴 글만 출력하세요.`,
+  feedback: `첨부 사진은 선생님이 학생 논술 답안에 한 첨삭입니다(답안 위 손글씨 첨삭, 따로 쓴 첨삭지, 첨삭 문서 캡처 모두 가능). 선생님이 쓴 첨삭 내용만 옮겨 적으세요.
+- 학생 글 위나 옆에 쓴 코멘트는 그 코멘트가 가리키는 학생 글 구절을 앞에 적고 한 줄씩 씁니다. 형식: "학생 글 구절" → 첨삭 내용
+- 밑줄·동그라미·물음표만 있고 글이 없으면: "학생 글 구절" → (표시만 있음: 밑줄) 처럼 씁니다.
+- 선생님이 고쳐 쓴 표현이 있으면 → 고쳐 쓰기: ~ 로 적습니다.
+- 맨 아래나 따로 쓴 총평·점수·등급은 마지막 줄에 [총평] 뒤에 그대로 적습니다.
+- 첨삭 글자는 고치지 말고 그대로 옮깁니다. 확실하지 않은 글자는 [?]로 표시합니다. 학생 글 자체는 코멘트가 가리키는 구절 말고는 옮기지 마세요.
+- 설명·제목·인사말 없이 옮긴 첨삭만 출력하세요.`,
+  problem: `첨부 사진은 대입 논술 문제지(제시문과 논제)입니다. 사진 속 글을 한 글자도 바꾸지 말고 그대로 옮겨 적으세요. (가)(나) 표시, 문제 번호, 글자 수 조건, 각주, 표·그래프 수치를 빠짐없이 적고, 쪽 번호·머리말·워터마크는 뺍니다. 확실하지 않은 글자는 [?]로 표시합니다. 설명 없이 옮긴 글만 출력하세요.`
+};
+app.post('/api/ocr-text', async (req, res) => {
+  if (!requireAuth(req, res)) return;
+  if (!aiQuotaOk(req, res)) return;
+  const apiKey = (process.env.GEMINI_API_KEY || '').trim();
+  const { images = [], kind = 'essay' } = req.body || {};
+  const k = Object.prototype.hasOwnProperty.call(OCR_TEXT_PROMPTS, kind) ? kind : 'essay';
+  const imgs = (Array.isArray(images) ? images : []).filter(x => x && typeof x.dataUrl === 'string' && /^data:image\/[a-z+.-]+;base64,/i.test(x.dataUrl)).slice(0, 8);
+  if (!imgs.length) return res.json({ ok: false, reason: '사진을 골라 주세요.' });
+  const h = crypto.createHash('sha256').update('ocr1\u0000' + k);
+  imgs.forEach(x => h.update('\u0000' + x.dataUrl.split(',')[1]));
+  const ck = h.digest('hex');
+  const hit = OCR_TEXT_CACHE.get(ck);
+  if (hit) return res.json({ ok: true, text: hit.text, model: hit.model, cached: true });
+  if (!checkRateLimit(`ocrtext::${getClientIp(req)}`, 20, 5 * 60 * 1000)) {
+    return res.status(429).json({ ok: false, reason: '요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.' });
+  }
+  if (!apiKey) return res.json({ ok: false, reason: 'Render Environment Variables에 GEMINI_API_KEY가 설정되지 않았습니다.' });
+  try {
+    const parts = [{ text: OCR_TEXT_PROMPTS[k] }];
+    imgs.forEach((x, i) => {
+      parts.push({ text: `[사진 ${i + 1}]` });
+      parts.push({ inline_data: { mime_type: /^image\/(png|jpeg|webp)$/i.test(x.mimeType || '') ? x.mimeType : 'image/jpeg', data: x.dataUrl.split(',')[1] } });
+    });
+    const result = await callGeminiWithFallback(apiKey, {
+      contents: [{ parts }],
+      generationConfig: { temperature: 0.05, maxOutputTokens: 8192 },
+      _preferFast: true, _liteFirst: true, _fastThinking: true, _thinkBudget: 0, _reqTimeoutMs: 60000, _budgetMs: 95000, _maxTries: 2
+    }, 'vision');
+    const text = String(result.text || '').replace(/^```[a-z]*\s*|\s*```$/g, '').replace(/^\s*\[사진 \d+\]\s*$/gm, '').trim();
+    if (!text) return res.json({ ok: false, reason: result.error || 'AI 모델 응답 실패' });
+    if (OCR_TEXT_CACHE.size >= 80) OCR_TEXT_CACHE.delete(OCR_TEXT_CACHE.keys().next().value);
+    OCR_TEXT_CACHE.set(ck, { text, model: result.model });
+    res.json({ ok: true, text, model: result.model });
   } catch (e) {
     res.json({ ok: false, reason: e.message || '서버 처리 오류' });
   }
@@ -7749,7 +7820,7 @@ app.post('/api/analyze-essay', async (req, res) => {
   const { studentText = '', feedbackText = '', promptSummary = '' } = req.body || {};
   if (!apiKey) return res.json({ ok: false, reason: 'NO_API_KEY' });
   // v264: 같은 글·첨삭은 저장해 둔 결과를 바로 돌려줌(API 0회, 사용자 요청 12-29 "api 사용량은 적되, 빠르게")
-  const essayKey = crypto.createHash('sha1').update(JSON.stringify(['essay-v287', String(studentText), String(feedbackText), String(promptSummary)])).digest('hex');
+  const essayKey = crypto.createHash('sha1').update(JSON.stringify(['essay-v305', String(studentText), String(feedbackText), String(promptSummary)])).digest('hex');
   const cachedEssay = ESSAY_ANALYSIS_CACHE.get(essayKey);
   if (cachedEssay && Date.now() - cachedEssay.at < 24 * 3600 * 1000) return res.json({ ok: true, result: cachedEssay.result, cached: true });
   // v270: 사진에서 읽은 원문(판독 원문)도 함께 보내 학생 글이 제시문·문제와 맞는지 확인(사용자 요청 12-29)
@@ -7762,6 +7833,7 @@ app.post('/api/analyze-essay', async (req, res) => {
 
 [분석 지침]
 1. [반영된 제시문·논제 요약]이 있을 경우, 그 안에 정리된 제시문 핵심 논지, 논제 요구사항(요약·비교·비판 등), 채점기준을 기준으로 학생 글이 어떤 포인트를 잘 짚었는지(strengths)와 어떤 조건/논점을 놓쳤거나 어긋났는지(weaknesses)를 반드시 직접 연결해 구체적으로 작성하세요.
+1-1. 논제가 요구하는 행위는 논제 문장의 서술어로 판단하세요. "논하시오"는 제시문의 논지·개념을 근거로 쟁점을 논리적으로 따지라는 뜻이고, 논제에 '자신의 견해(생각·입장)를 밝히시오'가 직접 쓰여 있지 않으면 학생에게 개인 의견이 없다고 약점으로 잡지 마세요. 오히려 제시문 근거 없이 개인 경험·배경지식·감상으로 채운 부분이 있으면 그것을 약점으로 짚으세요. "요약하시오"인데 자기 평가를 섞었으면 약점입니다. 요약에 논제 해석이 잘못돼 있다고 보이면 요약보다 논제 원문을 따르세요.
 2. tags(약점 유형 태그, 2~4개) 작성 규칙:
    - 제시문이나 학생 글의 소재·주제어(예: '플랫폼 노동자', '노동자성 인정', '인공지능', '자유주의' 등 본문 내용 명사)는 **절대** 넣지 마세요.
    - '논리 전개', '글쓰기 부족', '전반적 미흡' 같은 **포괄적·추상적 표현도 금지**합니다.
