@@ -1,17 +1,23 @@
       // v296: 모집요강 탭(사용자 요청 2026-12-30 "기출 아래에 모집요강 탭 … 년도는 안 정해도 돼, 그냥 대학만 선택하면 돼")
       // 대학을 고르면 서버가 가장 최근 수시 모집요강 PDF를 찾아 주고, 기출과 같은 보기 화면으로 띄움(쪽이 많아 15쪽씩 나눠 그림).
-      (function setupGuideTab() {
+      function setupGuideTab() {
         const sel = document.getElementById('guideUnivSelect');
         const area = document.getElementById('guideResultArea');
-        if (!sel || !area || typeof EXAM_UNIV_DATA === 'undefined') return;
-        const opt = u => `<option value="${u.id}">${escapeHtml(u.name)}</option>`;
-        sel.innerHTML = '<option value="">대학을 골라 주세요</option>'
-          + `<optgroup label="주요 13개 대학">${EXAM_UNIV_DATA.filter(u => u.group !== 'more').map(opt).join('')}</optgroup>`
-          + `<optgroup label="더 많은 대학">${EXAM_UNIV_DATA.filter(u => u.group === 'more').map(opt).join('')}</optgroup>`;
+        if (!sel || !area) return;
+        // 대학 목록은 논술 기출 탭의 목록을 그대로 씀(그 목록이 채워진 뒤에 복사)
+        const fillUnivs = () => {
+          const src = document.getElementById('examUnivSelect');
+          if (!src || !src.options.length || sel.options.length > 1) return;
+          sel.innerHTML = '<option value="">대학을 골라 주세요</option>' + src.innerHTML;
+          sel.value = '';
+        };
+        fillUnivs();
+        document.addEventListener('click', (e) => { if (e.target.closest && e.target.closest('[data-tab="guides"]')) setTimeout(fillUnivs, 0); });
         let run = 0;
         async function showGuide() {
           const id = sel.value;
-          const u = EXAM_UNIV_DATA.find(x => x.id === id);
+          const o = sel.options[sel.selectedIndex];
+          const u = id && o ? { id, name: o.textContent.trim() } : null;
           if (!u) { area.innerHTML = ''; return; }
           const my = ++run;
           area.innerHTML = `<div class="bg-white rounded-2xl border border-slate-200 p-6 text-center text-sm font-semibold text-slate-500">${escapeHtml(u.name)} 모집요강을 찾는 중...</div>`;
@@ -63,4 +69,5 @@
           const b = e.target.closest('.guide-open-btn');
           if (b) handlePdfLinkClick(e, b.dataset.url, b.dataset.doc);
         });
-      })();
+      }
+      if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', setupGuideTab); else setupGuideTab();
