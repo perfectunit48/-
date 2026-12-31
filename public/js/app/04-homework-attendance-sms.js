@@ -120,7 +120,23 @@
       safeIcons();
     }
 
+    // v324: 사용자 요청 "문자부분 퀄리티 올려주고". 과목에 맞는 수업 내용 문장, 학부모용으로 짧게 다듬은 장단점, 없는 내용은 지어내지 않음
     const DEFAULT_CUSTOM_SMS_FORMAT =
+`안녕하세요, {학생이름} 학생 학부모님. 담당 선생님입니다.
+
+{수업내용}
+
+[잘한 점]
+{강점}
+
+[보완할 점]
+{약점}
+
+{다음계획}
+
+궁금하신 점은 편하게 말씀해 주세요. 감사합니다.`;
+    // 예전 기본 양식(그대로 저장된 경우 새 양식으로 바꿔 씀)
+    const OLD_DEFAULT_SMS_FORMAT =
 `안녕하세요 어머님, {학생이름} 학생 담당 과외 선생님입니다.
 
 오늘 수업에서는 '{최근글제목}' 글쓰기 첨삭을 진행했습니다.
@@ -132,6 +148,35 @@
 {약점}
 
 다음 수업에서는 '{다음진도}' 진도를 나갈 예정입니다. 감사합니다!`;
+
+    // 분석 결과 한 항목(인용 + 이유 → 고쳐 쓰기)을 학부모가 읽기 좋은 한 줄로 줄임
+    function smParentPoint(x) {
+      let t = (typeof smTidyMath === 'function' ? smTidyMath(String(x || '')) : String(x || ''));
+      t = t.replace(/^\s*\(직접 판단\)\s*/, '');
+      t = t.split(/\s*(?:→\s*)?(?:고쳐 쓰기|더 살리기)\s*:/)[0];
+      const quoteOnly = (t.match(/^\s*"([^"\n]{2,200})"/) || [])[1] || '';
+      t = t.replace(/^\s*"[^"\n]{2,200}"\s*[:：-]?\s*/, '');
+      t = t.replace(/\s+/g, ' ').trim() || quoteOnly.trim();
+      const first = (t.match(/^.+?[.!?](?=\s|$)/) || [t])[0].trim();
+      const two = (t.match(/^.+?[.!?](?=\s|$)\s*.+?[.!?](?=\s|$)/) || [t])[0].trim();
+      t = first.length >= 22 ? first : two;
+      if (t.length > 70) {
+        const cut = t.slice(0, 70);
+        const sp = cut.lastIndexOf(' ');
+        t = (sp > 40 ? cut.slice(0, sp) : cut).replace(/[,·\s]+$/, '') + ' 등';
+      }
+      return t;
+    }
+    function smParentList(arr) {
+      const seen = new Set();
+      return (Array.isArray(arr) ? arr : []).map(smParentPoint).filter(t => {
+        if (!t || seen.has(t)) return false; seen.add(t); return true;
+      }).slice(0, 3);
+    }
+    function smJosa(word, pair) {
+      if (typeof korJosa === 'function') return korJosa(word, pair);
+      return pair.split('/')[0];
+    }
 
     function buildNarrativeGrowthText(stu) {
       const essays = stu.essays || [];
@@ -252,26 +297,71 @@
       const korScores = stu && Array.isArray(stu.koreanScores) ? stu.koreanScores : [];
       const latestKor = korScores.length ? korScores[korScores.length - 1] : null;
 
-      const sList = isKorStu
-        ? (latestKor && latestKor.strengths && latestKor.strengths.length ? latestKor.strengths : ['지문 핵심 구조 파악'])
+      const sList = smParentList(isKorStu
+        ? (latestKor && latestKor.strengths)
         : ((currentAnalysisDraft && currentAnalysisDraft.strengths && currentAnalysisDraft.strengths.length)
           ? currentAnalysisDraft.strengths
-          : (latestEssay && latestEssay.strengths && latestEssay.strengths.length ? latestEssay.strengths : ['주제 파악과 기본 문장 구성']));
-      const wList = isKorStu
-        ? (latestKor && latestKor.weaknesses && latestKor.weaknesses.length ? latestKor.weaknesses : ['오답 선지 근거 확인'])
+          : (latestEssay && latestEssay.strengths)));
+      const wList = smParentList(isKorStu
+        ? (latestKor && latestKor.weaknesses)
         : ((currentAnalysisDraft && currentAnalysisDraft.weaknesses && currentAnalysisDraft.weaknesses.length)
           ? currentAnalysisDraft.weaknesses
-          : (latestEssay && latestEssay.weaknesses && latestEssay.weaknesses.length ? latestEssay.weaknesses : ['구체적 근거 보완']));
+          : (latestEssay && latestEssay.weaknesses)));
 
+      const stuName = stu ? stu.name : '학생';
+      const essayTitle = (currentAnalysisDraft && (draftTitle || currentAnalysisDraft.title))
+        ? (draftTitle || currentAnalysisDraft.title)
+        : (latestEssay ? latestEssay.title : '');
+      const recentTitle = isKorStu
+        ? (latestKor ? String(latestKor.title || '국어 모의고사') : '국어 수업')
+        : (essayTitle || (stu ? (stu.subject || '인문논술') : '인문논술'));
+      const has = (v) => v !== '' && v !== null && v !== undefined && !isNaN(Number(v));
+      let lessonStr = '오늘 수업 내용을 정리해 보내드립니다.';
+      if (isKorStu && latestKor) {
+        const u = latestKor.inputMode === 'count' ? '개' : '점';
+        const prevKor = korScores.length > 1 ? korScores[korScores.length - 2] : null;
+        const parts = [];
+        if (has(latestKor.total)) {
+          const sub = [has(latestKor.common) ? `공통 ${latestKor.common}${u}` : '', has(latestKor.elective) ? `선택 ${latestKor.elective}${u}` : ''].filter(Boolean).join(' · ');
+          parts.push(`${latestKor.inputMode === 'count' ? '맞힌 개수' : '원점수'} ${latestKor.total}${u}${sub ? `(${sub})` : ''}`);
+        }
+        if (has(latestKor.pct) && Number(latestKor.pct) > 0) parts.push(`백분위 ${latestKor.pct}%`);
+        let line = `'${recentTitle}' 결과를 함께 살펴봤습니다.`;
+        if (parts.length) {
+          line += ` 점수는 ${parts.join(', ')}`;
+          if (prevKor && has(prevKor.total) && has(latestKor.total)) {
+            const d = Number(latestKor.total) - Number(prevKor.total);
+            line += d > 0 ? `로 직전 시험보다 ${d}${u} 올랐습니다.` : (d < 0 ? `로 직전 시험보다 ${-d}${u} 내려갔습니다.` : `로 직전 시험과 같습니다.`);
+          } else {
+            line += '입니다.';
+          }
+        }
+        const area = [];
+        if (latestKor.readTot > 0 && has(latestKor.readHit)) area.push(`독서 ${latestKor.readHit}/${latestKor.readTot}`);
+        if (latestKor.litTot > 0 && has(latestKor.litHit)) area.push(`문학 ${latestKor.litHit}/${latestKor.litTot}`);
+        if (latestKor.selTot > 0 && has(latestKor.selHit)) area.push(`선택 ${latestKor.selHit}/${latestKor.selTot}`);
+        if (area.length) line += `\n영역별 정답: ${area.join(', ')}`;
+        // 강점·약점 태그가 없으면 영역별 정답률로만 사실대로 적음
+        const rates = [['독서', latestKor.readHit, latestKor.readTot], ['문학', latestKor.litHit, latestKor.litTot], ['선택', latestKor.selHit, latestKor.selTot]]
+          .filter(r => r[2] > 0 && has(r[1])).map(r => ({ n: r[0], h: Number(r[1]), t: Number(r[2]), q: Number(r[1]) / Number(r[2]) }));
+        if (rates.length >= 2) {
+          const sorted = [...rates].sort((x, y) => y.q - x.q);
+          const hi = sorted[0], lo = sorted[sorted.length - 1];
+          if (hi.q > lo.q) {
+            if (!sList.length) sList.push(`${hi.n} 영역 정답률이 가장 높음(${hi.h}/${hi.t})`);
+            if (!wList.length) wList.push(`${lo.n} 영역 정답률이 상대적으로 낮음(${lo.h}/${lo.t})`);
+          }
+        }
+        lessonStr = line;
+      } else if (!isKorStu && essayTitle) {
+        lessonStr = `오늘은 '${essayTitle}' 글을 함께 첨삭했습니다.`;
+      }
       const sText = sList.map(x => `• ${x}`).join('\n');
       const wText = wList.map(x => `• ${x}`).join('\n');
-      const stuName = stu ? stu.name : '학생';
-      const recentTitle = isKorStu
-        ? (latestKor ? `${latestKor.title} (${latestKor.total}점)` : '국어 모의고사 및 독해 수업')
-        : ((currentAnalysisDraft && (draftTitle || currentAnalysisDraft.title))
-          ? (draftTitle || currentAnalysisDraft.title)
-          : (latestEssay ? latestEssay.title : (stu ? (stu.subject || '인문논술') : '인문논술')));
-      const nextTitle = nextProgress ? nextProgress.title : '다음 심화 단원';
+      const nextTitle = nextProgress ? nextProgress.title : '';
+      const planStr = nextTitle
+        ? `다음 수업에서는 '${nextTitle}'${smJosa(nextTitle, '을/를')} 진행할 예정입니다.`
+        : (wList.length ? '다음 수업에서는 오늘 보완할 점을 중심으로 이어서 연습하겠습니다.' : '다음 수업도 오늘 내용을 바탕으로 이어 가겠습니다.');
       const attStr = latestAtt ? `${latestAtt.date} ${latestAtt.status}` : '출석';
       const growthStr = stu ? (isKorStu ? buildKoreanGrowthText(stu) : buildNarrativeGrowthText(stu)) : '꾸준한 학습을 통해 실력을 높여가고 있습니다.';
 
@@ -280,11 +370,18 @@
       const latestHw = hwItems.length ? hwItems[hwItems.length - 1] : null;
       const hwSt = latestHw ? (latestHw.status || latestHw.hwStatus || '미완료') : '';
       const hwStr = latestHw
-        ? `최근 과제 '${latestHw.title}' → ${hwSt}${latestHw.feedback ? ' (' + latestHw.feedback + ')' : (latestHw.note ? ' (' + latestHw.note + ')' : '')}`
+        ? `'${latestHw.title}' ${hwSt}${latestHw.feedback ? ' (' + latestHw.feedback + ')' : (latestHw.note ? ' (' + latestHw.note + ')' : '')}`
         : '과제 특이사항 없음';
 
-      let outMsg = (formatStr || DEFAULT_CUSTOM_SMS_FORMAT)
+      let fmtUse = (!formatStr || String(formatStr).trim() === OLD_DEFAULT_SMS_FORMAT.trim()) ? DEFAULT_CUSTOM_SMS_FORMAT : String(formatStr);
+      // 예전 양식 문장(국어 학생에게도 '글쓰기 첨삭'이라 나오던 것)은 과목에 맞는 문장으로
+      fmtUse = fmtUse.replace("오늘 수업에서는 '{최근글제목}' 글쓰기 첨삭을 진행했습니다.", '{수업내용}')
+        .replace("다음 수업에서는 '{다음진도}' 진도를 나갈 예정입니다.", '{다음계획}');
+      formatStr = fmtUse;
+      let outMsg = fmtUse
         .replace(/\{학생이름\}/g, stuName)
+        .replace(/\{수업내용\}/g, lessonStr)
+        .replace(/\{다음계획\}/g, planStr)
         .replace(/\{최근글제목\}/g, recentTitle)
         .replace(/\{강점\}/g, sText)
         .replace(/\{약점\}/g, wText)
@@ -293,9 +390,17 @@
         .replace(/\{과제현황\}/g, hwStr)
         .replace(/\{성장요약\}/g, growthStr);
       if (latestHw && !/\{과제현황\}/.test(formatStr || '') && !outMsg.includes(hwStr)) {
-        outMsg += `\n[과제 확인] ${hwStr}`;
+        outMsg = outMsg.replace(/\n*(궁금하신 점은[^\n]*|감사합니다[^\n]*)\s*$/, (m, last) => `\n\n[과제 확인]\n${hwStr}\n\n${last}`);
+        if (!outMsg.includes(hwStr)) outMsg += `\n\n[과제 확인]\n${hwStr}`;
       }
-      return outMsg;
+      // 내용이 없는 [제목] 칸은 지우고, 빈 줄은 한 줄로
+      const lines = outMsg.split('\n');
+      const kept = lines.filter((ln, i) => {
+        if (!/^\s*\[[^\]\n]{1,12}\]\s*$/.test(ln)) return true;
+        const next = lines[i + 1];
+        return next !== undefined && next.trim() !== '' && !/^\s*\[[^\]\n]{1,12}\]\s*$/.test(next);
+      });
+      return kept.join('\n').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
     }
 
     function updateSmsLinkAndCount() {
@@ -305,7 +410,7 @@
 
     function renderSmsTab() {
       const stu = getActiveStudent();
-      const fmt = state.customSmsFormat || DEFAULT_CUSTOM_SMS_FORMAT;
+      const fmt = (!state.customSmsFormat || String(state.customSmsFormat).trim() === OLD_DEFAULT_SMS_FORMAT.trim()) ? DEFAULT_CUSTOM_SMS_FORMAT : state.customSmsFormat;
       document.getElementById('customSmsFormatInput').value = fmt;
       if (!stu) {
         document.getElementById('smsPhoneInput').value = '';
