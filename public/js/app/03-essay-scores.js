@@ -1,3 +1,34 @@
+    // v319: AI 글에 섞여 나오는 수식 표기($\rightarrow$ 같은 글자)를 보통 기호로 바꾸고, 요약·분석을 문단과 줄로 나눠 보기 쉽게 함(사용자 요청 12-31 "엔터키같이 문단 나누거나 줄바꿈으로 보기 쉽게, $RIGHTARROW$ 이런 건 없애줘")
+    function smTidyMath(t) {
+      return String(t == null ? '' : t)
+        .replace(/\$+\s*\\*\s*(?:long)?leftrightarrow\s*\$+/gi, '↔').replace(/\\+(?:long)?leftrightarrow/gi, '↔')
+        .replace(/\$+\s*\\*\s*(?:long)?(?:rightarrow|to)\s*\$+/gi, '→').replace(/\\+(?:long)?rightarrow|\\+to\b/gi, '→')
+        .replace(/\$+\s*\\*\s*(?:long)?leftarrow\s*\$+/gi, '←').replace(/\\+(?:long)?leftarrow/gi, '←')
+        .replace(/\$+\s*(?:\\+)?(?:right|left)?arrow\s*\$+/gi, '→')
+        .replace(/\\+times/g, '×').replace(/\\+cdot/g, '·').replace(/\\+(?:neq|ne)\b/g, '≠').replace(/\\+leq?\b/g, '≤').replace(/\\+geq?\b/g, '≥')
+        .replace(/\\+(?:text|mathrm|textbf)\{([^{}]*)\}/g, '$1')
+        .replace(/\$\$?([^$\n]{1,60})\$\$?/g, '$1')
+        .replace(/\*\*([^*\n]+)\*\*/g, '$1')
+        .replace(/[ \t]+$/gm, '');
+    }
+    function smTidySummary(t) {
+      let x = smTidyMath(t).replace(/\r/g, '');
+      // 큰 제목([핵심 개념어] 등)은 앞에 빈 줄을 두고 제목만 한 줄로
+      x = x.replace(/[ \t]*(\[(?:핵심 개념어|제시문별 상세 요약|제시문 간[^\]\n]*|질문\(논제\)[^\]\n]*|논제별[^\]\n]*|해설 및[^\]\n]*|판독한 원문[^\]\n]*|판독 원문|정리|제시문·논제 \d+|해설·채점기준 \d+|붙여 넣은 글)\])[ \t]*/g, '\n\n$1\n');
+      // 제시문 (가)(나)…마다 문단을 나누고, 개요·분석·요약문은 각각 새 줄
+      x = x.replace(/[ \t]*(?:^|\n|[ \t])-?[ \t]*(\([가-하]\))[ \t]*(?=\n?[ \t]*1\)[ \t]*개요)/g, '\n\n$1');
+      x = x.replace(/[ \t]*(\d\)[ \t]*(?:개요|분석|요약문)[^\n·]{0,12}?)[ \t]*(?=·|\n|[가-힣(])/g, '\n$1\n');
+      // · 주장, · 근거 ① 같은 항목은 한 줄에 하나씩
+      x = x.replace(/[ \t]+(·[ \t])/g, '\n$1');
+      x = x.replace(/[ \t]+(-[ \t](?=[(가-힣\[]))/g, '\n$1');
+      return x.replace(/\n[ \t]+\n/g, '\n\n').replace(/\n{3,}/g, '\n\n').trim();
+    }
+    // 강점·약점 한 항목: 인용 줄 / 이유 / 고쳐 쓰기를 줄로 나누고, 항목 사이에는 빈 줄
+    function smFmtPoint(s) {
+      return smTidyMath(s).replace(/[ \t]*→[ \t]*(고쳐 쓰기|더 살리기):[ \t]*/g, '\n$1: ')
+        .replace(/^((?:\(직접 판단\)\s*)?"[^"\n]{4,200}"):[ \t]*/, '$1\n').trim();
+    }
+    function smFmtPoints(arr) { return (Array.isArray(arr) ? arr : []).map(x => `• ${smFmtPoint(x)}`).join('\n\n'); }
     function escapeHtml(str) {
       return String(str || '')
         .replace(/&/g, '&amp;')
@@ -109,9 +140,9 @@
       };
 
       document.getElementById('resultEssayTitle').textContent = title;
-      document.getElementById('resultStrengthsText').value = result.strengths.map(s => `• ${s}`).join('\n');
-      document.getElementById('resultWeaknessesText').value = result.weaknesses.map(w => `• ${w}`).join('\n');
-      document.getElementById('resultActionPlanText').value = result.actionPlan;
+      document.getElementById('resultStrengthsText').value = smFmtPoints(result.strengths);
+      document.getElementById('resultWeaknessesText').value = smFmtPoints(result.weaknesses);
+      document.getElementById('resultActionPlanText').value = smTidyMath(result.actionPlan).replace(/([.다요])[ \t]+(?=[가-힣A-Za-z(])/g, '$1\n');
       // v283: 장단점이 길어져 다섯 줄 칸에서 잘려 보이지 않게 내용 길이만큼 칸을 늘림
       setTimeout(() => ['resultStrengthsText', 'resultWeaknessesText', 'resultActionPlanText'].forEach(id => { const ta = document.getElementById(id); if (!ta || !ta.offsetParent) return; ta.style.height = 'auto'; const h = ta.scrollHeight; if (h > 40) ta.style.height = Math.min(h + 4, 900) + 'px'; else ta.style.height = ''; }), 60);
       { // v270: 제시문과 맞는지 확인
@@ -120,7 +151,7 @@
         if (fb && fl) {
           fb.classList.toggle('hidden', !fcs.length);
           const cls = (v) => v === '맞음' ? 'bg-emerald-100 text-emerald-800' : v === '틀림' ? 'bg-rose-100 text-rose-800' : 'bg-slate-200 text-slate-700';
-          fl.innerHTML = fcs.map(f => `<div class="flex items-start gap-2 rounded-lg bg-white/80 p-2"><span class="shrink-0 px-2 py-0.5 rounded-md text-[11px] font-bold ${cls(f.verdict)}">${escapeHtml(f.verdict || '확인 불가')}</span><div class="min-w-0 text-xs text-slate-700 leading-relaxed"><div class="font-semibold text-slate-900">"${escapeHtml(f.quote || '')}"</div><div>${escapeHtml(f.reason || '')}</div></div></div>`).join('');
+          fl.innerHTML = fcs.map(f => `<div class="flex items-start gap-2 rounded-lg bg-white/80 p-2"><span class="shrink-0 px-2 py-0.5 rounded-md text-[11px] font-bold ${cls(f.verdict)}">${escapeHtml(f.verdict || '확인 불가')}</span><div class="min-w-0 text-xs text-slate-700 leading-relaxed"><div class="font-semibold text-slate-900">"${escapeHtml(f.quote || '')}"</div><div>${escapeHtml(smTidyMath(f.reason || ''))}</div></div></div>`).join('');
         }
       }
 
@@ -137,7 +168,10 @@
     }
 
     function parseBulletLines(text) {
-      return text.split(/\n+/).map(l => l.replace(/^[•\-\*]\s*/, '').trim()).filter(Boolean);
+      // v319: 한 항목이 여러 줄(인용·이유·고쳐 쓰기)이라 • 로 시작하는 줄마다 한 항목으로 나눔
+      const t = String(text || '');
+      if (/(^|\n)\s*•/.test(t)) return t.split(/\n(?=\s*•)/).map(l => l.replace(/^\s*•\s*/, '').replace(/\n{2,}/g, '\n').trim()).filter(Boolean);
+      return t.split(/\n+/).map(l => l.replace(/^[•\-\*]\s*/, '').trim()).filter(Boolean);
     }
 
     function saveAnalysisToStudent() {
@@ -653,11 +687,11 @@
           <div class="grid grid-cols-1 md:grid-cols-2 gap-3 mt-3 text-xs">
             <div class="bg-emerald-50/70 rounded-lg p-2.5 border border-emerald-100">
               <span class="font-bold text-emerald-800 block mb-1">강점 요약</span>
-              <ul class="list-disc list-inside text-slate-700 space-y-0.5">${(e.strengths || []).map(s => `<li>${escapeHtml(s)}</li>`).join('')}</ul>
+              <ul class="list-disc list-inside text-slate-700 space-y-0.5">${(e.strengths || []).map(s => `<li style="white-space:pre-line">${escapeHtml(s)}</li>`).join('')}</ul>
             </div>
             <div class="bg-rose-50/70 rounded-lg p-2.5 border border-rose-100">
               <span class="font-bold text-rose-800 block mb-1">약점 요약</span>
-              <ul class="list-disc list-inside text-slate-700 space-y-0.5">${(e.weaknesses || []).map(w => `<li>${escapeHtml(w)}</li>`).join('')}</ul>
+              <ul class="list-disc list-inside text-slate-700 space-y-0.5">${(e.weaknesses || []).map(w => `<li style="white-space:pre-line">${escapeHtml(w)}</li>`).join('')}</ul>
             </div>
           </div>
         </div>
@@ -683,7 +717,7 @@
         </div>
         <div class="rounded-xl bg-amber-50/70 border border-amber-200 p-3.5">
           <h4 class="font-bold text-amber-900 mb-1">처방 및 과제</h4>
-          <p class="text-slate-800">${escapeHtml(e.actionPlan || '-')}</p>
+          <p class="text-slate-800" style="white-space:pre-line">${escapeHtml(e.actionPlan || '-')}</p>
         </div>
       `;
       const modal = document.getElementById('essayDetailModal');

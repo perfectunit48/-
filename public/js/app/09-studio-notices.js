@@ -860,7 +860,7 @@
           DRAFT_FIELDS.forEach(id => {
             const el = document.getElementById(id);
             if (el && typeof obj[id] === 'string' && obj[id] && !el.value) {
-              el.value = obj[id];
+              el.value = (id === 'promptSummaryOutput' && typeof smTidySummary === 'function') ? smTidySummary(obj[id]) : obj[id];
             }
           });
           if (Array.isArray(obj._passageImages) && obj._passageImages.length && typeof passageImages !== 'undefined' && passageImages.length === 0) {

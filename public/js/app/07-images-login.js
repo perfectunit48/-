@@ -515,7 +515,7 @@
           }
         }
 
-        outArea.value = summaryText;
+        outArea.value = smTidySummary(summaryText);
         btn.disabled = false;
         btn.innerHTML = '<i data-lucide="sparkles" class="w-4 h-4"></i><span>사진 반영하기</span>';
         safeIcons();
