@@ -44,6 +44,56 @@
         });
       }
 
+      // v321: 복사한 사진을 붙여 넣기(사용자 요청 12-31 "이미지 복붙도 넣어 달래"). 붙여넣기 버튼은 클립보드의 사진을 읽고,
+      // 컴퓨터에서는 사진 칸을 누른 뒤 Ctrl+V, 메모 칸에 사진을 붙여 넣어도 제시문 사진으로 들어감. 학생 글·첨삭 칸은 사진 글자를 읽어 넣음.
+      async function smPasteImagesTo(kind, files) {
+        const list = Array.from(files || []).filter(f => f && /^image\//.test(f.type));
+        if (!list.length) return false;
+        if (kind === 'passage') readImageFiles(list, passageImages, 'passageImgPreview');
+        else if (kind === 'guide') readImageFiles(list, guideImages, 'guideImgPreview');
+        else if (kind === 'essay' || kind === 'feedback') ocrFilesToBox(kind, list);
+        else return false;
+        showToast(kind === 'passage' || kind === 'guide' ? `사진 ${list.length}장을 붙여 넣었어요.` : `사진 ${list.length}장을 붙여 넣었어요. 글자를 읽는 중이에요.`, 'success');
+        return true;
+      }
+      async function smReadClipboardImages() {
+        if (!navigator.clipboard || typeof navigator.clipboard.read !== 'function') return null;
+        const items = await navigator.clipboard.read();
+        const out = [];
+        let n = 0;
+        for (const it of items) {
+          const type = (it.types || []).find(t => /^image\//.test(t));
+          if (!type) continue;
+          const blob = await it.getType(type);
+          n += 1;
+          out.push(new File([blob], `붙여넣은 사진 ${n}.${(type.split('/')[1] || 'png').replace('jpeg', 'jpg')}`, { type }));
+        }
+        return out;
+      }
+      document.addEventListener('click', async (e) => {
+        const b = e.target.closest && e.target.closest('[data-paste-img]');
+        if (!b) return;
+        const kind = b.dataset.pasteImg;
+        try {
+          const files = await smReadClipboardImages();
+          if (files === null) { showToast('이 브라우저는 버튼으로 붙여넣기를 못 해요. 사진 칸을 누르고 Ctrl+V(길게 눌러 붙여넣기)를 해 주세요.', 'info'); const z = document.querySelector(`[data-paste-zone="${kind}"]`); if (z) z.focus(); return; }
+          if (!files.length) { showToast('복사한 사진이 없어요. 사진을 길게 눌러 복사한 뒤 다시 눌러 주세요.', 'info'); return; }
+          await smPasteImagesTo(kind, files);
+        } catch (err) {
+          showToast('붙여넣기를 허용하지 않았거나 사진을 읽지 못했어요. 브라우저가 묻는 창에서 허용을 누르거나, 사진 칸을 누르고 Ctrl+V를 해 주세요.', 'warning');
+        }
+      });
+      document.addEventListener('paste', (e) => {
+        const files = Array.from((e.clipboardData && e.clipboardData.files) || []).filter(f => /^image\//.test(f.type));
+        if (!files.length) return;
+        const t = e.target;
+        const zone = t && t.closest && t.closest('[data-paste-zone]');
+        let kind = zone ? zone.dataset.pasteZone : (t && t.id === 'promptNoteInput' ? 'passage' : '');
+        if (!kind) return; // 학생 글·첨삭 칸은 아래 자체 처리
+        if (t && t.id === 'promptNoteInput' && (e.clipboardData.getData('text') || '').trim()) return;
+        e.preventDefault();
+        smPasteImagesTo(kind, files);
+      });
       const ocrPhotos = { essay: [], feedback: [] };
       function renderImagePreviews(arr, previewId) {
         const el = document.getElementById(previewId);

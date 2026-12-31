@@ -1169,10 +1169,13 @@
           <div class="rounded-xl border border-dashed border-slate-300 bg-slate-50/70 p-3.5 space-y-2.5">
             <div class="flex items-center justify-between">
               <span class="text-xs font-bold text-slate-800">1. 논술 제시문 스크린샷</span>
-              <label for="passageImgInput" class="cursor-pointer px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-100 text-xs font-semibold transition">이미지 선택</label>
+              <div class="flex items-center gap-1.5">
+                <button type="button" data-paste-img="passage" class="px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 text-xs font-semibold transition">붙여넣기</button>
+                <label for="passageImgInput" class="cursor-pointer px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-100 text-xs font-semibold transition">이미지 선택</label>
+              </div>
               <input id="passageImgInput" type="file" accept="image/*" multiple class="hidden" />
             </div>
-            <div id="passageImgPreview" class="flex flex-wrap gap-2 min-h-[44px] items-center text-xs text-slate-400">
+            <div id="passageImgPreview" tabindex="0" data-paste-zone="passage" class="flex flex-wrap gap-2 min-h-[44px] items-center text-xs text-slate-400 rounded-lg outline-none focus:ring-2 focus:ring-indigo-300">
               <span>제시문 캡처 이미지를 첨부하세요 (여러 장 가능)</span>
             </div>
           </div>
@@ -1181,10 +1184,13 @@
           <div class="rounded-xl border border-dashed border-slate-300 bg-slate-50/70 p-3.5 space-y-2.5">
             <div class="flex items-center justify-between">
               <span class="text-xs font-bold text-slate-800">2. 해설 · 질문(논제) 스크린샷</span>
-              <label for="guideImgInput" class="cursor-pointer px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 text-xs font-semibold transition">이미지 선택</label>
+              <div class="flex items-center gap-1.5">
+                <button type="button" data-paste-img="guide" class="px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 text-xs font-semibold transition">붙여넣기</button>
+                <label for="guideImgInput" class="cursor-pointer px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 text-xs font-semibold transition">이미지 선택</label>
+              </div>
               <input id="guideImgInput" type="file" accept="image/*" multiple class="hidden" />
             </div>
-            <div id="guideImgPreview" class="flex flex-wrap gap-2 min-h-[44px] items-center text-xs text-slate-400">
+            <div id="guideImgPreview" tabindex="0" data-paste-zone="guide" class="flex flex-wrap gap-2 min-h-[44px] items-center text-xs text-slate-400 rounded-lg outline-none focus:ring-2 focus:ring-indigo-300">
               <span>해설이나 논제 질문 캡처 이미지를 첨부하세요</span>
             </div>
           </div>
@@ -1242,6 +1248,7 @@
             </div>
             <div class="ocr-tools">
               <label class="ocr-btn ocr-btn-main"><input type="file" accept="image/*" multiple class="hidden" data-ocr-file="essay" /><i data-lucide="image-plus" class="w-3.5 h-3.5"></i><span>사진으로 넣기</span></label>
+              <button type="button" class="ocr-btn" data-paste-img="essay"><i data-lucide="clipboard-paste" class="w-3.5 h-3.5"></i><span>사진 붙여넣기</span></button>
               <button type="button" class="ocr-btn" data-copy-from="studentEssayInput"><i data-lucide="copy" class="w-3.5 h-3.5"></i><span>복사</span></button>
               <span class="ocr-status" data-ocr-status="essay">글을 붙여 넣거나, 사진을 올리면 글자를 읽어 넣어요</span>
             </div>
@@ -1260,6 +1267,7 @@
             </div>
             <div class="ocr-tools">
               <label class="ocr-btn ocr-btn-main"><input type="file" accept="image/*" multiple class="hidden" data-ocr-file="feedback" /><i data-lucide="image-plus" class="w-3.5 h-3.5"></i><span>사진으로 넣기</span></label>
+              <button type="button" class="ocr-btn" data-paste-img="feedback"><i data-lucide="clipboard-paste" class="w-3.5 h-3.5"></i><span>사진 붙여넣기</span></button>
               <button type="button" class="ocr-btn" data-copy-from="teacherFeedbackInput"><i data-lucide="copy" class="w-3.5 h-3.5"></i><span>복사</span></button>
               <span class="ocr-status" data-ocr-status="feedback">글을 붙여 넣거나, 사진을 올리면 글자를 읽어 넣어요</span>
             </div>
@@ -3580,7 +3588,7 @@
   </script>
 <script>
 (function(){
-  var CLIENT_APP_VERSION = 'v320'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
+  var CLIENT_APP_VERSION = 'v321'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
   try { window.__SM_APP_VERSION = CLIENT_APP_VERSION; } catch (e) {}
   var reloaded = false;
   // 새 버전은 버튼 없이 저절로 바꿈 (사용자 요청 2026-12-13). 단, 작성 중에는 절대 새로고침하지 않음 (사용자 요청 2026-12-12).
