@@ -5,9 +5,10 @@
         .replace(/\$+\s*\\*\s*(?:long)?(?:rightarrow|to)\s*\$+/gi, '→').replace(/\\+(?:long)?rightarrow|\\+to\b/gi, '→')
         .replace(/\$+\s*\\*\s*(?:long)?leftarrow\s*\$+/gi, '←').replace(/\\+(?:long)?leftarrow/gi, '←')
         .replace(/\$+\s*(?:\\+)?(?:right|left)?arrow\s*\$+/gi, '→')
-        .replace(/\\+times/g, '×').replace(/\\+cdot/g, '·').replace(/\\+(?:neq|ne)\b/g, '≠').replace(/\\+leq?\b/g, '≤').replace(/\\+geq?\b/g, '≥')
+        .replace(/\\+times/g, '×').replace(/\\+cdot/g, '·').replace(/\\+neq\b/g, '≠').replace(/\\+leq?\b/g, '≤').replace(/\\+geq?\b/g, '≥')
         .replace(/\\+(?:text|mathrm|textbf)\{([^{}]*)\}/g, '$1')
         .replace(/\$\$?([^$\n]{1,60})\$\$?/g, '$1')
+        .replace(/\$(?!\d)/g, '')
         .replace(/\*\*([^*\n]+)\*\*/g, '$1')
         .replace(/[ \t]+$/gm, '');
     }
@@ -687,11 +688,11 @@
           <div class="grid grid-cols-1 md:grid-cols-2 gap-3 mt-3 text-xs">
             <div class="bg-emerald-50/70 rounded-lg p-2.5 border border-emerald-100">
               <span class="font-bold text-emerald-800 block mb-1">강점 요약</span>
-              <ul class="list-disc list-inside text-slate-700 space-y-0.5">${(e.strengths || []).map(s => `<li style="white-space:pre-line">${escapeHtml(s)}</li>`).join('')}</ul>
+              <ul class="list-disc list-inside text-slate-700 space-y-0.5">${(e.strengths || []).map(s => `<li style="white-space:pre-line">${escapeHtml(smTidyMath(s))}</li>`).join('')}</ul>
             </div>
             <div class="bg-rose-50/70 rounded-lg p-2.5 border border-rose-100">
               <span class="font-bold text-rose-800 block mb-1">약점 요약</span>
-              <ul class="list-disc list-inside text-slate-700 space-y-0.5">${(e.weaknesses || []).map(w => `<li style="white-space:pre-line">${escapeHtml(w)}</li>`).join('')}</ul>
+              <ul class="list-disc list-inside text-slate-700 space-y-0.5">${(e.weaknesses || []).map(w => `<li style="white-space:pre-line">${escapeHtml(smTidyMath(w))}</li>`).join('')}</ul>
             </div>
           </div>
         </div>
@@ -717,7 +718,7 @@
         </div>
         <div class="rounded-xl bg-amber-50/70 border border-amber-200 p-3.5">
           <h4 class="font-bold text-amber-900 mb-1">처방 및 과제</h4>
-          <p class="text-slate-800" style="white-space:pre-line">${escapeHtml(e.actionPlan || '-')}</p>
+          <p class="text-slate-800" style="white-space:pre-line">${escapeHtml(smTidyMath(e.actionPlan || '-'))}</p>
         </div>
       `;
       const modal = document.getElementById('essayDetailModal');

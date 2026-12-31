@@ -648,7 +648,7 @@ app.get('/sw.js', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'sw.js'));
 });
 // 배포 버전 한 곳에서 관리: /api/health, /api/version, index.html의 CLIENT_APP_VERSION이 모두 이 값을 씀
-const APP_VERSION = 'v319';
+const APP_VERSION = 'v320';
 let CACHED_INDEX_RAW = null;
 let CACHED_INDEX_BR = null;
 let CACHED_INDEX_GZ = null;
@@ -7253,7 +7253,23 @@ function enqueueGeminiTask(fn) {
   return fn();
 }
 
+// v320: AI 답에 섞이는 수식 표기($\rightarrow$, $RIGHTARROW$, 짝 없는 $ 등)를 모든 AI 기능에서 보통 기호로 바꿈
+// (사용자 요청 12-31 "그 기호 같은 거 $ 표시 없이 보여지게"). $ 뒤에 숫자가 오면(금액) 그대로 둠.
+function stripTexMarks(t) {
+  return String(t == null ? '' : t)
+    .replace(/\$+\s*\\*\s*(?:long)?leftrightarrow\s*\$*/gi, '↔').replace(/\\+(?:long)?leftrightarrow/gi, '↔')
+    .replace(/\$+\s*\\*\s*(?:long)?(?:rightarrow|to)\s*\$*/gi, '→').replace(/\\+(?:long)?rightarrow|\\+to\b/gi, '→')
+    .replace(/\$+\s*\\*\s*(?:long)?leftarrow\s*\$*/gi, '←').replace(/\\+(?:long)?leftarrow/gi, '←')
+    .replace(/\\+times/g, '×').replace(/\\+cdot/g, '·').replace(/\\+neq\b/g, '≠').replace(/\\+leq?\b/g, '≤').replace(/\\+geq?\b/g, '≥')
+    .replace(/\\+(?:text|mathrm|textbf)\{([^{}]*)\}/g, '$1')
+    .replace(/\$(?!\d)/g, '');
+}
 async function callGeminiWithFallback(apiKey, bodyObj, mode = 'vision') {
+  const r = await callGeminiWithFallbackRaw(apiKey, bodyObj, mode);
+  if (r && typeof r.text === 'string') r.text = stripTexMarks(r.text);
+  return r;
+}
+async function callGeminiWithFallbackRaw(apiKey, bodyObj, mode = 'vision') {
   const preferFast = Boolean(bodyObj && bodyObj._preferFast);
   let liveDiscovered = await discoverAvailableGeminiModels(apiKey, false);
   const baseFallback = preferFast
