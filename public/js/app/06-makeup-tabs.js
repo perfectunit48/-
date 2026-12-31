@@ -764,22 +764,23 @@
           });
           return out;
         };
-        const head = isFb ? '첨삭 (선생님)' : `${ex.title.replace(/^\d+회차 - /, '')} - 답안`;
+        const head = isFb ? '첨삭 (선생님)' : ''; // 학생 답안에는 제목을 안 씀(글자 읽기에서 제목이 학생 글 첫 줄로 들어가서)
         const lines = wrapLines(isFb ? ex.feedback : ex.student);
-        const H = PAD + 52 + lines.length * LH + PAD;
+        const TOP = head ? 52 : 6;
+        const H = PAD + TOP + lines.length * LH + PAD;
         paper.width = W; paper.height = H;
         pctx.fillStyle = isFb ? '#fffdf7' : '#fdfdfb'; pctx.fillRect(0, 0, W, H);
         pctx.strokeStyle = 'rgba(70,110,170,.28)'; pctx.lineWidth = 1;
-        for (let y = PAD + 52 + LH - 6; y < H - PAD / 2; y += LH) { pctx.beginPath(); pctx.moveTo(24, y); pctx.lineTo(W - 24, y); pctx.stroke(); }
+        for (let y = PAD + TOP + LH - 6; y < H - PAD / 2; y += LH) { pctx.beginPath(); pctx.moveTo(24, y); pctx.lineTo(W - 24, y); pctx.stroke(); }
         if (!isFb) { pctx.strokeStyle = 'rgba(210,80,80,.35)'; pctx.beginPath(); pctx.moveTo(PAD - 16, 0); pctx.lineTo(PAD - 16, H); pctx.stroke(); }
         pctx.textBaseline = 'alphabetic';
         pctx.fillStyle = isFb ? '#c0262d' : '#1f2a44';
         pctx.font = 'bold 27px "Nanum Pen Script", "Gaegu", "Noto Sans KR", sans-serif';
-        pctx.fillText(head, PAD, PAD + 30);
+        if (head) pctx.fillText(head, PAD, PAD + 30);
         pctx.font = font;
         pctx.fillStyle = isFb ? '#c8252c' : '#1d3a8a';
         let seed = 31 + ex.title.length * 17 + (isFb ? 5 : 0); const rnd = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
-        lines.forEach((l, k) => { pctx.save(); pctx.translate(PAD + (rnd() - 0.5) * 3, PAD + 52 + (k + 1) * LH - 14); pctx.rotate((rnd() - 0.5) * 0.008); pctx.fillText(l, 0, 0); pctx.restore(); });
+        lines.forEach((l, k) => { pctx.save(); pctx.translate(PAD + (rnd() - 0.5) * 3, PAD + TOP + (k + 1) * LH - 14); pctx.rotate((rnd() - 0.5) * 0.008); pctx.fillText(l, 0, 0); pctx.restore(); });
         const lk = isFb ? { rot: 2.2, dark: 0.16, blur: 0.35 } : { rot: -(ex.look && ex.look.rot ? Math.sign(ex.look.rot) * 2.6 : 2.6), dark: 0.2, blur: 0.4 };
         const photo = document.createElement('canvas');
         photo.width = W + 140; photo.height = H + 140;
