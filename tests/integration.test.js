@@ -68,10 +68,13 @@ test('이상한 시험 이름은 거절', async () => {
 
 test('업데이트 소식(개발 현황)이 읽히고, 맨 위 버전이 지금 버전과 같음', async () => {
   const v = (await api(srv.base, 'GET', '/api/version')).json.appVersion;
-  const r = await api(srv.base, 'GET', '/changelog.json');
-  assert.equal(r.status, 200);
-  assert.ok(Array.isArray(r.json.versions) && r.json.versions.length > 0);
-  assert.equal(r.json.versions[0].v, v, 'changelog.json 맨 위에 새 버전을 적어야 함');
+  const pub = await api(srv.base, 'GET', '/changelog.json');
+  assert.equal(pub.status, 404, '업데이트 소식은 관리자만 봄');
+  const anon = await api(srv.base, 'GET', '/api/changelog');
+  assert.equal(anon.status, 401, '로그인 안 하면 못 읽음');
+  const d = JSON.parse(require('fs').readFileSync(require('path').join(__dirname, '..', 'public', 'changelog.json'), 'utf8'));
+  assert.ok(Array.isArray(d.versions) && d.versions.length > 0);
+  assert.equal(d.versions[0].v, v, 'changelog.json 맨 위에 새 버전을 적어야 함');
 });
 
 test('논술 기출 PDF 찾기: 잘못된 대학·학년도는 거절, 정상 요청은 답함', async () => {

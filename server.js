@@ -648,7 +648,7 @@ app.get('/sw.js', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'sw.js'));
 });
 // 배포 버전 한 곳에서 관리: /api/health, /api/version, index.html의 CLIENT_APP_VERSION이 모두 이 값을 씀
-const APP_VERSION = 'v321';
+const APP_VERSION = 'v322';
 let CACHED_INDEX_RAW = null;
 let CACHED_INDEX_BR = null;
 let CACHED_INDEX_GZ = null;
@@ -774,6 +774,13 @@ app.get(['/app.js', '/site.css'], (req, res, next) => {
   return res.end(b.raw);
 });
 // 정적 파일은 '/', '/index.html' 전용 Brotli·ETag 라우트 뒤에 등록해야 /index.html 직접 요청도 압축 캐시를 탑니다.
+// 개발 현황 · 업데이트 소식 (v322): 사용자 요청 "개발 현황 업데이트 소식은 나한테만 뜨게" → 관리자(jace48)만 읽음
+app.get('/changelog.json', (req, res) => { res.status(404).end(); });
+app.get('/api/changelog', (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  res.set('Cache-Control', 'no-store');
+  res.sendFile(path.join(__dirname, 'public', 'changelog.json'));
+});
 app.use(express.static(path.join(__dirname, 'public'), {
   index: false,
   maxAge: '7d',

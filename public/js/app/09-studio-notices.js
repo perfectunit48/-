@@ -738,10 +738,12 @@
         const show = (on) => { modal.classList.toggle('hidden', !on); modal.classList.toggle('flex', on); };
         const list = (arr) => (arr || []).map(t => `<li class="leading-relaxed">${escapeHtml(String(t))}</li>`).join('');
         openBtn.addEventListener('click', async () => {
+          if (!isJace48()) return;
           show(true);
           body.innerHTML = '<div class="text-xs text-slate-400 py-6 text-center">불러오는 중...</div>';
           try {
-            const r = await fetch('/changelog.json', { cache: 'no-store' });
+            const r = await fetch('/api/changelog', { cache: 'no-store' });
+            if (!r.ok) throw new Error('changelog ' + r.status);
             const d = await r.json();
             const cur = window.__SM_APP_VERSION || '';
             body.innerHTML = `

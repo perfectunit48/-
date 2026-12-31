@@ -3135,6 +3135,7 @@
             <button type="button" id="pushOffBtn" class="hidden px-3 py-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 text-xs font-semibold">이 기기 알림 끄기</button>
           </div>
         </div>
+        <div id="devAdminSection" class="space-y-3">
         <button type="button" id="openDevStatusBtn" class="sm-card-btn w-full flex items-center justify-between gap-3 p-3.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 transition">
           <div class="text-left">
             <div class="text-sm font-bold text-slate-900">개발 현황 · 업데이트 소식</div>
@@ -3142,7 +3143,6 @@
           </div>
           <i data-lucide="sparkles" class="w-4 h-4 text-slate-600 shrink-0"></i>
         </button>
-        <div id="devAdminSection" class="space-y-3">
         <button type="button" id="openDevModeBtn" class="sm-card-btn w-full flex items-center justify-between p-3.5 rounded-xl border border-purple-200 bg-purple-50/70 hover:bg-purple-100 transition">
           <div class="text-left">
             <div class="text-sm font-bold text-purple-900">개발자 모드</div>
@@ -3588,7 +3588,7 @@
   </script>
 <script>
 (function(){
-  var CLIENT_APP_VERSION = 'v321'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
+  var CLIENT_APP_VERSION = 'v322'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
   try { window.__SM_APP_VERSION = CLIENT_APP_VERSION; } catch (e) {}
   var reloaded = false;
   // 새 버전은 버튼 없이 저절로 바꿈 (사용자 요청 2026-12-13). 단, 작성 중에는 절대 새로고침하지 않음 (사용자 요청 2026-12-12).
