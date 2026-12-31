@@ -648,7 +648,7 @@ app.get('/sw.js', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'sw.js'));
 });
 // 배포 버전 한 곳에서 관리: /api/health, /api/version, index.html의 CLIENT_APP_VERSION이 모두 이 값을 씀
-const APP_VERSION = 'v315';
+const APP_VERSION = 'v316';
 let CACHED_INDEX_RAW = null;
 let CACHED_INDEX_BR = null;
 let CACHED_INDEX_GZ = null;
@@ -7830,7 +7830,7 @@ app.post('/api/analyze-essay', async (req, res) => {
   const { studentText = '', feedbackText = '', promptSummary = '' } = req.body || {};
   if (!apiKey) return res.json({ ok: false, reason: 'NO_API_KEY' });
   // v264: 같은 글·첨삭은 저장해 둔 결과를 바로 돌려줌(API 0회, 사용자 요청 12-29 "api 사용량은 적되, 빠르게")
-  const essayKey = crypto.createHash('sha1').update(JSON.stringify(['essay-v308', String(studentText), String(feedbackText), String(promptSummary)])).digest('hex');
+  const essayKey = crypto.createHash('sha1').update(JSON.stringify(['essay-v316', String(studentText), String(feedbackText), String(promptSummary)])).digest('hex');
   const cachedEssay = ESSAY_ANALYSIS_CACHE.get(essayKey);
   if (cachedEssay && Date.now() - cachedEssay.at < 24 * 3600 * 1000) return res.json({ ok: true, result: cachedEssay.result, cached: true });
   // v270: 사진에서 읽은 원문(판독 원문)도 함께 보내 학생 글이 제시문·문제와 맞는지 확인(사용자 요청 12-29)
@@ -7842,6 +7842,7 @@ app.post('/api/analyze-essay', async (req, res) => {
     const prompt = `당신은 대입 인문논술 과외 선생님 보조입니다. 아래 [반영된 제시문·논제 요약], [사진에서 읽은 제시문·문제 원문], [학생의 글], [선생님 첨삭]을 바탕으로 JSON만 반환하세요.
 
 [분석 지침]
+0. 논술은 자기 생각을 쓰는 글이 아니라, 제시문을 근거로 논제가 요구하는 것을 논리적으로 쓰는 글입니다. 그래서 모든 장단점은 다음 네 가지를 기준으로만 판단하세요: ① 제시문을 정확히 읽었는가(논지·개념·대비를 바르게 옮겼는가) ② 논제가 요구한 행위(요약·분류·비교·적용·평가·비판)를 빠짐없이 했는가 ③ 주장 → 근거 → 결론이 논리적으로 이어지는가(근거가 제시문에서 왔는가, 비약·순환·근거 없는 단정이 없는가) ④ 비교 기준·개념어·문장 호응이 정확한가. 생각의 참신함·독창성·감상·인생 교훈, 문체를 꾸민 정도는 강점으로도 약점으로도 평가하지 마세요. 논제가 '자신의 견해'를 요구해도 견해의 옳고 그름은 따지지 말고, 그 견해가 제시문 근거로 논리적으로 뒷받침되는지만 보세요.
 1. [반영된 제시문·논제 요약]이 있을 경우, 그 안에 정리된 제시문 핵심 논지, 논제 요구사항(요약·비교·비판 등), 채점기준을 기준으로 학생 글이 어떤 포인트를 잘 짚었는지(strengths)와 어떤 조건/논점을 놓쳤거나 어긋났는지(weaknesses)를 반드시 직접 연결해 구체적으로 작성하세요.
 1-1. 논제가 요구하는 행위는 논제 문장의 서술어로 판단하세요. "논하시오"는 제시문의 논지·개념을 근거로 쟁점을 논리적으로 따지라는 뜻이고, 논제에 '자신의 견해(생각·입장)를 밝히시오'가 직접 쓰여 있지 않으면 학생에게 개인 의견이 없다고 약점으로 잡지 마세요. 오히려 제시문 근거 없이 개인 경험·배경지식·감상으로 채운 부분이 있으면 그것을 약점으로 짚으세요. "요약하시오"인데 자기 평가를 섞었으면 약점입니다. 요약에 논제 해석이 잘못돼 있다고 보이면 요약보다 논제 원문을 따르세요.
 1-2. 학생 글을 판단할 때는 먼저 머릿속으로 그 글의 개요(주장, 근거 ①②…, 결론)를 세운 뒤 따지세요. 특히 ① 첫 문장(또는 첫 문단)이 글의 중심 문장 역할을 하는지(논제가 묻는 것에 바로 답하는지), ② 각 근거가 그 중심 주장을 제대로 뒷받침하는지(근거가 다른 주장을 받치거나, 주장과 근거 사이에 연결 고리가 빠졌는지)를 반드시 확인하고, 문제가 있으면 직접 판단 약점에 그 구절을 인용해 넣으세요. 잘 되어 있으면 강점에 넣으세요.

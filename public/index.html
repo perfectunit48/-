@@ -1245,6 +1245,7 @@
               <button type="button" class="ocr-btn" data-copy-from="studentEssayInput"><i data-lucide="copy" class="w-3.5 h-3.5"></i><span>복사</span></button>
               <span class="ocr-status" data-ocr-status="essay">글을 붙여 넣거나, 사진을 올리면 글자를 읽어 넣어요</span>
             </div>
+            <div class="ocr-photos" data-ocr-photos="essay"></div>
             <textarea id="studentEssayInput" rows="10" placeholder="학생이 쓴 글을 붙여 넣거나, 위 '사진으로 넣기'로 답안 사진을 올리세요. 캡처 사진을 여기에 바로 붙여 넣어도 돼요." class="w-full rounded-xl border border-slate-300 bg-slate-50/50 p-3.5 text-sm leading-relaxed focus:bg-white focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none resize-y"></textarea>
           </div>
 
@@ -1262,6 +1263,7 @@
               <button type="button" class="ocr-btn" data-copy-from="teacherFeedbackInput"><i data-lucide="copy" class="w-3.5 h-3.5"></i><span>복사</span></button>
               <span class="ocr-status" data-ocr-status="feedback">글을 붙여 넣거나, 사진을 올리면 글자를 읽어 넣어요</span>
             </div>
+            <div class="ocr-photos" data-ocr-photos="feedback"></div>
             <textarea id="teacherFeedbackInput" rows="10" placeholder="첨삭을 붙여 넣거나, 위 '사진으로 넣기'로 첨삭한 답안 사진을 올리세요. (예: [강점] 주장이 명확함 / [보완] 근거 문장이 추상적임 -> 구체적 사례 추가 필요)" class="w-full rounded-xl border border-slate-300 bg-slate-50/50 p-3.5 text-sm leading-relaxed focus:bg-white focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none resize-y"></textarea>
           </div>
         </div>
@@ -3578,7 +3580,7 @@
   </script>
 <script>
 (function(){
-  var CLIENT_APP_VERSION = 'v315'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
+  var CLIENT_APP_VERSION = 'v316'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
   try { window.__SM_APP_VERSION = CLIENT_APP_VERSION; } catch (e) {}
   var reloaded = false;
   // 새 버전은 버튼 없이 저절로 바꿈 (사용자 요청 2026-12-13). 단, 작성 중에는 절대 새로고침하지 않음 (사용자 요청 2026-12-12).

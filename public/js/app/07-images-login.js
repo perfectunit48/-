@@ -44,6 +44,7 @@
         });
       }
 
+      const ocrPhotos = { essay: [], feedback: [] };
       function renderImagePreviews(arr, previewId) {
         const el = document.getElementById(previewId);
         if (arr.length === 0) {
@@ -66,7 +67,7 @@
         const z = e.target.closest('[data-zoom-img]');
         if (!z) return;
         const [pid, ix] = String(z.dataset.zoomImg).split(':');
-        const arr = pid === 'passageImgPreview' ? passageImages : guideImages;
+        const arr = pid === 'passageImgPreview' ? passageImages : pid === 'guideImgPreview' ? guideImages : (pid === 'ocr-essay' ? ocrPhotos.essay : pid === 'ocr-feedback' ? ocrPhotos.feedback : []);
         const im = arr[Number(ix)];
         if (!im) return;
         const ov = document.createElement('div');
@@ -320,6 +321,21 @@
       // 읽은 글은 칸에 그대로 들어가서 고치거나 복사할 수 있음. 칸에 글이 있으면 그 아래에 이어 붙임.
       const OCR_TARGET = { essay: 'studentEssayInput', feedback: 'teacherFeedbackInput' };
       const ocrBusy = {};
+      // v316: 글자를 읽은 사진도 칸 위에 그대로 보여 줌(눌러서 크게 보기, ×로 빼기). 사진을 빼도 읽어 넣은 글은 그대로 둠.
+      function renderOcrPhotos(kind) {
+        const el = document.querySelector(`[data-ocr-photos="${kind}"]`);
+        if (!el) return;
+        el.innerHTML = ocrPhotos[kind].map((im, i) => `<div class="ocr-photo"><img src="${im.dataUrl}" alt="${escapeHtml(im.name || '사진')}" data-zoom-img="ocr-${kind}:${i}" title="눌러서 크게 보기"><button type="button" data-ocr-photo-rm="${kind}:${i}" aria-label="사진 빼기">×</button></div>`).join('');
+      }
+      window.smClearOcrPhotos = () => { ['essay', 'feedback'].forEach(k => { ocrPhotos[k] = []; renderOcrPhotos(k); }); };
+      document.addEventListener('click', (e) => {
+        const b = e.target.closest && e.target.closest('[data-ocr-photo-rm]');
+        if (!b) return;
+        const [k, i] = String(b.dataset.ocrPhotoRm).split(':');
+        if (!ocrPhotos[k]) return;
+        ocrPhotos[k].splice(Number(i), 1);
+        renderOcrPhotos(k);
+      });
       function ocrSetStatus(kind, msg, tone) {
         const el = document.querySelector(`[data-ocr-status="${kind}"]`);
         if (!el) return;
@@ -335,15 +351,19 @@
         if (!USE_LOCAL_NODE_SERVER) { showToast('사진 글자 읽기는 로그인한 뒤 쓸 수 있어요.', 'warning'); return false; }
         ocrBusy[kind] = true;
         const ta = document.getElementById(OCR_TARGET[kind]);
+        const shown = [];
         ocrSetStatus(kind, `사진 ${list.length}장의 글자를 읽는 중이에요. 보통 10~30초 걸려요...`);
         try {
           const images = [];
-          if (readyImages) list.forEach(x => images.push({ dataUrl: x.dataUrl, mimeType: x.mimeType || 'image/jpeg' }));
+          if (readyImages) list.forEach(x => { images.push({ dataUrl: x.dataUrl, mimeType: x.mimeType || 'image/jpeg' }); shown.push({ name: x.name || '사진', dataUrl: x.dataUrl }); });
           else for (const f of list) {
             const raw = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(f); });
             const c = await compressImageDataUrl(raw, 2400, true);
             images.push({ dataUrl: c.dataUrl, mimeType: c.mimeType });
+            shown.push({ name: f.name || '사진', dataUrl: c.dataUrl });
           }
+          ocrPhotos[kind] = ocrPhotos[kind].concat(shown).slice(-8);
+          renderOcrPhotos(kind);
           const r = await fetch('/api/ocr-text', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind, images }) });
           const d = await r.json().catch(() => null);
           if (!r.ok || !d || !d.ok || !d.text) {

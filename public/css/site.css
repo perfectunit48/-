@@ -754,3 +754,8 @@
 #appMain .ocr-status{flex:1 1 180px;min-width:0;font-size:11.5px;color:#8e8e93;line-height:1.4}
 #appMain .ocr-status.is-ok{color:#1e8e3e}
 #appMain .ocr-status.is-err{color:#d93025}
+#appMain .ocr-photos{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 8px}
+#appMain .ocr-photos:empty{display:none}
+#appMain .ocr-photo{position:relative}
+#appMain .ocr-photo img{width:64px;height:64px;object-fit:cover;object-position:top;border-radius:10px;border:1px solid #d9d9e0;cursor:zoom-in;display:block}
+#appMain .ocr-photo button{position:absolute;top:-6px;right:-6px;width:20px;height:20px;border-radius:999px;background:#e11d48;color:#fff;font-size:11px;font-weight:700;line-height:20px;text-align:center}
