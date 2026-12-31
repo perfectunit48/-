@@ -731,7 +731,7 @@
           const out = []; let line = '';
           for (const ch of String(text)) {
             const t = line + ch;
-            if (pctx.measureText(t).width > W - PAD * 2 && line) { out.push(line); line = ch.trim() ? ch : ''; } else line = t;
+            if (pctx.measureText(t).width > W - PAD * 2 && line && !/[.,!?)'"」]/.test(ch)) { out.push(line); line = ch.trim() ? ch : ''; } else line = t;
           }
           if (line) out.push(line);
           return out;
@@ -749,7 +749,6 @@
           blocks.push({ t: '[채점 기준]', f: BOLD_FONT, gap: 4 });
           (ex.guide || []).forEach(g => blocks.push({ lines: wrapLines(g), gap: 10 }));
         }
-        blocks.push({ t: `- ${pageNo} -`, f: font, gap: 0, center: true });
         let H = PAD;
         blocks.forEach(b => { H += (b.t ? 40 : b.lines.length * LH) + b.gap; });
         H += PAD;
@@ -805,13 +804,14 @@
             let line = '';
             for (const ch of par) {
               const t = line + ch;
-              if (pctx.measureText(t).width > W - PAD * 2 && line) { out.push(line); line = ch.trim() ? ch : ''; } else line = t;
+              // 마침표·쉼표 같은 문장부호는 줄 맨 앞에 오지 않게 앞줄 끝에 붙임
+              if (pctx.measureText(t).width > W - PAD * 2 && line && !/[.,!?)'"」]/.test(ch)) { out.push(line); line = ch.trim() ? ch : ''; } else line = t;
             }
             out.push(line);
           });
           return out;
         };
-        const head = isFb ? '첨삭 (선생님)' : ''; // 학생 답안에는 제목을 안 씀(글자 읽기에서 제목이 학생 글 첫 줄로 들어가서)
+        const head = ''; // 제목을 쓰면 글자 읽기에서 칸 첫 줄로 들어가서 학생 답안·첨삭 모두 제목 없이(v315, v317)
         const lines = wrapLines(isFb ? ex.feedback : ex.student);
         const TOP = head ? 52 : 6;
         const H = PAD + TOP + lines.length * LH + PAD;
