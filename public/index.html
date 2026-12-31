@@ -1133,7 +1133,7 @@
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="min-w-0">
             <div class="text-sm font-bold text-slate-900">처음이면 예시로 써 보세요</div>
-            <p class="text-xs text-slate-500">예시를 고르면 제시문 사진, 문제·채점 기준 사진, 학생 글, 첨삭이 한 번에 채워져요.</p>
+            <p class="text-xs text-slate-500">글로 넣는 예시와 사진으로 넣는 예시 중에 골라서, 제시문·문제·학생 글·첨삭을 한 번에 채워 볼 수 있어요.</p>
           </div>
           <button type="button" id="essayExampleTopBtn" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold"><i data-lucide="sparkles" class="w-3.5 h-3.5"></i><span>예시 보기</span></button>
         </div>
@@ -1142,7 +1142,9 @@
             <div class="text-sm font-bold text-slate-900">예시 고르기</div>
             <button type="button" id="essayExampleCloseBtn" class="w-8 h-8 inline-flex items-center justify-center rounded-lg hover:bg-white text-slate-500" aria-label="예시 닫기"><i data-lucide="x" class="w-4 h-4"></i></button>
           </div>
-          <p class="text-xs text-slate-500 mb-3">직접 만든 예시 글과 사진이에요. 사진은 일부러 기울이거나 어둡거나 흐리게 찍은 것처럼 만들었어요. 실제 학생 기록에는 저장되지 않아요(직접 저장을 누를 때만 저장).</p>
+          <div class="sm-seg mb-2" role="tablist" aria-label="예시 넣는 방식"><button type="button" data-ex-mode="text" role="tab">글로 넣기</button><button type="button" data-ex-mode="photo" role="tab">사진으로 넣기</button></div>
+          <p id="essayExampleModeHelp" class="text-xs text-slate-600 mb-1"></p>
+          <p class="text-xs text-slate-500 mb-3">직접 만든 예시예요. 실제 학생 기록에는 저장되지 않아요(직접 저장을 누를 때만 저장).</p>
           <div id="essayExampleList" class="grid grid-cols-1 md:grid-cols-3 gap-3"></div>
         </div>
       </div>
@@ -3576,7 +3578,7 @@
   </script>
 <script>
 (function(){
-  var CLIENT_APP_VERSION = 'v313'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
+  var CLIENT_APP_VERSION = 'v314'; // 서버가 APP_VERSION 값으로 바꿔 내보냄
   try { window.__SM_APP_VERSION = CLIENT_APP_VERSION; } catch (e) {}
   var reloaded = false;
   // 새 버전은 버튼 없이 저절로 바꿈 (사용자 요청 2026-12-13). 단, 작성 중에는 절대 새로고침하지 않음 (사용자 요청 2026-12-12).

@@ -327,17 +327,19 @@
         el.classList.toggle('is-err', tone === 'err');
         el.classList.toggle('is-ok', tone === 'ok');
       }
-      async function ocrFilesToBox(kind, files) {
-        const list = Array.from(files || []).filter(f => f && /^image\//.test(f.type)).slice(0, 8);
-        if (!list.length) return;
-        if (ocrBusy[kind]) { showToast('사진을 읽는 중이에요. 끝나면 다시 올려 주세요.', 'info'); return; }
-        if (!USE_LOCAL_NODE_SERVER) { showToast('사진 글자 읽기는 로그인한 뒤 쓸 수 있어요.', 'warning'); return; }
+      async function ocrFilesToBox(kind, files, readyImages) {
+        // readyImages: 이미 만든 사진({dataUrl, mimeType})을 바로 읽을 때(v314 사진 예시)
+        const list = readyImages ? readyImages.slice(0, 8) : Array.from(files || []).filter(f => f && /^image\//.test(f.type)).slice(0, 8);
+        if (!list.length) return false;
+        if (ocrBusy[kind]) { showToast('사진을 읽는 중이에요. 끝나면 다시 올려 주세요.', 'info'); return false; }
+        if (!USE_LOCAL_NODE_SERVER) { showToast('사진 글자 읽기는 로그인한 뒤 쓸 수 있어요.', 'warning'); return false; }
         ocrBusy[kind] = true;
         const ta = document.getElementById(OCR_TARGET[kind]);
         ocrSetStatus(kind, `사진 ${list.length}장의 글자를 읽는 중이에요. 보통 10~30초 걸려요...`);
         try {
           const images = [];
-          for (const f of list) {
+          if (readyImages) list.forEach(x => images.push({ dataUrl: x.dataUrl, mimeType: x.mimeType || 'image/jpeg' }));
+          else for (const f of list) {
             const raw = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(f); });
             const c = await compressImageDataUrl(raw, 2400, true);
             images.push({ dataUrl: c.dataUrl, mimeType: c.mimeType });
@@ -348,7 +350,7 @@
             const why = (d && d.reason) || `HTTP ${r.status}`;
             recordDebugLog('ERROR', '사진 글자 읽기', why);
             ocrSetStatus(kind, `글자를 읽지 못했어요. ${why}`, 'err');
-            return;
+            return false;
           }
           if (ta) {
             const cur = ta.value.trim();
@@ -357,14 +359,18 @@
           }
           const unsure = (d.text.match(/\[\?/g) || []).length;
           ocrSetStatus(kind, unsure ? `글자를 넣었어요. [?] 표시 ${unsure}곳은 사진을 보고 고쳐 주세요.` : '글자를 넣었어요. 틀린 글자가 있으면 칸에서 바로 고치면 돼요.', 'ok');
-          if (d.cached) showToast('전에 읽은 같은 사진이라 저장된 결과를 넣었어요. AI는 다시 쓰지 않았어요.', 'info');
+          if (d.cached && !readyImages) showToast('전에 읽은 같은 사진이라 저장된 결과를 넣었어요. AI는 다시 쓰지 않았어요.', 'info');
+          return true;
         } catch (e) {
           recordDebugLog('ERROR', '사진 글자 읽기', e.message || String(e));
           ocrSetStatus(kind, '글자를 읽지 못했어요. 인터넷 연결을 확인하고 다시 올려 주세요.', 'err');
+          return false;
         } finally {
           ocrBusy[kind] = false;
         }
       }
+      window.smOcrImages = (kind, images) => ocrFilesToBox(kind, null, images);
+      window.smOcrSetStatus = ocrSetStatus;
       document.querySelectorAll('[data-ocr-file]').forEach(inp => inp.addEventListener('change', (e) => { ocrFilesToBox(inp.dataset.ocrFile, e.target.files); e.target.value = ''; }));
       // 캡처한 사진을 칸에 바로 붙여 넣어도 글자를 읽음(글은 평소처럼 붙여 넣어짐)
       Object.entries(OCR_TARGET).forEach(([kind, id]) => {

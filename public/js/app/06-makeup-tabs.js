@@ -743,20 +743,114 @@
         c.putImageData(id, 0, 0);
         return photo.toDataURL('image/jpeg', 0.72);
       }
-      function fillEssayExample(i) {
+      // v314: 학생 글·첨삭도 '사진'으로 넣는 예시(사용자 요청 12-31 "예시에 학생의 글, 첨삭한 글도 있게 하는 거 혹은 사진 넣어서 하는 예시 두 가지 중 하나 선택할 수 있게")
+      // 학생 답안: 줄 공책에 파란 펜, 첨삭: 빨간 펜 첨삭지. 같은 예시는 늘 같은 사진이라 다시 읽으면 서버에 저장된 결과를 씀.
+      function drawHandPhoto(ex, part) {
+        const isFb = part === 'feedback';
+        const W = 900, PAD = 64, LH = 46;
+        const paper = document.createElement('canvas');
+        const pctx = paper.getContext('2d');
+        const font = '25px "Nanum Pen Script", "Gaegu", "Noto Serif KR", serif';
+        pctx.font = font;
+        const wrapLines = (text) => {
+          const out = [];
+          String(text).split('\n').forEach(par => {
+            let line = '';
+            for (const ch of par) {
+              const t = line + ch;
+              if (pctx.measureText(t).width > W - PAD * 2 && line) { out.push(line); line = ch.trim() ? ch : ''; } else line = t;
+            }
+            out.push(line);
+          });
+          return out;
+        };
+        const head = isFb ? '첨삭 (선생님)' : `${ex.title.replace(/^\d+회차 - /, '')} - 답안`;
+        const lines = wrapLines(isFb ? ex.feedback : ex.student);
+        const H = PAD + 52 + lines.length * LH + PAD;
+        paper.width = W; paper.height = H;
+        pctx.fillStyle = isFb ? '#fffdf7' : '#fdfdfb'; pctx.fillRect(0, 0, W, H);
+        pctx.strokeStyle = 'rgba(70,110,170,.28)'; pctx.lineWidth = 1;
+        for (let y = PAD + 52 + LH - 6; y < H - PAD / 2; y += LH) { pctx.beginPath(); pctx.moveTo(24, y); pctx.lineTo(W - 24, y); pctx.stroke(); }
+        if (!isFb) { pctx.strokeStyle = 'rgba(210,80,80,.35)'; pctx.beginPath(); pctx.moveTo(PAD - 16, 0); pctx.lineTo(PAD - 16, H); pctx.stroke(); }
+        pctx.textBaseline = 'alphabetic';
+        pctx.fillStyle = isFb ? '#c0262d' : '#1f2a44';
+        pctx.font = 'bold 27px "Nanum Pen Script", "Gaegu", "Noto Sans KR", sans-serif';
+        pctx.fillText(head, PAD, PAD + 30);
+        pctx.font = font;
+        pctx.fillStyle = isFb ? '#c8252c' : '#1d3a8a';
+        let seed = 31 + ex.title.length * 17 + (isFb ? 5 : 0); const rnd = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
+        lines.forEach((l, k) => { pctx.save(); pctx.translate(PAD + (rnd() - 0.5) * 3, PAD + 52 + (k + 1) * LH - 14); pctx.rotate((rnd() - 0.5) * 0.008); pctx.fillText(l, 0, 0); pctx.restore(); });
+        const lk = isFb ? { rot: 2.2, dark: 0.16, blur: 0.35 } : { rot: -(ex.look && ex.look.rot ? Math.sign(ex.look.rot) * 2.6 : 2.6), dark: 0.2, blur: 0.4 };
+        const photo = document.createElement('canvas');
+        photo.width = W + 140; photo.height = H + 140;
+        const c = photo.getContext('2d');
+        c.fillStyle = '#7a6a58'; c.fillRect(0, 0, photo.width, photo.height);
+        c.save(); c.translate(photo.width / 2, photo.height / 2); c.rotate(lk.rot * Math.PI / 180);
+        c.filter = `blur(${lk.blur}px)`; c.shadowColor = 'rgba(0,0,0,.35)'; c.shadowBlur = 16;
+        c.drawImage(paper, -W / 2, -H / 2); c.restore(); c.filter = 'none';
+        const g = c.createLinearGradient(0, 0, photo.width, photo.height);
+        g.addColorStop(0, `rgba(0,0,0,${lk.dark * 0.3})`); g.addColorStop(1, `rgba(0,0,0,${lk.dark})`);
+        c.fillStyle = g; c.fillRect(0, 0, photo.width, photo.height);
+        return photo.toDataURL('image/jpeg', 0.8);
+      }
+      const HAND_PHOTO_CACHE = new Map();
+      const handPhoto = (ex, part) => { const k = ex.title + '|' + part; if (!HAND_PHOTO_CACHE.has(k)) HAND_PHOTO_CACHE.set(k, drawHandPhoto(ex, part)); return HAND_PHOTO_CACHE.get(k); };
+      // 손글씨 글꼴은 사진 예시를 쓸 때만 불러옴(다 불러온 뒤에 그려야 늘 같은 사진 → 다시 읽으면 저장된 결과)
+      let handFontReady = false, handFontP = null;
+      function ensureHandFont() {
+        if (handFontP) return handFontP;
+        handFontP = new Promise(res => {
+          const done = () => { if (!handFontReady) { handFontReady = true; HAND_PHOTO_CACHE.clear(); } res(); };
+          try {
+            const t = setTimeout(done, 4000);
+            const l = document.createElement('link');
+            l.rel = 'stylesheet'; l.href = 'https://fonts.googleapis.com/css2?family=Nanum+Pen+Script&display=swap';
+            l.onload = () => { const p = (document.fonts && document.fonts.load) ? document.fonts.load('27px "Nanum Pen Script"', '첨삭 답안 가나다') : Promise.resolve(); p.then(() => { clearTimeout(t); done(); }, () => { clearTimeout(t); done(); }); };
+            l.onerror = () => { clearTimeout(t); done(); };
+            document.head.appendChild(l);
+          } catch (e) { done(); }
+        });
+        return handFontP;
+      }
+      let essayExMode = 'text';
+      try { if (localStorage.getItem('sm_essay_ex_mode') === 'photo') essayExMode = 'photo'; } catch (e) {}
+      const exPromptText = (ex) => `${ex.passage.join('\n')}\n\n${ex.question}\n[채점 기준]\n${(ex.guide || []).join('\n')}`;
+      async function fillEssayExample(i) {
         const ex = ESSAY_EXAMPLES[i];
         if (!ex) return;
+        const photoMode = essayExMode === 'photo';
         document.getElementById('essayTitleInput').value = ex.title;
-        document.getElementById('studentEssayInput').value = ex.student;
-        document.getElementById('teacherFeedbackInput').value = ex.feedback;
+        const note = document.getElementById('promptNoteInput');
+        const ar = document.getElementById('analysisResultCard'); if (ar) ar.classList.add('hidden');
+        if (!photoMode) {
+          // 글 예시: 제시문·문제도 글로, 학생 글·첨삭도 글로
+          if (typeof window.smSetPassagePhotos === 'function') window.smSetPassagePhotos([], []);
+          if (note) note.value = exPromptText(ex);
+          document.getElementById('studentEssayInput').value = ex.student;
+          document.getElementById('teacherFeedbackInput').value = ex.feedback;
+          ['essay', 'feedback'].forEach(k => window.smOcrSetStatus && window.smOcrSetStatus(k, '글을 붙여 넣거나, 사진을 올리면 글자를 읽어 넣어요'));
+          updateEssayInputStats();
+          return true;
+        }
+        // 사진 예시: 제시문·문제 사진 + 학생 답안 사진 + 첨삭 사진, 학생 글·첨삭은 사진에서 글자를 읽어 넣음
+        if (note) note.value = '';
+        document.getElementById('studentEssayInput').value = '';
+        document.getElementById('teacherFeedbackInput').value = '';
         updateEssayInputStats();
         if (typeof window.smSetPassagePhotos === 'function') window.smSetPassagePhotos(
           [{ name: `예시 ${i + 1} 제시문 (${ex.photo}).jpg`, dataUrl: makeExamplePhoto(ex, 'passage'), mimeType: 'image/jpeg' }],
           [{ name: `예시 ${i + 1} 문제·채점 기준 (${ex.photo}).jpg`, dataUrl: makeExamplePhoto(ex, 'guide'), mimeType: 'image/jpeg' }]);
-        const ar = document.getElementById('analysisResultCard'); if (ar) ar.classList.add('hidden');
+        if (typeof window.smOcrImages !== 'function') return false;
+        await ensureHandFont();
+        const jobs = [window.smOcrImages('essay', [{ dataUrl: handPhoto(ex, 'student'), mimeType: 'image/jpeg' }])];
+        if (ex.feedback) jobs.push(window.smOcrImages('feedback', [{ dataUrl: handPhoto(ex, 'feedback'), mimeType: 'image/jpeg' }]));
+        else if (window.smOcrSetStatus) window.smOcrSetStatus('feedback', '이 예시는 첨삭 없이 학생 글만 분석해요.');
+        const res = await Promise.all(jobs);
+        return res.every(Boolean);
       }
       async function runEssayExample(i) {
-        fillEssayExample(i);
+        const ok = await fillEssayExample(i);
+        if (ok === false) return;
         const btn = document.getElementById('summarizePromptBtn');
         if (btn && !btn.disabled) {
           btn.click();
@@ -766,32 +860,61 @@
         }
         handleAnalyzeEssay();
       }
-      (function renderEssayExamples() {
+      function renderEssayExamples() {
         const list = document.getElementById('essayExampleList');
         if (!list) return;
+        const photoMode = essayExMode === 'photo';
+        const photosReady = !photoMode || handFontReady;
+        if (photoMode && !handFontReady) ensureHandFont().then(() => { if (essayExMode === 'photo') renderEssayExamples(); });
+        document.querySelectorAll('[data-ex-mode]').forEach(b => { const on = b.dataset.exMode === essayExMode; b.classList.toggle('on', on); b.setAttribute('aria-selected', on ? 'true' : 'false'); });
+        const help = document.getElementById('essayExampleModeHelp');
+        if (help) help.textContent = photoMode
+          ? '제시문·문제 사진, 학생 답안 사진, 첨삭 사진을 넣고, 학생 글과 첨삭은 사진에서 글자를 읽어 칸에 넣어요. 사진은 일부러 기울이거나 어둡거나 흐리게 찍은 것처럼 만들었어요.'
+          : '제시문·문제, 학생 글, 첨삭을 모두 글로 칸에 넣어요. 사진 없이 붙여 넣어 쓰는 방식이에요.';
         list.innerHTML = ESSAY_EXAMPLES.map((ex, i) => `
           <div class="rounded-xl border border-slate-200 bg-white p-3 flex flex-col gap-2 min-w-0">
-            <div class="text-[11px] font-semibold text-indigo-600">${escapeHtml(ex.kind)} · ${escapeHtml(ex.photo)}</div>
+            <div class="text-[11px] font-semibold text-indigo-600">${escapeHtml(ex.kind)}${photoMode ? ' · ' + escapeHtml(ex.photo) : ''}</div>
             <div class="text-xs font-bold text-slate-900 break-keep">${escapeHtml(ex.title)}</div>
-            <p class="text-xs text-slate-600 leading-relaxed line-clamp-3">${escapeHtml(ex.student)}</p>
+            ${photoMode && !photosReady ? '<div class="text-xs text-slate-400" style="height:96px;display:flex;align-items:center">사진을 준비하는 중이에요...</div>' : photoMode
+              ? `<div class="grid grid-cols-${ex.feedback ? 2 : 1} gap-1.5"><img src="${handPhoto(ex, 'student')}" alt="학생 답안 사진" class="w-full object-cover rounded-lg border border-slate-200" style="height:96px;object-position:top">${ex.feedback ? `<img src="${handPhoto(ex, 'feedback')}" alt="첨삭 사진" class="w-full object-cover rounded-lg border border-slate-200" style="height:96px;object-position:top">` : ''}</div>`
+              : `<p class="text-xs text-slate-600 leading-relaxed line-clamp-3">${escapeHtml(ex.student)}</p>`}
             <details class="text-xs text-slate-600">
               <summary class="cursor-pointer font-semibold text-slate-700">전문 보기</summary>
               <div class="mt-1.5 space-y-2 max-h-60 overflow-y-auto">
-                <div><div class="font-semibold text-slate-800">1번 칸 사진: 제시문</div><p class="whitespace-pre-wrap leading-relaxed">${escapeHtml(ex.passage.join('\n'))}</p></div>
-                <div><div class="font-semibold text-slate-800">2번 칸 사진: 문제·채점 기준</div><p class="whitespace-pre-wrap leading-relaxed">${escapeHtml(ex.question + '\n[채점 기준]\n' + (ex.guide || []).join('\n'))}</p></div>
-                <div><div class="font-semibold text-slate-800">학생 글</div><p class="whitespace-pre-wrap leading-relaxed">${escapeHtml(ex.student)}</p></div>
-                <div><div class="font-semibold text-slate-800">선생님 첨삭</div><p class="whitespace-pre-wrap leading-relaxed">${ex.feedback ? escapeHtml(ex.feedback) : '(없음, 학생 글만으로 분석)'}</p></div>
+                <div><div class="font-semibold text-slate-800">${photoMode ? '1번 칸 사진: 제시문' : '제시문 (글로 넣음)'}</div><p class="whitespace-pre-wrap leading-relaxed">${escapeHtml(ex.passage.join('\n'))}</p></div>
+                <div><div class="font-semibold text-slate-800">${photoMode ? '2번 칸 사진: 문제·채점 기준' : '문제·채점 기준 (글로 넣음)'}</div><p class="whitespace-pre-wrap leading-relaxed">${escapeHtml(ex.question + '\n[채점 기준]\n' + (ex.guide || []).join('\n'))}</p></div>
+                <div><div class="font-semibold text-slate-800">${photoMode ? '학생 답안 사진의 글' : '학생 글'}</div><p class="whitespace-pre-wrap leading-relaxed">${escapeHtml(ex.student)}</p></div>
+                <div><div class="font-semibold text-slate-800">${photoMode ? '첨삭 사진의 글' : '선생님 첨삭'}</div><p class="whitespace-pre-wrap leading-relaxed">${ex.feedback ? escapeHtml(ex.feedback) : '(없음, 학생 글만으로 분석)'}</p></div>
               </div>
             </details>
             <div class="flex flex-wrap gap-1.5 mt-auto pt-1">
-              <button type="button" data-ex-fill="${i}" class="px-2.5 h-8 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700">사진·글 넣기</button>
+              <button type="button" data-ex-fill="${i}" class="px-2.5 h-8 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700">${photoMode ? '사진 넣기' : '글 넣기'}</button>
               <button type="button" data-ex-run="${i}" class="px-2.5 h-8 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold">넣고 바로 분석</button>
             </div>
           </div>`).join('');
-        list.addEventListener('click', (e) => {
+      }
+      (function setupEssayExamples() {
+        const list = document.getElementById('essayExampleList');
+        if (!list) return;
+        renderEssayExamples();
+        document.querySelectorAll('[data-ex-mode]').forEach(b => b.addEventListener('click', () => {
+          essayExMode = b.dataset.exMode === 'photo' ? 'photo' : 'text';
+          try { localStorage.setItem('sm_essay_ex_mode', essayExMode); } catch (e) {}
+          renderEssayExamples();
+        }));
+        list.addEventListener('click', async (e) => {
           const f = e.target.closest('[data-ex-fill]');
           const r = e.target.closest('[data-ex-run]');
-          if (f) { fillEssayExample(Number(f.dataset.exFill)); showToast('예시 사진과 글을 넣었어요. 사진 반영하기와 요약하기를 눌러 보세요.'); }
+          if (f) {
+            if (essayExMode === 'photo') {
+              showToast('예시 사진을 넣었어요. 학생 글과 첨삭은 사진에서 글자를 읽는 중이에요.');
+              const ok = await fillEssayExample(Number(f.dataset.exFill));
+              if (ok) showToast('사진에서 읽은 글을 칸에 넣었어요. 사진 반영하기와 요약하기를 눌러 보세요.', 'success');
+            } else {
+              await fillEssayExample(Number(f.dataset.exFill));
+              showToast('예시 글을 넣었어요. 사진 반영하기와 요약하기를 눌러 보세요.');
+            }
+          }
           if (r) { document.getElementById('essayExamplePanel').classList.add('hidden'); runEssayExample(Number(r.dataset.exRun)); }
         });
       })();
