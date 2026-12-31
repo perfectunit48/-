@@ -267,10 +267,11 @@
       ctx.font = '600 11px sans-serif';
       const firstLblW = scores.length ? ctx.measureText(getChartLabel(scores[0])).width : 0;
       const lastLblW = scores.length ? ctx.measureText(getChartLabel(scores[scores.length - 1])).width : 0;
-      const padL = isMob ? 36 : Math.max(54, Math.ceil(firstLblW / 2) + 18);
-      const padR = isMob ? 16 : Math.max(78, Math.ceil(lastLblW / 2) + 18);
+      // v323: 아래 시험 이름은 안 그림(사용자 요청). 시험 이름은 점을 누르면 뜸
+      const padL = isMob ? 36 : 54;
+      const padR = isMob ? 16 : 28;
       const padT = isMob ? 50 : 46;
-      const padB = isMob ? 36 : 50;
+      const padB = isMob ? 18 : 24;
       const plotW = W - padL - padR;
       const plotH = H - padT - padB;
       const isCount = scores.every(x => x.inputMode === 'count');
@@ -387,21 +388,6 @@
         unit: sc.inputMode === 'count' ? '개' : '점'
       }));
 
-      if (scores.length <= 5) {
-        ctx.fillStyle = '#334155';
-        ctx.font = '600 11px sans-serif';
-        ctx.textAlign = 'center';
-        scores.forEach((sc, i) => {
-          const x = getX(i);
-          const lbl = getChartLabel(sc);
-          ctx.fillText(lbl, x, H - 18);
-        });
-      } else {
-        ctx.fillStyle = '#64748b';
-        ctx.font = '500 11px sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText(`총 ${scores.length}회 기록 · 점에 마우스를 올리면 시험명이 표시됩니다`, W / 2, H - 16);
-      }
 
       if (!canvas.dataset.tooltipBound) {
         canvas.dataset.tooltipBound = '1';
