@@ -648,7 +648,7 @@ app.get('/sw.js', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'sw.js'));
 });
 // 배포 버전 한 곳에서 관리: /api/health, /api/version, index.html의 CLIENT_APP_VERSION이 모두 이 값을 씀
-const APP_VERSION = 'v317';
+const APP_VERSION = 'v318';
 let CACHED_INDEX_RAW = null;
 let CACHED_INDEX_BR = null;
 let CACHED_INDEX_GZ = null;
@@ -7625,7 +7625,7 @@ async function callGeminiWithFallback(apiKey, bodyObj, mode = 'vision') {
 const REFLECT_CACHE = new Map();
 let REFLECT_CACHE_LOADED = false;
 const REFLECT_CACHE_MAX = 40;
-const REFLECT_PROMPT_VER = 'r10';
+const REFLECT_PROMPT_VER = 'r11';
 async function reflectCacheLoad() {
   if (REFLECT_CACHE_LOADED) return;
   REFLECT_CACHE_LOADED = true;
@@ -7743,12 +7743,25 @@ ${safeNote}`}
       // v270: 사진 인식도 빠르게(바쁜 모델에서 오래 기다리지 않게). 실패해도 2번까지만
       _preferFast: true, _liteFirst: true, _fastThinking: true, _thinkBudget: 0, _reqTimeoutMs: 60000, _budgetMs: 95000, _maxTries: 2
     }, 'vision');
-    if (result.text) {
-      const summary = splitReflectOutput(result.text);
-      reflectCacheSave(cacheKey, summary, result.model).catch(() => {});
-      return res.json({ ok: true, summary, model: result.model });
+    // v318: 가벼운 모델이 기운 사진에서 같은 글·[?]를 끝없이 되풀이하다 정리를 못 쓰고 끝난 일이 있었음(12-31 예시 확인 중)
+    // → 정리가 없거나 되풀이가 심하면 다른 모델로 한 번 더 읽고, 망가진 결과는 저장하지 않음
+    const badReflect = (t) => { const x = String(t || ''); return !/^\s*#{0,3}\s*\[?\s*정리\s*\]?\s*$/m.test(x) || (x.match(/\[\?\]/g) || []).length > 80; };
+    let out = result;
+    if (!out.text || badReflect(out.text)) {
+      const again = await callGeminiWithFallback(apiKey, {
+        contents: [{ parts }],
+        generationConfig: { temperature: 0.1, maxOutputTokens: 16384 },
+        _preferFast: true, _liteFirst: false, _fastThinking: true, _thinkBudget: 0, _reqTimeoutMs: 75000, _budgetMs: 90000, _maxTries: 2
+      }, 'vision');
+      if (again.text && (!out.text || !badReflect(again.text))) out = again;
     }
-    res.json({ ok: false, reason: result.error || 'AI 모델 응답 실패' });
+    if (out.text && !badReflect(out.text)) {
+      const summary = splitReflectOutput(out.text);
+      reflectCacheSave(cacheKey, summary, out.model).catch(() => {});
+      return res.json({ ok: true, summary, model: out.model });
+    }
+    if (out.text) return res.json({ ok: false, reason: '사진 글자를 끝까지 정리하지 못했어요. 한 번 더 눌러 주세요.' });
+    res.json({ ok: false, reason: out.error || result.error || 'AI 모델 응답 실패' });
   } catch (e) {
     res.json({ ok: false, reason: e.message || '서버 처리 오류' });
   }
@@ -7782,7 +7795,7 @@ app.post('/api/ocr-text', async (req, res) => {
   const k = Object.prototype.hasOwnProperty.call(OCR_TEXT_PROMPTS, kind) ? kind : 'essay';
   const imgs = (Array.isArray(images) ? images : []).filter(x => x && typeof x.dataUrl === 'string' && /^data:image\/[a-z+.-]+;base64,/i.test(x.dataUrl)).slice(0, 8);
   if (!imgs.length) return res.json({ ok: false, reason: '사진을 골라 주세요.' });
-  const h = crypto.createHash('sha256').update('ocr1\u0000' + k);
+  const h = crypto.createHash('sha256').update('ocr2\u0000' + k);
   imgs.forEach(x => h.update('\u0000' + x.dataUrl.split(',')[1]));
   const ck = h.digest('hex');
   const hit = OCR_TEXT_CACHE.get(ck);
@@ -7802,7 +7815,19 @@ app.post('/api/ocr-text', async (req, res) => {
       generationConfig: { temperature: 0.05, maxOutputTokens: 8192 },
       _preferFast: true, _liteFirst: true, _fastThinking: true, _thinkBudget: 0, _reqTimeoutMs: 60000, _budgetMs: 95000, _maxTries: 2
     }, 'vision');
-    const text = String(result.text || '').replace(/^```[a-z]*\s*|\s*```$/g, '').replace(/^\s*\[사진 \d+\]\s*$/gm, '').trim();
+    const clean = (r) => String((r && r.text) || '').replace(/^```[a-z]*\s*|\s*```$/g, '').replace(/^\s*\[사진 \d+\]\s*$/gm, '').trim();
+    let text = clean(result);
+    // v318: 가벼운 모델이 긴 손글씨 사진에서 첫 몇 글자만 내고 멈춘 일이 있었음(12-31 예시 확인 중) → 사진 크기에 비해 글이 너무 짧으면 다른 모델로 한 번 더 읽음
+    const imgBytes = imgs.reduce((a, x) => a + x.dataUrl.length, 0);
+    if (text.length < Math.min(200, imgBytes / 2500) || (text.match(/\[\?\]/g) || []).length > 40) {
+      const again = await callGeminiWithFallback(apiKey, {
+        contents: [{ parts }],
+        generationConfig: { temperature: 0.05, maxOutputTokens: 8192 },
+        _preferFast: true, _liteFirst: false, _fastThinking: true, _thinkBudget: 0, _reqTimeoutMs: 60000, _budgetMs: 80000, _maxTries: 2
+      }, 'vision');
+      const t2 = clean(again);
+      if (t2.length > text.length) { text = t2; result.model = again.model; }
+    }
     if (!text) return res.json({ ok: false, reason: result.error || 'AI 모델 응답 실패' });
     if (OCR_TEXT_CACHE.size >= 80) OCR_TEXT_CACHE.delete(OCR_TEXT_CACHE.keys().next().value);
     OCR_TEXT_CACHE.set(ck, { text, model: result.model });
